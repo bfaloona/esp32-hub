@@ -1,8 +1,8 @@
 name: CI
 
 # One run per change: a pull request runs once, and a merge to main runs once.
-# A push to another branch with no pull request runs nothing; start a run by hand
-# from the Actions tab when one is wanted.
+# A push to another branch with no pull request runs nothing. A run by hand from the
+# Actions tab works once this file is on the default branch.
 on:
   push:
     branches: [main]
