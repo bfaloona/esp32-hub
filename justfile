@@ -1,0 +1,81 @@
+# The tasks of this repo. Run `just` to list them, and `just ci` before a commit.
+# Install: brew install just
+
+# rustup installs cargo here; a new terminal may not have it on PATH.
+export PATH := env('HOME') + "/.cargo/bin:" + env('PATH')
+
+# List the tasks
+_default:
+    @{{ just_executable() }} --list --unsorted
+
+# Run all checks, as GitHub Actions does
+ci: fmt lint test sim-build no-std firmware
+    @printf '\nAll checks passed.\n'
+
+# Check the format of the workspace
+fmt:
+    @printf '\n== %s\n' "Format check"
+    @cargo fmt --all --check
+
+# Run the lints (warnings are errors)
+lint:
+    @printf '\n== %s\n' "Lints (warnings are errors)"
+    @cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# Run the tests; arguments go to cargo test, for example: just test -p hub-logic
+test *args:
+    @printf '\n== %s\n' "Host tests"
+    @cargo test --workspace --locked --quiet {{ args }}
+
+# Build the simulator
+sim-build:
+    @printf '\n== %s\n' "Simulator build"
+    @cargo build -p hub-sim --locked --quiet
+
+# A check that cannot run on this machine prints SKIPPED. GitHub Actions sets
+# CI_NO_SKIP, where a skip is a failure.
+
+# Build hub-logic for a bare-metal target
+no-std:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Logic crate builds without std"
+    # Host tests cannot prove no_std: the test build links std. A bare-metal target can.
+    if rustup target list --installed | grep -q '^thumbv7em-none-eabi$'; then
+        cargo check -p hub-logic --target thumbv7em-none-eabi --quiet
+    else
+        echo "SKIPPED: run 'rustup toolchain install' to add the thumbv7em-none-eabi target."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Format-check, lint and build the firmware for the ESP32-S3
+firmware:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Firmware build for the ESP32-S3"
+    # espup writes a file that puts the Xtensa compiler on PATH. The xtensa-toolchain action names
+    # that file in ESPUP_EXPORT_FILE; a local install writes ~/export-esp.sh.
+    esp_exports="${ESPUP_EXPORT_FILE:-$HOME/export-esp.sh}"
+    if rustup toolchain list | grep -q '^esp' && [ -f "$esp_exports" ]; then
+        . "$esp_exports"
+        # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
+        cd firmware
+        cargo fmt --check
+        cargo clippy --quiet -- -D warnings
+        cargo build --locked --quiet
+    else
+        echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Run the simulator; arguments go to the script, for example: just sim --port 8090
+sim *args:
+    @scripts/sim.sh {{ args }}
+
+# Fuzz the packet parser for a number of seconds
+fuzz seconds="60":
+    @scripts/fuzz.sh {{ seconds }}
+
+# Tag the commit on main and create the GitHub release; --check does the checks only
+release *args:
+    @scripts/release.sh {{ args }}

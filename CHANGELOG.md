@@ -8,6 +8,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 
 ### Changed
 
+- The checks run with `just ci`, and each check is a task of its own (`just test`, `just lint`). `scripts/ci.sh` is gone. The tasks need [just](https://just.systems).
 - Dependabot no longer covers the firmware project. Update its crates by hand, as the development guide says.
 
 ## [0.1.0-alpha.1] - 2026-12-12

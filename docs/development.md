@@ -15,10 +15,11 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
 3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3`. This installs the `esp` toolchain and writes `~/export-esp.sh`.
 4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
+5. Install [just](https://just.systems), the command runner for the tasks of this repo: `brew install just`.
 
-Steps 3 and 4 are optional. Without step 3, `scripts/ci.sh` skips the firmware build on your machine.
+Steps 3 and 4 are optional. Without step 3, `just ci` skips the firmware build on your machine.
 
-The scripts add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first.
+The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first.
 
 ## The three Cargo projects
 
@@ -32,14 +33,19 @@ The firmware and the fuzz target are not workspace members. Each one needs a dif
 
 Each project has its own `Cargo.lock`. All three are in git.
 
-## Scripts
+## Tasks
 
-| Script | What it does |
+The `justfile` at the repo root holds the tasks. Run `just` to list them.
+
+| Task | What it does |
 |---|---|
-| `scripts/sim.sh` | Runs the simulator. Open http://localhost:8080/ in a browser. |
-| `scripts/ci.sh` | Runs all checks. A successful run ends with "All checks passed." |
-| `scripts/fuzz.sh` | Fuzzes the packet parser for 60 seconds. |
-| `scripts/release.sh` | Tags the commit on `main` and creates the GitHub release. See [Release](#release). |
+| `just sim` | Runs the simulator (`scripts/sim.sh`). Open http://localhost:8080/ in a browser. |
+| `just ci` | Runs all checks. A successful run ends with "All checks passed." |
+| `just fmt`, `just lint`, `just test`, `just sim-build`, `just no-std`, `just firmware` | Runs one check. See [The checks](#the-checks). |
+| `just fuzz` | Fuzzes the packet parser for 60 seconds (`scripts/fuzz.sh`). |
+| `just release` | Tags the commit on `main` and creates the GitHub release (`scripts/release.sh`). See [Release](#release). |
+
+`just sim`, `just fuzz` and `just release` pass their arguments to the script, for example `just sim --port 8090`. The three scripts also run without `just`.
 
 ### The simulator
 
@@ -57,16 +63,16 @@ These pages are for developers:
 
 ### The checks
 
-`scripts/ci.sh` runs these checks in order and stops at the first failure:
+`just ci` runs these checks in order and stops at the first failure. Each check is also a task of its own:
 
-1. The format check (`cargo fmt`).
-2. The lints (`cargo clippy`, warnings are errors).
-3. The tests (`cargo test`).
-4. The simulator build.
-5. A build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
-6. The firmware format check, lints and build.
+1. `just fmt`: the format check (`cargo fmt`).
+2. `just lint`: the lints (`cargo clippy`, warnings are errors).
+3. `just test`: the tests (`cargo test`). Arguments go to `cargo test`, for example `just test -p hub-logic`.
+4. `just sim-build`: the simulator build.
+5. `just no-std`: a build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
+6. `just firmware`: the firmware format check, lints and build.
 
-The script prints "SKIPPED" for a check that cannot run on your machine, for example the firmware build without the `esp` toolchain. On GitHub Actions a skipped check fails the run.
+A task prints "SKIPPED" for a check that cannot run on your machine, for example the firmware build without the `esp` toolchain. On GitHub Actions a skipped check fails the run.
 
 ### The fuzz target
 
@@ -108,7 +114,7 @@ Rules for test data:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `scripts/ci.sh` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs both toolchains and skips no check.
+`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs both toolchains and `just`, and skips no check.
 
 A pull request from a fork does not start a run.
 
@@ -118,7 +124,7 @@ Dependabot does not cover the firmware project, because it has no esp toolchain.
 
 ```sh
 (. ~/export-esp.sh && cargo update --manifest-path firmware/Cargo.toml)
-scripts/ci.sh
+just ci
 ```
 
 ## How to change the code
@@ -196,7 +202,7 @@ The version is in two files: the root `Cargo.toml` (`[workspace.package]`) and `
    ```
 
 3. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, for example `## [0.1.0-beta.1] - 2027-01-15`. Add an empty `## [Unreleased]` section above it. Change the `[Unreleased]` link at the end of the file, and add a link for the version.
-4. Run `scripts/ci.sh`. It must end with "All checks passed."
+4. Run `just ci`. It must end with "All checks passed."
 5. Commit with the subject `chore: release` and the version.
 6. Merge the commit to `main`. Push `main`.
 7. Wait until the CI run for that commit on `main` passes.

@@ -27,10 +27,10 @@ Options: `--port 8090` for another port, `--quiet` to turn the teaching output o
 ## Run the checks
 
 ```
-scripts/ci.sh
+just ci
 ```
 
-A successful run ends with "All checks passed." Setup, the checks, the fuzz target, the tests and how to change the code are in the [development guide](docs/development.md).
+This needs [just](https://just.systems) (`brew install just`). A successful run ends with "All checks passed." Setup, the checks, the fuzz target, the tests and how to change the code are in the [development guide](docs/development.md).
 
 ## Crates
 

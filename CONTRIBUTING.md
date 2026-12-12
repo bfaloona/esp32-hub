@@ -14,13 +14,13 @@ Read the [development guide](docs/development.md). It covers setup, the checks, 
 
 ## What a change needs
 
-1. Run `scripts/ci.sh`. It must end with "All checks passed."
+1. Run `just ci`. It must end with "All checks passed."
 2. Add a test beside the example test in the place you changed.
 3. Use the conventional commit format for the commit message: `feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`.
 4. Use invented names in test data, example data and screenshots.
 5. Add a line to [`CHANGELOG.md`](CHANGELOG.md) for a change that a user or a developer can see.
 
-GitHub Actions runs `scripts/ci.sh` on each push to a branch of this repo. A pull request from a fork does not start a run.
+GitHub Actions runs `just ci` on each push to a branch of this repo. A pull request from a fork does not start a run.
 
 ## Report a problem
 
