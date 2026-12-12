@@ -1,0 +1,205 @@
+# Architecture
+
+For the terms (core board, display board, core mode, expanded mode, standby), see [`research/topics.md`](../research/topics.md).
+
+Each diagram marks the state of a part with a label and a line style:
+
+| Label | Line style | Meaning |
+|---|---|---|
+| BUILT | Solid border | The code exists and the checks cover it. |
+| STUB | Dashed border | The code has a placeholder. POC-1b fills it in on the core board. |
+| PLANNED | Dotted border | No code yet. |
+
+These markers show where this document is not complete:
+
+- `TBD (Brandon to fill)`: a decision or a fact that has no source yet.
+- `Needs the core board (POC-1b)`: a fact that only the hardware can give.
+
+## The hardware
+
+The hub has two boards. The core board is always on. The display board is off most of the time, and the core board switches it on.
+
+```mermaid
+flowchart LR
+    mesh(["Other MeshCore nodes"])
+    phones(["Phones, in a browser"])
+
+    subgraph core["Core board: Elecrow ThinkNode M2"]
+        s3["ESP32-S3 processor<br/>runs the firmware<br/>BUILT: compiles, not flashed"]
+        lora["SX1262 LoRa radio<br/>STUB"]:::stub
+        wifi["Wi-Fi hotspot<br/>STUB"]:::stub
+        oled["1.3 inch OLED<br/>STUB"]:::stub
+        batt["Battery reading<br/>STUB"]:::stub
+    end
+
+    subgraph display["Display board: 7 inch touchscreen, ESP32-P4"]
+        p4["Touchscreen, apps, large content<br/>PLANNED: POC-2"]:::planned
+    end
+
+    mesh -. "LoRa, receive only" .-> lora
+    lora --- s3
+    s3 --- wifi
+    s3 --- oled
+    s3 --- batt
+    wifi -. "Wi-Fi, HTTP" .-> phones
+    s3 -. "serial link and power switch<br/>PLANNED" .- p4
+
+    classDef stub stroke-dasharray: 6 4
+    classDef planned stroke-dasharray: 2 3
+```
+
+| Part | State | Note |
+|---|---|---|
+| Processor | BUILT | The firmware compiles for the ESP32-S3. It has not run on a board. |
+| LoRa radio | STUB | `radio_receive` in `firmware/src/bin/main.rs`. The hub only receives; it has no transmit path. |
+| Wi-Fi hotspot | STUB | `serve_web`. Includes the captive portal. |
+| OLED | STUB | `draw_screen`. |
+| Battery reading | STUB | `battery_percent`. |
+| Pin numbers for each part | Needs the core board (POC-1b) | |
+| Display board | PLANNED | POC-2. Research topic RT-3. |
+| Serial link and power switch between the boards | PLANNED | Research topic RT-2. The pattern is chosen (serial link and a load switch). Protocol: TBD (Brandon to fill). |
+| Battery and charger hardware | PLANNED | Research topic RT-9, [`research/RT-9-power-design.md`](../research/RT-9-power-design.md). |
+
+## The software
+
+One crate, `hub-logic`, holds everything the hub decides. Two programs use it: the simulator on a Mac (`hub-sim`) and the firmware on the core board (`firmware`). The two programs only move bytes and time into the `Hub` type and show what comes back.
+
+```mermaid
+flowchart TB
+    subgraph sim["hub-sim: the simulator on a Mac. BUILT"]
+        traffic["traffic<br/>scripted fake packets"]
+        http["tiny_http server<br/>on localhost"]
+        term["terminal"]
+    end
+
+    subgraph logic["hub-logic: no_std, no hardware code. BUILT"]
+        hub["Hub<br/>on_packet, tick, handle,<br/>screen_lines, take_new_events"]
+        meshcore["meshcore<br/>packet parsing, public channel key,<br/>radio settings"]
+        store["store<br/>last 50 messages,<br/>32 nodes heard"]
+        pages["pages<br/>router, HTML, stylesheet,<br/>survival info files"]
+        board["board<br/>parts on or off, estimated current,<br/>mode"]
+        events["events<br/>event log"]
+        hub --> meshcore
+        hub --> store
+        hub --> pages
+        hub --> board
+        hub --> events
+    end
+
+    subgraph fw["firmware: the core board. Compiles, not flashed"]
+        mainloop["main loop<br/>BUILT"]
+        radio["radio_receive<br/>STUB"]:::stub
+        web["serve_web<br/>STUB"]:::stub
+        screen["draw_screen<br/>STUB"]:::stub
+        battery["battery_percent<br/>STUB"]:::stub
+        serial["serial port<br/>BUILT"]
+    end
+
+    traffic -- "on_packet" --> hub
+    http -- "handle" --> hub
+    hub -- "event lines, screen lines" --> term
+
+    radio -- "on_packet" --> hub
+    web -- "handle" --> hub
+    battery -- "set_battery_percent" --> hub
+    hub -- "screen_lines" --> screen
+    hub -- "event lines" --> serial
+    mainloop -- "tick" --> hub
+
+    classDef stub stroke-dasharray: 6 4
+```
+
+### What each program gives the hub
+
+| Input or output | `Hub` method | Simulator | Firmware |
+|---|---|---|---|
+| A LoRa packet arrives | `on_packet(bytes)` | Scripted fake packets on a timer (`traffic.rs`) | `radio_receive` (STUB) |
+| Time passes | `tick(uptime_s)` | The Mac clock, one time each second | Embassy timer, one time each second |
+| A phone asks for a page | `handle(request)` returns a response | `tiny_http` server on localhost | `serve_web` (STUB) |
+| The battery level | `set_battery_percent(percent)` | A fixed fake value, 87 | `battery_percent` (STUB) |
+| A part switches on or off | `switch_part(part, on)` | The form on the `/board` page | PLANNED: the firmware's power logic |
+| Small-screen text | `screen_lines()` | Printed in the terminal and on `/debug` | `draw_screen` (STUB) |
+| Teaching output | `take_new_events()` | Printed in the terminal | Written to the serial port |
+
+### The modules of `hub-logic`
+
+| Module | File | Content |
+|---|---|---|
+| `Hub` | `crates/hub-logic/src/lib.rs` | The one type that holds all state. Also builds the small-screen text. |
+| `meshcore` | `crates/hub-logic/src/meshcore.rs` | Parses group text and advert packets from real MeshCore bytes. Holds the public channel key and the US radio settings. An encoder for the simulator is behind the `sim` feature. |
+| `store` | `crates/hub-logic/src/store.rs` | The last 50 public channel messages and up to 32 nodes heard. In memory: a restart clears it. |
+| `pages` | `crates/hub-logic/src/pages.rs` | The page router and the HTML for each page. Plain HTML, one stylesheet, no JavaScript. |
+| `board` | `crates/hub-logic/src/board.rs` | The board state model: parts, on or off, estimated current with a source, and the mode. |
+| `events` | `crates/hub-logic/src/events.rs` | The event log: one short line for each event, with an area label. |
+
+### Pages
+
+| Path | Page | Core feature | Where |
+|---|---|---|---|
+| `/` | Landing page | CF-2 | Both programs |
+| `/messages` | Public channel messages, newest first, read-only | CF-1, CF-3 | Both programs |
+| `/info`, `/info/{name}` | Survival info index and placeholder pages | CF-4 | Both programs |
+| `/status` | Battery, nodes heard, last message, uptime, mode | CF-5 | Both programs |
+| `/debug` | State, recent events, small-screen text, radio settings, glossary | Teaching output | Both programs, when the teaching output is on |
+| `/board` | Board state panel with on and off forms | Learning tool | Simulator only |
+| `/style.css` | The one stylesheet | | Both programs |
+
+## From a radio packet to a page on a phone
+
+The simulator runs this path today with fake packets. On the core board, the radio input and the web server are stubs.
+
+```mermaid
+sequenceDiagram
+    participant N as MeshCore node
+    participant R as Radio input<br/>(traffic in the simulator,<br/>radio_receive STUB on the board)
+    participant H as Hub
+    participant M as meshcore
+    participant S as store
+    participant W as Web server<br/>(tiny_http in the simulator,<br/>serve_web STUB on the board)
+    participant P as Phone browser
+
+    N->>R: LoRa packet
+    R->>H: on_packet(bytes)
+    H->>M: parse(bytes, public channel key)
+    M-->>H: group text: sender, text, hops
+    H->>S: add_message
+    S-->>H: kept, or a copy of a stored message
+    Note over H: Logs a radio line and a store line.<br/>The small-screen text changes.
+
+    P->>W: GET /messages
+    W->>H: handle(request)
+    H->>S: messages, newest first
+    Note over H: pages builds the HTML and escapes<br/>all text from the mesh.
+    H-->>W: response: 200, HTML
+    W-->>P: the messages page
+    Note over P: The page loads again every 5 seconds.
+```
+
+A packet that the hub does not keep ends at the parser. The hub logs why:
+
+- The packet is cut short.
+- It is for a channel the hub has no key for.
+- Its check code does not match.
+- Its encrypted part has the wrong length.
+- It is not a plain text message.
+- It uses a packet format the hub does not know.
+
+## Not decided or not built
+
+| Topic | State |
+|---|---|
+| Posting from the messages page (CF-3) | PLANNED. Who names a post: TBD (Brandon to fill). |
+| The hub as a repeater for other mesh nodes | TBD (Brandon to fill). Research topic RT-4. |
+| Wake the display board (CF-7) | PLANNED. POC-2. |
+| Standby with real sleep and power control | PLANNED. The `board` module is the model for it. |
+| A clock (CF-5) | Needs the core board (POC-1b). The board has no time source; pages show times as "N min ago" from uptime. |
+| Measured current for each part | Needs the core board (POC-1b). All figures are estimates from datasheets. |
+| Storage that survives a restart | TBD (Brandon to fill). |
+| Offline content format and source (RT-5) | TBD (Brandon to fill). |
+| Display board software (RT-3, RT-6, RT-7) | PLANNED. POC-2. |
+
+## More detail
+
+- The design decisions for POC-1: [`docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md`](superpowers/specs/2026-12-12-poc-1-core-board-design.md)
+- The MeshCore packet format, key and test packets: [`research/RT-4-meshcore-rust-reuse.md`](../research/RT-4-meshcore-rust-reuse.md)
+- How to build, test and change the code: [`docs/development.md`](development.md)
