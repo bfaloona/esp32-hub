@@ -55,7 +55,11 @@ impl Hub {
     /// Event lines added since the last call, oldest first. Empty when teaching is off.
     pub fn take_new_events(&mut self) -> Vec<Event> {
         let new = self.events.take_new();
-        if self.config.teaching { new } else { Vec::new() }
+        if self.config.teaching {
+            new
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn teaching(&self) -> bool {

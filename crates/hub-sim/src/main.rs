@@ -67,10 +67,7 @@ fn main() {
             }
         };
         let mut body = String::new();
-        let _ = request
-            .as_reader()
-            .take(MAX_BODY)
-            .read_to_string(&mut body);
+        let _ = request.as_reader().take(MAX_BODY).read_to_string(&mut body);
         let url = request.url().to_string();
         let path = url.split('?').next().unwrap_or("/");
 

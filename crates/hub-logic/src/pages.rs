@@ -107,6 +107,7 @@ const NAV: [(&str, &str); 1] = [("/", "Home")];
 /// The frame around every page: head, navigation, footer.
 fn layout(hub: &Hub, path: &str, title: &str, content: &str) -> String {
     let mut out = String::with_capacity(content.len() + 1024);
+    let title = escape(title);
     let _ = write!(
         out,
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
