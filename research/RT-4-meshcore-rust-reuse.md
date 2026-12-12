@@ -62,7 +62,9 @@ A real group text packet for the public channel is published in the README of mi
 
 `150011C3C1354D619BAE9590E4D177DB7EEAF982F5BDCF78005D75157D9535FA90178F785D`
 
-Checked on 2026-12-12 with Python and OpenSSL, independent of the hub's code: the channel hash matches the public key, the MAC matches, and the plaintext decodes to a timestamp of 1758484279 and a short text message. The hub's parser test uses this packet. The same README publishes a real advert packet; the hub's advert test uses it.
+Checked on 2026-12-12 with Python and OpenSSL, independent of the hub's code: the channel hash matches the public key, the MAC matches, and the plaintext decodes to a timestamp of 1758484279 and a short text message. The hub's parser test uses this packet.
+
+The same README publishes a real advert packet. The hub's parser read it correctly in a one-time check on 2026-12-12. That packet is not in this repo, because an advert carries its owner's node name and public key. The advert test in the repo uses a synthetic packet.
 
 ## Public channel key
 

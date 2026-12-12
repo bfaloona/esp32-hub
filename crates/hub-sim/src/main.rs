@@ -1,6 +1,8 @@
 //! The hub on the Mac. It runs the same logic crate as the firmware, serves its pages with
 //! a normal web server on localhost, and prints the teaching output in the terminal.
 
+mod traffic;
+
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -48,11 +50,16 @@ fn main() {
 
     let ticker_hub = Arc::clone(&hub);
     let started = Instant::now();
+    let mut traffic = traffic::Traffic::new();
     thread::spawn(move || {
         loop {
             thread::sleep(Duration::from_secs(1));
             let mut hub = ticker_hub.lock().unwrap();
-            hub.tick(started.elapsed().as_secs() as u32);
+            let uptime_s = started.elapsed().as_secs() as u32;
+            hub.tick(uptime_s);
+            for packet in traffic.due(uptime_s) {
+                hub.on_packet(&packet);
+            }
             print_new(&mut hub);
         }
     });

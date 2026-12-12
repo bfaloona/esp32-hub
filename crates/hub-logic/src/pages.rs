@@ -54,6 +54,7 @@ pub(crate) fn route(hub: &mut Hub, request: &Request) -> Response {
             };
         }
         (Method::Get, "/") => html(200, landing(hub)),
+        (Method::Get, "/messages") => html(200, messages(hub)),
         _ => html(404, not_found(hub)),
     };
     log_request(hub, request, response.status);
@@ -102,18 +103,27 @@ pub(crate) fn escape(text: &str) -> String {
     out
 }
 
-const NAV: [(&str, &str); 1] = [("/", "Home")];
+const NAV: [(&str, &str); 2] = [("/", "Home"), ("/messages", "Messages")];
 
 /// The frame around every page: head, navigation, footer.
 fn layout(hub: &Hub, path: &str, title: &str, content: &str) -> String {
+    layout_with(hub, path, title, false, content)
+}
+
+/// `reload` makes the browser fetch the page again every few seconds, without JavaScript.
+fn layout_with(hub: &Hub, path: &str, title: &str, reload: bool, content: &str) -> String {
     let mut out = String::with_capacity(content.len() + 1024);
     let title = escape(title);
     let _ = write!(
         out,
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{title} · Hub</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body>\n<nav>"
+         <title>{title} · Hub</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n"
     );
+    if reload {
+        out.push_str("<meta http-equiv=\"refresh\" content=\"5\">\n");
+    }
+    out.push_str("</head>\n<body>\n<nav>");
     for (href, label) in NAV {
         let current = if href == path {
             " aria-current=\"page\""
@@ -141,8 +151,58 @@ fn landing(hub: &Hub) -> String {
         "/",
         "Welcome",
         "<h1>You're connected to the hub</h1>\n\
-         <p>Everything here is stored on the hub itself, so it works with no internet and no app.</p>\n",
+         <p>Everything here is stored on the hub itself, so it works with no internet and no app.</p>\n\
+         <ul class=\"cards\">\n\
+         <li><a href=\"/messages\">Messages<span>What people nearby are saying on the mesh radio</span></a></li>\n\
+         </ul>\n",
     )
+}
+
+/// How long ago something happened, from two uptime values.
+fn ago(now_s: u32, then_s: u32) -> String {
+    let seconds = now_s.saturating_sub(then_s);
+    match seconds {
+        0..=59 => "just now".to_string(),
+        60..=3599 => format!("{} min ago", seconds / 60),
+        3600..=86_399 => format!("{} h ago", seconds / 3600),
+        _ => format!("{} d ago", seconds / 86_400),
+    }
+}
+
+fn messages(hub: &mut Hub) -> String {
+    hub.store.mark_read();
+    let mut content = String::from(
+        "<h1>Messages</h1>\n\
+         <p class=\"muted\">The public channel of the MeshCore radio network, newest first. \
+         You can read here but not post yet. A name is whatever the sender typed; nobody checks it.</p>\n",
+    );
+    if hub.store.message_count() == 0 {
+        content.push_str(
+            "<p>Nothing heard yet. Messages show up here as the radio picks them up.</p>\n",
+        );
+    } else {
+        content.push_str("<ul class=\"cards\">\n");
+        for message in hub.store.messages() {
+            let sender = if message.sender.is_empty() {
+                "(no name)".to_string()
+            } else {
+                escape(&message.sender)
+            };
+            let hops = match message.hops {
+                0 => "heard directly".to_string(),
+                1 => "1 hop".to_string(),
+                n => format!("{n} hops"),
+            };
+            let _ = writeln!(
+                content,
+                "<li class=\"item msg\"><b>{sender}</b><p>{}</p><span>{} · {hops}</span></li>",
+                escape(&message.text),
+                ago(hub.uptime_s, message.heard_uptime_s),
+            );
+        }
+        content.push_str("</ul>\n");
+    }
+    layout_with(hub, "/messages", "Messages", true, &content)
 }
 
 fn not_found(hub: &Hub) -> String {

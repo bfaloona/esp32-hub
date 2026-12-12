@@ -1,0 +1,399 @@
+//! MeshCore packet parsing: the two packet types the hub needs, read from real bytes.
+//!
+//! Format source: meshcore-dev/MeshCore `docs/packet_format.md` and `docs/payloads.md`.
+//! See `research/RT-4-meshcore-rust-reuse.md` for the commit, the key and the test packets.
+
+use alloc::string::String;
+#[cfg(any(test, feature = "sim"))]
+use alloc::vec::Vec;
+
+use aes::Aes128;
+use aes::cipher::{BlockCipherDecrypt, KeyInit};
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
+
+/// The key of the MeshCore public channel. It is public by design.
+pub const PUBLIC_CHANNEL_KEY: [u8; 16] = [
+    0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72,
+];
+
+/// One radio setting with where the value came from. The hub shows these on /debug.
+pub struct RadioSetting {
+    pub name: &'static str,
+    pub value: &'static str,
+    pub source: &'static str,
+}
+
+const PRESET_SOURCE: &str = "MeshCore app preset \"USA\", api.meshcore.nz, read 2026-12-12";
+const UPSTREAM_SOURCE: &str = "MeshCore source, CustomSX1262.h";
+
+/// MeshCore radio settings in use in the US. POC-1b must check the preset again.
+pub const US_RADIO_SETTINGS: [RadioSetting; 6] = [
+    RadioSetting {
+        name: "Frequency",
+        value: "910.525 MHz",
+        source: PRESET_SOURCE,
+    },
+    RadioSetting {
+        name: "Spreading factor",
+        value: "7",
+        source: PRESET_SOURCE,
+    },
+    RadioSetting {
+        name: "Bandwidth",
+        value: "62.5 kHz",
+        source: PRESET_SOURCE,
+    },
+    RadioSetting {
+        name: "Coding rate",
+        value: "4/5",
+        source: PRESET_SOURCE,
+    },
+    RadioSetting {
+        name: "Sync word",
+        value: "0x12 (private)",
+        source: UPSTREAM_SOURCE,
+    },
+    RadioSetting {
+        name: "Preamble",
+        value: "16 symbols",
+        source: UPSTREAM_SOURCE,
+    },
+];
+
+const PAYLOAD_TYPE_ADVERT: u8 = 0x04;
+const PAYLOAD_TYPE_GROUP_TEXT: u8 = 0x05;
+const MAC_SIZE: usize = 2;
+const BLOCK_SIZE: usize = 16;
+const PUBLIC_KEY_SIZE: usize = 32;
+const SIGNATURE_SIZE: usize = 64;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Payload {
+    GroupText(GroupText),
+    Advert(Advert),
+    /// A packet type the hub does not read. The value is the MeshCore payload type.
+    Other(u8),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Packet {
+    /// How many repeaters passed the packet on before the hub heard it.
+    pub hops: u8,
+    pub payload: Payload,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct GroupText {
+    /// Unix time from the sender's clock. Not verified.
+    pub sent_unix: u32,
+    /// The name the sender typed. Not verified: group messages carry no signature.
+    pub sender: String,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeKind {
+    Chat,
+    Repeater,
+    RoomServer,
+    Sensor,
+    Unknown,
+}
+
+impl NodeKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            NodeKind::Chat => "chat node",
+            NodeKind::Repeater => "repeater",
+            NodeKind::RoomServer => "room server",
+            NodeKind::Sensor => "sensor",
+            NodeKind::Unknown => "unknown type",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Advert {
+    pub public_key: [u8; PUBLIC_KEY_SIZE],
+    pub kind: NodeKind,
+    /// Empty when the advert has no name.
+    pub name: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ParseError {
+    /// The packet ends before a field that must be there.
+    TooShort,
+    /// A group text for a channel other than the public channel.
+    OtherChannel,
+    /// The check code does not match: wrong key or damaged packet.
+    BadMac,
+    /// The encrypted part is not a whole number of cipher blocks.
+    BadLength,
+    /// A group message that is not plain text.
+    NotPlainText,
+}
+
+impl ParseError {
+    pub fn explain(&self) -> &'static str {
+        match self {
+            ParseError::TooShort => "the packet is cut short",
+            ParseError::OtherChannel => "it is for a channel the hub has no key for",
+            ParseError::BadMac => "its check code does not match the public channel key",
+            ParseError::BadLength => "its encrypted part has the wrong length",
+            ParseError::NotPlainText => "it is not a plain text message",
+        }
+    }
+}
+
+/// Read one packet as it comes off the radio.
+pub fn parse(bytes: &[u8], channel_key: &[u8; 16]) -> Result<Packet, ParseError> {
+    let (&header, rest) = bytes.split_first().ok_or(ParseError::TooShort)?;
+    let route_type = header & 0x03;
+    let payload_type = (header >> 2) & 0x0f;
+
+    // Route types 0 and 3 carry 4 bytes of transport codes before the path.
+    let rest = if route_type == 0 || route_type == 3 {
+        rest.get(4..).ok_or(ParseError::TooShort)?
+    } else {
+        rest
+    };
+
+    let (&path_len, rest) = rest.split_first().ok_or(ParseError::TooShort)?;
+    let hops = path_len & 0x3f;
+    let hash_size = usize::from(path_len >> 6) + 1;
+    let payload = rest
+        .get(usize::from(hops) * hash_size..)
+        .ok_or(ParseError::TooShort)?;
+
+    let payload = match payload_type {
+        PAYLOAD_TYPE_GROUP_TEXT => Payload::GroupText(parse_group_text(payload, channel_key)?),
+        PAYLOAD_TYPE_ADVERT => Payload::Advert(parse_advert(payload)?),
+        other => Payload::Other(other),
+    };
+    Ok(Packet { hops, payload })
+}
+
+/// The first byte of SHA-256 of the key. It tells receivers which channel a message is for.
+fn channel_hash(channel_key: &[u8; 16]) -> u8 {
+    Sha256::digest(channel_key)[0]
+}
+
+/// The first two bytes of HMAC-SHA256 over the ciphertext.
+fn mac(channel_key: &[u8; 16], ciphertext: &[u8]) -> [u8; MAC_SIZE] {
+    // MeshCore keeps channel keys in a 32-byte field and uses all of it as the HMAC key,
+    // so a 16-byte key is followed by 16 zero bytes.
+    let mut hmac_key = [0u8; 32];
+    hmac_key[..16].copy_from_slice(channel_key);
+    let mut hmac =
+        Hmac::<Sha256>::new_from_slice(&hmac_key).expect("HMAC accepts a key of any length");
+    hmac.update(ciphertext);
+    let digest = hmac.finalize().into_bytes();
+    [digest[0], digest[1]]
+}
+
+fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<GroupText, ParseError> {
+    let (&hash, rest) = payload.split_first().ok_or(ParseError::TooShort)?;
+    if hash != channel_hash(channel_key) {
+        return Err(ParseError::OtherChannel);
+    }
+    let (packet_mac, ciphertext) = rest
+        .split_at_checked(MAC_SIZE)
+        .ok_or(ParseError::TooShort)?;
+    if ciphertext.is_empty() || ciphertext.len() % BLOCK_SIZE != 0 {
+        return Err(ParseError::BadLength);
+    }
+    if packet_mac != mac(channel_key, ciphertext) {
+        return Err(ParseError::BadMac);
+    }
+
+    // AES-128 in ECB mode: each 16-byte block is decrypted on its own.
+    let cipher = Aes128::new(channel_key.into());
+    let mut plain = ciphertext.to_vec();
+    for block in plain.as_chunks_mut::<BLOCK_SIZE>().0 {
+        cipher.decrypt_block(block.into());
+    }
+
+    // Plaintext: timestamp (4 bytes, little endian), flags (1 byte), text, zero padding.
+    let (timestamp, rest) = plain.split_at_checked(4).ok_or(ParseError::TooShort)?;
+    let (&flags, text) = rest.split_first().ok_or(ParseError::TooShort)?;
+    if flags >> 2 != 0 {
+        return Err(ParseError::NotPlainText);
+    }
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    let text = String::from_utf8_lossy(&text[..end]);
+    let (sender, text) = match text.split_once(": ") {
+        Some((sender, text)) => (sender.into(), text.into()),
+        None => (String::new(), text.into_owned()),
+    };
+    Ok(GroupText {
+        sent_unix: u32::from_le_bytes(timestamp.try_into().expect("4 bytes")),
+        sender,
+        text,
+    })
+}
+
+/// Read an advert. The signature is not checked in POC-1, so a node name is a claim, not a fact.
+fn parse_advert(payload: &[u8]) -> Result<Advert, ParseError> {
+    let (public_key, rest) = payload
+        .split_at_checked(PUBLIC_KEY_SIZE)
+        .ok_or(ParseError::TooShort)?;
+    let app_data = rest.get(4 + SIGNATURE_SIZE..).ok_or(ParseError::TooShort)?;
+
+    let mut name = String::new();
+    let mut kind = NodeKind::Unknown;
+    if let Some((&flags, mut rest)) = app_data.split_first() {
+        kind = match flags & 0x0f {
+            1 => NodeKind::Chat,
+            2 => NodeKind::Repeater,
+            3 => NodeKind::RoomServer,
+            4 => NodeKind::Sensor,
+            _ => NodeKind::Unknown,
+        };
+        // Optional fields before the name: location (8 bytes), two reserved fields (2 bytes each).
+        for (flag, size) in [(0x10, 8), (0x20, 2), (0x40, 2)] {
+            if flags & flag != 0 {
+                rest = rest.get(size..).ok_or(ParseError::TooShort)?;
+            }
+        }
+        if flags & 0x80 != 0 {
+            name = String::from_utf8_lossy(rest).into_owned();
+        }
+    }
+    Ok(Advert {
+        public_key: public_key.try_into().expect("32 bytes"),
+        kind,
+        name,
+    })
+}
+
+/// Build a group text packet. Only the simulator and the tests use this: the hub has no
+/// transmit path in POC-1.
+#[cfg(any(test, feature = "sim"))]
+pub fn encode_group_text(
+    channel_key: &[u8; 16],
+    sent_unix: u32,
+    sender: &str,
+    text: &str,
+    path: &[u8],
+) -> Vec<u8> {
+    use aes::cipher::BlockCipherEncrypt;
+
+    let mut plain = Vec::new();
+    plain.extend_from_slice(&sent_unix.to_le_bytes());
+    plain.push(0); // flags: plain text
+    plain.extend_from_slice(sender.as_bytes());
+    plain.extend_from_slice(b": ");
+    plain.extend_from_slice(text.as_bytes());
+    plain.resize(plain.len().next_multiple_of(BLOCK_SIZE), 0);
+
+    let cipher = Aes128::new(channel_key.into());
+    for block in plain.as_chunks_mut::<BLOCK_SIZE>().0 {
+        cipher.encrypt_block(block.into());
+    }
+
+    // Header: flood route (1), group text payload type, payload version 0.
+    let mut packet = alloc::vec![(PAYLOAD_TYPE_GROUP_TEXT << 2) | 0x01, path.len() as u8];
+    packet.extend_from_slice(path);
+    packet.push(channel_hash(channel_key));
+    packet.extend_from_slice(&mac(channel_key, &plain));
+    packet.extend_from_slice(&plain);
+    packet
+}
+
+/// Build an advert packet with an all-zero signature. Simulator and tests only.
+#[cfg(any(test, feature = "sim"))]
+pub fn encode_advert(public_key: &[u8; 32], sent_unix: u32, kind: u8, name: &str) -> Vec<u8> {
+    let mut packet = alloc::vec![(PAYLOAD_TYPE_ADVERT << 2) | 0x01, 0];
+    packet.extend_from_slice(public_key);
+    packet.extend_from_slice(&sent_unix.to_le_bytes());
+    packet.extend_from_slice(&[0; SIGNATURE_SIZE]);
+    packet.push(0x80 | kind);
+    packet.extend_from_slice(name.as_bytes());
+    packet
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    // A real capture published in the README of michaelhart/meshcore-decoder (MIT).
+    // It was not made by this crate's encoder.
+    const REAL_GROUP_TEXT: &str =
+        "150011C3C1354D619BAE9590E4D177DB7EEAF982F5BDCF78005D75157D9535FA90178F785D";
+
+    #[test]
+    fn parses_a_real_public_channel_message() {
+        let packet = parse(&hex(REAL_GROUP_TEXT), &PUBLIC_CHANNEL_KEY).unwrap();
+        assert_eq!(packet.hops, 0);
+        let Payload::GroupText(message) = packet.payload else {
+            panic!("not a group text");
+        };
+        assert_eq!(message.sent_unix, 1_758_484_279);
+        assert_eq!(message.sender, "🌲 Tree");
+        assert_eq!(message.text, "☁️");
+    }
+
+    // Synthetic: a real advert carries its owner's name and key, which stay out of this
+    // repo. The parser was checked once by hand against the real advert in the same README.
+    #[test]
+    fn parses_an_advert_with_a_location() {
+        let mut packet = encode_advert(&[0xab; 32], 1, 2, "");
+        packet.pop(); // drop the flags byte, then write one with a location and a name
+        packet.push(0x80 | 0x10 | 2);
+        packet.extend_from_slice(&[0; 8]);
+        packet.extend_from_slice("Cedar Relay".as_bytes());
+
+        let Payload::Advert(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
+            panic!("not an advert");
+        };
+        assert_eq!(advert.public_key, [0xab; 32]);
+        assert_eq!(advert.kind, NodeKind::Repeater);
+        assert_eq!(advert.name, "Cedar Relay");
+    }
+
+    #[test]
+    fn rejects_damaged_and_foreign_packets() {
+        let mut damaged = hex(REAL_GROUP_TEXT);
+        *damaged.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            parse(&damaged, &PUBLIC_CHANNEL_KEY),
+            Err(ParseError::BadMac)
+        );
+
+        let other_key = [7u8; 16];
+        let foreign = encode_group_text(&other_key, 1, "Wren", "hello", &[]);
+        assert_eq!(
+            parse(&foreign, &PUBLIC_CHANNEL_KEY),
+            Err(ParseError::OtherChannel)
+        );
+
+        for cut in 0..hex(REAL_GROUP_TEXT).len() {
+            let _ = parse(&hex(REAL_GROUP_TEXT)[..cut], &PUBLIC_CHANNEL_KEY).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn simulator_packets_parse_back() {
+        let packet = encode_group_text(&PUBLIC_CHANNEL_KEY, 42, "Juniper", "Radio check", &[9, 8]);
+        assert_eq!(
+            parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap(),
+            Packet {
+                hops: 2,
+                payload: Payload::GroupText(GroupText {
+                    sent_unix: 42,
+                    sender: "Juniper".into(),
+                    text: "Radio check".into(),
+                }),
+            }
+        );
+    }
+}

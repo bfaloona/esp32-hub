@@ -109,7 +109,7 @@ One short line per event, with the area first: `radio`, `store`, `web`, `screen`
 
 ## Tests and CI
 
-Tests, with `cargo test` only: packet parsing against the two real packets, the message store, the board state total, and one router test that asks for every page and checks the status code and a heading.
+Tests, with `cargo test` only: packet parsing against a real public channel packet, the message store, the board state total, and one router test that asks for every page and checks the status code and a heading.
 
 `scripts/ci.sh` runs the format check, clippy with warnings as errors, the tests, the simulator build, the bare-metal check of the logic crate, and the firmware build when the `esp` toolchain is installed.
 

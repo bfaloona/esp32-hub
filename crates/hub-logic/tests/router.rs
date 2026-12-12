@@ -14,6 +14,7 @@ fn every_page_answers_with_its_heading() {
     let mut hub = hub();
     let pages = [
         ("/", 200, "<h1>You're connected to the hub</h1>"),
+        ("/messages", 200, "<h1>Messages</h1>"),
         ("/no-such-page", 404, "<h1>Page not found</h1>"),
     ];
     for (path, status, heading) in pages {
