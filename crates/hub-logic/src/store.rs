@@ -56,7 +56,8 @@ impl Store {
             heard_uptime_s: uptime_s,
             hops,
         });
-        self.unread += 1;
+        // Unread messages that were pushed out of the store can no longer be read.
+        self.unread = (self.unread + 1).min(MAX_MESSAGES as u32);
         true
     }
 
@@ -141,6 +142,11 @@ mod tests {
         let oldest = store.messages().last().unwrap();
         assert_eq!(oldest.text, "message 6", "the oldest five were dropped");
 
+        assert_eq!(
+            store.unread(),
+            MAX_MESSAGES as u32,
+            "capped at what is stored"
+        );
         store.mark_read();
         assert_eq!(store.unread(), 0);
     }

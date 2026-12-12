@@ -90,18 +90,17 @@ fn log_request(hub: &mut Hub, request: &Request, status: u16) {
     if request.path == "/favicon.ico" {
         return;
     }
-    let repeat =
-        request.method == Method::Get && status == 200 && hub.last_logged_path == request.path;
+    // The path comes from the network, so keep only the start of it.
+    let path: String = request.path.chars().take(40).collect();
+    let repeat = request.method == Method::Get && status == 200 && hub.last_logged_path == path;
     if repeat {
         return;
     }
-    hub.last_logged_path = request.path.to_string();
+    hub.last_logged_path = path.clone();
     let method = match request.method {
         Method::Get => "GET",
         Method::Post => "POST",
     };
-    // The path comes from the network, so keep the line short.
-    let path: String = request.path.chars().take(40).collect();
     hub.log(Area::Web, format!("{method} {path} -> {status}"));
 }
 

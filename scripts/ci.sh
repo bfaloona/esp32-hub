@@ -11,13 +11,13 @@ step "Format check"
 cargo fmt --all --check
 
 step "Lints (warnings are errors)"
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 
 step "Host tests"
-cargo test --workspace --quiet
+cargo test --workspace --locked --quiet
 
 step "Simulator build"
-cargo build -p hub-sim --quiet
+cargo build -p hub-sim --locked --quiet
 
 # Host tests cannot prove no_std: the test build links std. A bare-metal target can.
 step "Logic crate builds without std"
@@ -31,7 +31,7 @@ step "Firmware build for the ESP32-S3"
 if rustup toolchain list | grep -q '^esp' && [ -f "$HOME/export-esp.sh" ]; then
     . "$HOME/export-esp.sh"
     # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
-    (cd firmware && cargo fmt --check && cargo clippy --quiet -- -D warnings && cargo build --quiet)
+    (cd firmware && cargo fmt --check && cargo clippy --quiet -- -D warnings && cargo build --locked --quiet)
 else
     echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
 fi

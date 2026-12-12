@@ -133,6 +133,8 @@ pub enum ParseError {
     BadLength,
     /// A group message that is not plain text.
     NotPlainText,
+    /// A payload version or path hash size the hub does not know.
+    Unsupported,
 }
 
 impl ParseError {
@@ -143,6 +145,7 @@ impl ParseError {
             ParseError::BadMac => "its check code does not match the public channel key",
             ParseError::BadLength => "its encrypted part has the wrong length",
             ParseError::NotPlainText => "it is not a plain text message",
+            ParseError::Unsupported => "it uses a packet format the hub does not know",
         }
     }
 }
@@ -152,6 +155,10 @@ pub fn parse(bytes: &[u8], channel_key: &[u8; 16]) -> Result<Packet, ParseError>
     let (&header, rest) = bytes.split_first().ok_or(ParseError::TooShort)?;
     let route_type = header & 0x03;
     let payload_type = (header >> 2) & 0x0f;
+    // Only payload version 0 is defined. A later version has a different layout.
+    if header >> 6 != 0 {
+        return Err(ParseError::Unsupported);
+    }
 
     // Route types 0 and 3 carry 4 bytes of transport codes before the path.
     let rest = if route_type == 0 || route_type == 3 {
@@ -161,11 +168,17 @@ pub fn parse(bytes: &[u8], channel_key: &[u8; 16]) -> Result<Packet, ParseError>
     };
 
     let (&path_len, rest) = rest.split_first().ok_or(ParseError::TooShort)?;
-    let hops = path_len & 0x3f;
+    let path_entries = path_len & 0x3f;
     let hash_size = usize::from(path_len >> 6) + 1;
+    if hash_size == 4 {
+        return Err(ParseError::Unsupported);
+    }
     let payload = rest
-        .get(usize::from(hops) * hash_size..)
+        .get(usize::from(path_entries) * hash_size..)
         .ok_or(ParseError::TooShort)?;
+    // On a flood route (types 0 and 1) the path lists the repeaters passed so far. On a
+    // direct route it lists the way still to go, which says nothing about hops.
+    let hops = if route_type <= 1 { path_entries } else { 0 };
 
     let payload = match payload_type {
         PAYLOAD_TYPE_GROUP_TEXT => Payload::GroupText(parse_group_text(payload, channel_key)?),
@@ -379,6 +392,23 @@ mod tests {
         for cut in 0..hex(REAL_GROUP_TEXT).len() {
             let _ = parse(&hex(REAL_GROUP_TEXT)[..cut], &PUBLIC_CHANNEL_KEY).unwrap_err();
         }
+    }
+
+    #[test]
+    fn reads_hops_from_flood_routes_only_and_rejects_unknown_formats() {
+        let flood = encode_group_text(&PUBLIC_CHANNEL_KEY, 1, "Wren", "hello", &[1, 2, 3]);
+        assert_eq!(parse(&flood, &PUBLIC_CHANNEL_KEY).unwrap().hops, 3);
+
+        let mut direct = flood.clone();
+        direct[0] = (direct[0] & !0x03) | 0x02;
+        assert_eq!(parse(&direct, &PUBLIC_CHANNEL_KEY).unwrap().hops, 0);
+
+        let mut later_version = flood.clone();
+        later_version[0] |= 0x40;
+        assert_eq!(
+            parse(&later_version, &PUBLIC_CHANNEL_KEY),
+            Err(ParseError::Unsupported)
+        );
     }
 
     #[test]

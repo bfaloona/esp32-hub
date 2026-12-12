@@ -204,6 +204,12 @@ impl Hub {
     }
 
     fn log(&mut self, area: Area, text: String) {
+        // Names and paths come from the network. A control character in one could forge a
+        // log line or send escape codes to the terminal.
+        let text = text
+            .chars()
+            .map(|c| if c.is_control() { '?' } else { c })
+            .collect();
         self.events.push(self.uptime_s, area, text);
     }
 }

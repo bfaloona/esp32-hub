@@ -61,3 +61,11 @@ fn board_switch_redirects_and_changes_the_hub() {
     // The board panel is a simulator tool. The firmware does not serve it.
     assert_eq!(self::hub(false).handle(&Request::get("/board")).status, 404);
 }
+
+#[test]
+fn text_from_the_network_cannot_forge_log_lines() {
+    let mut hub = hub(true);
+    hub.handle(&Request::get("/x\n[power ] forged\x1b[2J"));
+    let events = hub.take_new_events();
+    assert!(events.iter().all(|e| !e.text.contains(['\n', '\x1b'])));
+}
