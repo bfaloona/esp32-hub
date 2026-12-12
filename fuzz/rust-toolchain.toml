@@ -1,0 +1,3 @@
+# cargo-fuzz needs nightly Rust for the sanitizer and coverage flags.
+[toolchain]
+channel = "nightly"

@@ -291,14 +291,22 @@ pub fn encode_group_text(
     text: &str,
     path: &[u8],
 ) -> Vec<u8> {
-    use aes::cipher::BlockCipherEncrypt;
-
     let mut plain = Vec::new();
     plain.extend_from_slice(&sent_unix.to_le_bytes());
     plain.push(0); // flags: plain text
     plain.extend_from_slice(sender.as_bytes());
     plain.extend_from_slice(b": ");
     plain.extend_from_slice(text.as_bytes());
+    seal_group_payload(channel_key, &plain, path)
+}
+
+/// Encrypt any bytes as a group packet with a valid check code. The fuzz target uses this:
+/// the public channel key is public, so anyone can make the hub decrypt bytes of their choice.
+#[cfg(any(test, feature = "sim"))]
+pub fn seal_group_payload(channel_key: &[u8; 16], plain: &[u8], path: &[u8]) -> Vec<u8> {
+    use aes::cipher::BlockCipherEncrypt;
+
+    let mut plain = plain.to_vec();
     plain.resize(plain.len().next_multiple_of(BLOCK_SIZE), 0);
 
     let cipher = Aes128::new(channel_key.into());

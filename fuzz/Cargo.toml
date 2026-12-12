@@ -1,0 +1,24 @@
+[package]
+name = "hub-fuzz"
+description = "Fuzz targets for the code that reads untrusted radio bytes."
+edition = "2024"
+version = "0.0.0"
+publish = false
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not part of the root workspace: fuzzing needs the nightly toolchain.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+hub-logic = { path = "../crates/hub-logic", features = ["sim"] }
+
+[[bin]]
+name = "packet"
+path = "fuzz_targets/packet.rs"
+test = false
+doc = false
+bench = false

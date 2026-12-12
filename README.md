@@ -36,12 +36,21 @@ The script runs:
 - a build of the logic crate without `std`
 - the firmware build
 
-It skips the firmware build when the `esp` toolchain is not installed.
+It skips the firmware build when the `esp` toolchain is not installed. GitHub Actions runs the same script on each pull request and on each merge to `main`, and there a skipped check fails the run.
+
+## Fuzz the packet parser
+
+```
+scripts/fuzz.sh
+```
+
+The packet parser reads bytes from anyone in radio range. The fuzz target in `fuzz/` feeds it random bytes for 60 seconds (`scripts/fuzz.sh 600` for ten minutes) and stops on a crash, a panic or a hang. It runs by hand, not in GitHub Actions: it needs nightly Rust, and a longer run finds more.
 
 ## Setup
 
-- Rust from [rustup](https://rustup.rs), with `rustup target add thumbv7em-none-eabi`.
+- Rust from [rustup](https://rustup.rs). `rust-toolchain.toml` names the Rust version; `rustup toolchain install` in this folder installs it.
 - For the firmware build: `espup install --targets esp32s3` ([espup](https://github.com/esp-rs/espup)).
+- For the fuzz target: `rustup toolchain install nightly` and `cargo install cargo-fuzz`.
 
 ## Crates
 
@@ -49,9 +58,14 @@ It skips the firmware build when the `esp` toolchain is not installed.
 |---|---|
 | `crates/hub-logic` | Everything the hub decides: MeshCore packet parsing, the message store, the pages, the board state model, the small-screen text, the event log. `no_std`, no hardware code. |
 | `crates/hub-sim` | The Mac simulator. Serves the logic crate's pages and feeds it scripted fake packets. |
+| `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
 | `firmware` | The core board firmware. Hardware code only; it calls the same logic crate. The parts that need the real board are stubs marked `POC-1b`. |
 
 ## More
 
 - Design: `docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md`
 - Research topics and terms: `research/topics.md`
+
+## License
+
+MIT. See `LICENSE`.
