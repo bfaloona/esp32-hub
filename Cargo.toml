@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["crates/hub-logic", "crates/hub-sim"]
+# The firmware needs the esp toolchain and an Xtensa target, so it is its own project.
+exclude = ["firmware"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.lints.clippy]
+all = "warn"
