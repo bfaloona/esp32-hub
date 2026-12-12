@@ -1122,7 +1122,7 @@ dependencies = [
 
 [[package]]
 name = "hub-firmware"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "critical-section",
  "embassy-executor",
@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "hub-logic"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "aes",
  "hmac",

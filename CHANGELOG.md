@@ -2,9 +2,13 @@
 
 A change goes here when a user or a developer can see it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-The hub has no releases. Version numbers and release steps: TBD (Brandon to fill).
+Version numbers and release steps are in the [development guide](docs/development.md#release).
 
-## Unreleased
+## [Unreleased]
+
+## [0.1.0-alpha.1] - 2026-12-12
+
+A dummy release that tests the release steps. The firmware has not run on a board.
 
 ### Added
 
@@ -13,6 +17,10 @@ The hub has no releases. Version numbers and release steps: TBD (Brandon to fill
 - Pages: landing, messages (read-only), survival info (placeholders), status, debug, and board (simulator only).
 - The core board firmware (`firmware`): compiles for the ESP32-S3. The radio, the hotspot, the OLED and the battery reading are stubs.
 - The checks (`scripts/ci.sh`), the GitHub Actions workflow, and Dependabot.
+- The release steps and the release script (`scripts/release.sh`).
 - A fuzz target for the packet parser (`scripts/fuzz.sh`).
 - The MIT license.
 - Documents: user manual, architecture, development guide, and the files `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SECURITY.md`.
+
+[Unreleased]: https://github.com/bfaloona/esp32-hub/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/bfaloona/esp32-hub/releases/tag/v0.1.0-alpha.1

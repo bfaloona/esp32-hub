@@ -3,7 +3,7 @@ name = "hub-firmware"
 description = "Core board firmware (Elecrow ThinkNode M2, ESP32-S3). Hardware code only; the decisions are in hub-logic."
 edition = "2024"
 rust-version = "1.95"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 publish = false
 license = "MIT"
 
