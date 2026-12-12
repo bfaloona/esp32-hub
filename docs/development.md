@@ -176,7 +176,7 @@ The hub uses [Semantic Versioning](https://semver.org/) with pre-release version
 | Version | Meaning |
 |---|---|
 | `0.1.0-alpha.N` | An early build. `0.1.0-alpha.1` is a dummy release that tests these steps. |
-| `0.1.0-beta.N` | A build that another person can try. |
+| `0.1.0-beta.N` | A build that another person can try. `0.1.0-beta.1` is the first build that installs and runs on the core board. |
 | `0.1.0-rc.N` | A release candidate. Use it only if a release needs one. |
 | `0.1.0` | The first release. |
 
@@ -216,7 +216,6 @@ The push of the tag starts one more CI run.
 
 | Topic | State |
 |---|---|
-| What a build must do to be `0.1.0-beta.1` | TBD (Brandon to fill) |
 | Firmware binary as a release file | Needs the core board (POC-1b) |
 | A GitHub Actions workflow that makes the release from a tag | TBD (Brandon to fill) |
 | Signed tags | TBD (Brandon to fill) |
