@@ -24,6 +24,7 @@ Each topic is a question and the decision it feeds. Findings go in one file per 
 | RT-6 | Which GUI toolkit for the display board? | UI code, memory budget | Open |
 | RT-7 | How do apps load from the SD card? | The app model | Open |
 | RT-8 | E-paper or small screen for core board status? | Core board choice | Open. The M2 has an OLED. |
+| RT-10 | Which settings are essential, and which control changes each one: buttons on the core board, or a page over Wi-Fi? | Core board buttons, the settings pages | Open. Requirements from 2026-12-12: buttons are only for the settings that are required. A page over Wi-Fi does not switch the hotspot off, unless that path is agreed (for example, the user knows that a restart brings the hotspot back). |
 | RT-9 | How does the hub store energy, take charge from several sources, and feed both boards? | Battery and charger hardware | Requirements recorded in `RT-9-power-design.md` |
 
 ## Core features

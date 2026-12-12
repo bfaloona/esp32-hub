@@ -192,6 +192,7 @@ A packet that the hub does not keep ends at the parser. The hub logs why:
 | The hub as a repeater for other mesh nodes | TBD (Brandon to fill). Research topic RT-4. |
 | Wake the display board (CF-7) | PLANNED. POC-2. |
 | Standby with real sleep and power control | PLANNED. The `board` module is the model for it. |
+| Settings: which ones are essential, and which control changes each one | TBD (Brandon to fill). Research topic RT-10. Buttons on the core board are only for the settings that are required. A page over Wi-Fi does not switch the hotspot off, unless that path is agreed. Today no page on the core board switches a part: `/board` is in the simulator only. |
 | A clock (CF-5) | Needs the core board (POC-1b). The board has no time source; pages show times as "N min ago" from uptime. |
 | Measured current for each part | Needs the core board (POC-1b). All figures are estimates from datasheets. |
 | Storage that survives a restart | TBD (Brandon to fill). |

@@ -116,6 +116,7 @@ Batt 87%
 | Detail | State |
 |---|---|
 | How the hub goes into standby and comes back | TBD (Brandon to fill) |
+| Which settings you can change, and where: the buttons on the hub or a page on your phone | TBD (Brandon to fill) |
 | The touchscreen and what it adds | TBD (Brandon to fill) |
 
 ## Power and charging

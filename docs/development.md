@@ -111,7 +111,7 @@ Rules for test data:
 
 A pull request from a fork does not start a run.
 
-Dependabot (`.github/dependabot.yml`) opens one grouped pull request each month for each Cargo project and for the GitHub Actions versions.
+Dependabot (`.github/dependabot.yml`) is set to open one grouped pull request each month for each Cargo project and for the GitHub Actions versions. It starts when that file is on the default branch.
 
 ## How to change the code
 
