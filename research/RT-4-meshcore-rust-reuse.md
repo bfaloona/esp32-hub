@@ -8,7 +8,7 @@ Which MeshCore Rust code can the hub reuse, and can one node be a client and a r
 
 ## Finding
 
-Both Rust ports have the MIT license, so the license allows reuse with the copyright notice kept. POC-1 does not copy code from either port. The hub needs only two packet types (group text and advert), and the upstream documents describe both fully. The hub's parser is about 200 lines written from those documents.
+Both Rust ports have the MIT license, so the license allows reuse with the copyright notice kept. POC-1 (the first proof of concept, for the core board) does not copy code from either port. The hub needs only two packet types (group text and advert), and the upstream documents describe both, with the cipher taken from upstream `src/Utils.cpp`. The hub's parser is about 200 lines written from those documents.
 
 Both ports stay useful as references for POC-1b and later: the radio driver setup, the receive loop, and the repeater logic.
 
@@ -62,7 +62,7 @@ A real group text packet for the public channel is published in the README of mi
 
 `150011C3C1354D619BAE9590E4D177DB7EEAF982F5BDCF78005D75157D9535FA90178F785D`
 
-Checked on 2026-12-12 with Python and OpenSSL, independent of the hub's code: the channel hash matches the public key, the MAC matches, and the plaintext decodes to a timestamp of 1758484279 and a short text message. The hub's parser test uses this packet.
+Checked on 2026-12-12 with Python and OpenSSL, independent of the hub's code: the channel hash matches the public channel key, the MAC matches, and the plaintext decodes to a timestamp of 1758484279 and a short text message. The hub's parser test uses this packet.
 
 The same README publishes a real advert packet. The hub's parser read it correctly in a one-time check on 2026-12-12. That packet is not in this repo, because an advert carries its owner's node name and public key. The advert test in the repo uses a synthetic packet.
 

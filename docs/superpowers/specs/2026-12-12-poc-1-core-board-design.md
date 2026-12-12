@@ -24,7 +24,7 @@ The firmware is not a workspace member. It needs the `esp` toolchain and the `xt
 
 ## How the simulator and the firmware share code
 
-The logic crate has one type, `Hub`. It holds all state and makes all decisions. The two programs around it only move bytes and time:
+The logic crate has one main type, `Hub`. It holds all state and makes all decisions. The two programs around it only move bytes and time:
 
 | Input or output | `Hub` method | Simulator | Firmware (POC-1b) |
 |---|---|---|---|
@@ -49,7 +49,7 @@ The logic crate uses `alloc` (`String`, `Vec`). The firmware supplies a heap wit
 | `screen` | The small-screen model: the text lines the OLED shows |
 | `pages` | The page router and the HTML for each page, the stylesheet, and the survival info files |
 
-Packets are parsed from real MeshCore bytes. The format, the key and the test packets are recorded in `research/RT-4-meshcore-rust-reuse.md`. The hub does not check advert signatures in POC-1; a node count from unchecked adverts is good enough for a status page.
+The parser reads real MeshCore bytes. The format, the key and the test packets are recorded in `research/RT-4-meshcore-rust-reuse.md`. The hub does not check advert signatures in POC-1; a node count from unchecked adverts is good enough for a status page.
 
 An encoder for group text and advert packets is in the logic crate behind the `sim` cargo feature. Only the simulator turns it on. The firmware has no transmit path.
 
@@ -91,7 +91,7 @@ The toolchain: stable Rust 1.100.1 from rustup, and the `esp` toolchain from esp
 
 ## Firmware in POC-1a
 
-The firmware boots, makes a `Hub`, asks its router for each page, and prints the event log and the small-screen lines to the serial port. Each hardware part that needs the board is a stub with a comment that says what POC-1b must fill in: the SX1262 receive loop, the Wi-Fi hotspot and web server, the OLED, and the battery reading. It is not flashed in POC-1a.
+The firmware boots, makes a `Hub`, asks its router for five pages, and prints the event log and the small-screen lines to the serial port. Each hardware part that needs the board is a stub with a comment that says what POC-1b must fill in: the SX1262 receive loop, the Wi-Fi hotspot and web server, the OLED, and the battery reading. It is not flashed in POC-1a.
 
 ## Board state panel
 
@@ -109,14 +109,34 @@ One short line per event, with the area first: `radio`, `store`, `web`, `screen`
 
 ## Tests and CI
 
-Tests, with `cargo test` only: packet parsing against a real public channel packet, the message store, the board state total, and one router test that asks for every page and checks the status code and a heading.
+Tests, with `cargo test` only:
 
-`scripts/ci.sh` runs the format check, clippy with warnings as errors, the tests, the simulator build, the bare-metal check of the logic crate, and the firmware build when the `esp` toolchain is installed.
+- packet parsing against a real public channel packet
+- the message store
+- the board state total
+- one router test that asks for every page and checks the status code and a heading
+
+`scripts/ci.sh` runs:
+
+- the format check
+- clippy with warnings as errors
+- the tests
+- the simulator build
+- the bare-metal check of the logic crate
+- the firmware build, when the `esp` toolchain is installed
 
 ## Deliverables
 
-The list and its order are in the goal prompt for POC-1a. Proofs are recorded in the handoff note.
+The list and its order are in the goal prompt for POC-1a. The proofs are in the handoff note, under "Deliverable proofs". Both are local files that are not tracked.
 
 ## Left for POC-1b
 
-Recorded in the handoff note: board pins, the radio receive loop, the hotspot and captive portal, the OLED driver, the battery reading, a clock source, and measured current for each part.
+Recorded in the handoff note:
+
+- board pins
+- the radio receive loop
+- the hotspot and captive portal
+- the OLED driver
+- the battery reading
+- a clock source
+- measured current for each part

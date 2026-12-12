@@ -248,7 +248,9 @@ pub fn run_time_hours(battery_mah: u32, current_ua: u32) -> u32 {
     if current_ua == 0 {
         return u32::MAX;
     }
-    (u64::from(battery_mah) * 1000 / u64::from(current_ua)) as u32
+    let current_ua = u64::from(current_ua);
+    // Rounded to the nearest hour.
+    ((u64::from(battery_mah) * 1000 + current_ua / 2) / current_ua) as u32
 }
 
 #[cfg(test)]
@@ -265,7 +267,7 @@ mod tests {
             board.unknown_parts().collect::<alloc::vec::Vec<_>>(),
             [Part::Screen]
         );
-        assert_eq!(run_time_hours(BATTERY_MAH, board.total_ua()), 107);
+        assert_eq!(run_time_hours(BATTERY_MAH, board.total_ua()), 108);
 
         board.set(Part::Hotspot, false);
         assert_eq!(board.mode(), Mode::Standby);
