@@ -126,3 +126,25 @@ impl Traffic {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hub_logic::meshcore::parse;
+
+    #[test]
+    fn warms_up_at_once_then_sends_one_packet_per_interval() {
+        let mut traffic = Traffic::new();
+
+        let warm_up = traffic.due(0);
+        assert_eq!(warm_up.len(), WARM_UP);
+        for packet in &warm_up {
+            parse(packet, &PUBLIC_CHANNEL_KEY).expect("the hub must be able to read fake traffic");
+        }
+
+        assert!(traffic.due(INTERVAL_S - 1).is_empty());
+        // The step after the warm-up is a second copy of the message before it.
+        assert_eq!(traffic.due(INTERVAL_S), [warm_up[WARM_UP - 1].clone()]);
+        assert!(traffic.due(INTERVAL_S + 1).is_empty());
+    }
+}

@@ -643,3 +643,46 @@ fn switch_part(hub: &mut Hub, body: &str) -> Response {
         body: String::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_makes_mesh_text_safe_for_html() {
+        assert_eq!(
+            escape("5 > 3 & <b>\"it's\"</b>"),
+            "5 &gt; 3 &amp; &lt;b&gt;&quot;it&#39;s&quot;&lt;/b&gt;"
+        );
+    }
+
+    #[test]
+    fn duration_picks_the_unit_that_fits() {
+        assert_eq!(duration(59), "59 s");
+        assert_eq!(duration(60), "1 min");
+        assert_eq!(duration(3599), "59 min");
+        assert_eq!(duration(3600), "1 h 0 min");
+        assert_eq!(duration(90_000), "1 d 1 h");
+    }
+
+    #[test]
+    fn ago_says_just_now_for_the_first_minute() {
+        assert_eq!(ago(100, 50), "just now");
+        assert_eq!(ago(200, 80), "2 min ago");
+        // An event stamped later than now must not underflow.
+        assert_eq!(ago(5, 10), "just now");
+    }
+
+    #[test]
+    fn milliamps_keeps_one_decimal_place() {
+        assert_eq!(milliamps(92_600), "92.6 mA");
+        assert_eq!(milliamps(4_650), "4.6 mA");
+        assert_eq!(milliamps(0), "0.0 mA");
+    }
+
+    #[test]
+    fn run_time_adds_days_from_two_days_up() {
+        assert_eq!(run_time(47), "47 hours");
+        assert_eq!(run_time(108), "108 hours (4.5 days)");
+    }
+}

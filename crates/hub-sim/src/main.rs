@@ -16,13 +16,14 @@ const DEFAULT_PORT: u16 = 8080;
 /// Largest form body the simulator reads. The only form is the /board switch.
 const MAX_BODY: u64 = 4096;
 
+#[derive(Debug, PartialEq)]
 struct Options {
     port: u16,
     quiet: bool,
 }
 
 fn main() {
-    let options = match parse_args() {
+    let options = match parse_args(std::env::args().skip(1), std::env::var("HUB_PORT").ok()) {
         Ok(options) => options,
         Err(message) => {
             eprintln!("{message}\n\n{USAGE}");
@@ -104,17 +105,20 @@ const USAGE: &str = "Usage: scripts/sim.sh [--port N] [--quiet]
   --port N   Listen on port N (default 8080, or the HUB_PORT environment variable)
   --quiet    Turn the teaching output off";
 
-fn parse_args() -> Result<Options, String> {
+/// `args` is the command line after the program name. `env_port` is HUB_PORT, if set.
+fn parse_args(
+    mut args: impl Iterator<Item = String>,
+    env_port: Option<String>,
+) -> Result<Options, String> {
     let mut options = Options {
         port: DEFAULT_PORT,
         quiet: false,
     };
-    if let Ok(port) = std::env::var("HUB_PORT") {
+    if let Some(port) = env_port {
         options.port = port
             .parse()
             .map_err(|_| format!("HUB_PORT is not a port number: {port}"))?;
     }
-    let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--quiet" => options.quiet = true,
@@ -162,5 +166,42 @@ fn print_orientation(options: &Options) {
 fn print_new(hub: &mut Hub) {
     for event in hub.take_new_events() {
         println!("[{:<6}] {}", event.area.label(), event.text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str], env_port: Option<&str>) -> Result<Options, String> {
+        parse_args(
+            args.iter().map(|arg| arg.to_string()),
+            env_port.map(String::from),
+        )
+    }
+
+    #[test]
+    fn the_command_line_wins_over_the_environment_and_the_default() {
+        let options = |port, quiet| Ok(Options { port, quiet });
+        assert_eq!(parse(&[], None), options(DEFAULT_PORT, false));
+        assert_eq!(parse(&[], Some("8091")), options(8091, false));
+        assert_eq!(
+            parse(&["--quiet", "--port", "8090"], Some("8091")),
+            options(8090, true)
+        );
+    }
+
+    #[test]
+    fn a_bad_option_is_an_error_that_names_it() {
+        assert_eq!(
+            parse(&["--loud"], None),
+            Err("Unknown option: --loud".into())
+        );
+        assert_eq!(
+            parse(&["--port"], None),
+            Err("--port needs a number".into())
+        );
+        assert!(parse(&["--port", "eighty"], None).is_err());
+        assert!(parse(&[], Some("99999")).is_err());
     }
 }

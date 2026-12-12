@@ -218,3 +218,43 @@ impl Hub {
 fn clip(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use meshcore::{PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text};
+
+    /// The OLED shows 21 characters per line.
+    const SCREEN_WIDTH: usize = 21;
+
+    #[test]
+    fn screen_lines_follow_the_hub_and_go_blank_when_the_screen_is_off() {
+        let mut hub = Hub::new(Config {
+            simulated: true,
+            teaching: true,
+        });
+        assert_eq!(
+            hub.screen_lines(),
+            ["Hub core mode", "Msgs 0 new 0", "Nodes 0", "Batt --"]
+        );
+
+        hub.set_battery_percent(Some(100));
+        hub.on_packet(&encode_advert(&[0x34; 32], 1, 1, "Juniper"));
+        hub.on_packet(&encode_group_text(
+            &PUBLIC_CHANNEL_KEY,
+            1,
+            "Juniper",
+            "Radio check",
+            &[],
+        ));
+        let lines = hub.screen_lines();
+        assert_eq!(
+            lines,
+            ["Hub core mode", "Msgs 1 new 1", "Nodes 1", "Batt 100% sim"]
+        );
+        assert!(lines.iter().all(|line| line.len() <= SCREEN_WIDTH));
+
+        hub.switch_part(Part::Screen, false);
+        assert!(hub.screen_lines().is_empty());
+    }
+}

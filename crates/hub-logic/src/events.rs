@@ -98,3 +98,30 @@ impl EventLog {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::format;
+
+    #[test]
+    fn keeps_the_newest_events_and_hands_each_one_out_once() {
+        let mut log = EventLog::default();
+        for n in 0..CAPACITY as u32 + 5 {
+            log.push(n, Area::Radio, format!("event {n}"));
+        }
+        assert_eq!(log.recent().count(), CAPACITY);
+        assert_eq!(log.recent().next().unwrap().text, "event 44");
+
+        // The five oldest events fell off the ring before anything took them.
+        let new = log.take_new();
+        assert_eq!(new.len(), CAPACITY);
+        assert_eq!(new[0].text, "event 5");
+        assert!(log.take_new().is_empty());
+
+        log.push(99, Area::Web, "one more".into());
+        let new = log.take_new();
+        assert_eq!(new.len(), 1);
+        assert_eq!((new[0].area, new[0].text.as_str()), (Area::Web, "one more"));
+    }
+}
