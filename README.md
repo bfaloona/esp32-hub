@@ -36,7 +36,7 @@ The script runs:
 - a build of the logic crate without `std`
 - the firmware build
 
-It skips the firmware build when the `esp` toolchain is not installed. GitHub Actions runs the same script on each pull request and on each merge to `main`, and there a skipped check fails the run.
+It skips the firmware build when the `esp` toolchain is not installed. GitHub Actions runs the same script on each push, and there a skipped check fails the run.
 
 ## Fuzz the packet parser
 

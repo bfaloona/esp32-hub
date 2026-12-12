@@ -1,12 +1,10 @@
 name: CI
 
-# One run per change: a pull request runs once, and a merge to main runs once.
-# A push to another branch with no pull request runs nothing. A run by hand from the
-# Actions tab works once this file is on the default branch.
+# One run per push, on any branch. A pull request from this repo is covered by the
+# push to its branch, so there is no pull_request trigger (it would run CI twice).
+# A pull request from a fork runs nothing.
 on:
   push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
