@@ -1,0 +1,173 @@
+# Development guide
+
+For the parts of the hub and how they connect, see [`docs/architecture.md`](architecture.md).
+
+These markers show where this guide is not complete:
+
+- `TBD (Brandon to fill)`: a decision or a fact that has no source yet.
+- `Needs the core board (POC-1b)`: a fact that only the hardware can give.
+
+## Setup
+
+The project is developed on a Mac. GitHub Actions runs the checks on Linux.
+
+1. Install Rust with [rustup](https://rustup.rs).
+2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
+3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3`. This installs the `esp` toolchain and writes `~/export-esp.sh`.
+4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
+
+Steps 3 and 4 are optional. Without step 3, `scripts/ci.sh` skips the firmware build on your machine.
+
+The scripts add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first.
+
+## The three Cargo projects
+
+| Folder | Toolchain | What it is |
+|---|---|---|
+| Repo root | Stable Rust, the version in `rust-toolchain.toml` | A workspace with two crates: `crates/hub-logic` (everything the hub decides, `no_std`) and `crates/hub-sim` (the simulator). |
+| `firmware/` | `esp` (Espressif's Rust fork) | The core board firmware for the ESP32-S3. Hardware code only. |
+| `fuzz/` | Nightly Rust | The fuzz target for the packet parser. |
+
+The firmware and the fuzz target are not workspace members. Each one needs a different toolchain, and each folder has a `rust-toolchain.toml` file that selects it. With three projects, `cargo test` and `cargo clippy` at the repo root need only stable Rust.
+
+Each project has its own `Cargo.lock`. All three are in git.
+
+## Scripts
+
+| Script | What it does |
+|---|---|
+| `scripts/sim.sh` | Runs the simulator. Open http://localhost:8080/ in a browser. |
+| `scripts/ci.sh` | Runs all checks. A successful run ends with "All checks passed." |
+| `scripts/fuzz.sh` | Fuzzes the packet parser for 60 seconds. |
+
+### The simulator
+
+The simulator is the hub's real page logic behind a web server on the Mac, with fake radio traffic. The terminal prints one line for each event.
+
+| Option | Effect |
+|---|---|
+| `--port 8090` | Listens on another port. The `HUB_PORT` environment variable does the same; the option wins. |
+| `--quiet` | Turns the teaching output off: no event lines, and `/debug` says that it is off. |
+
+These pages are for developers:
+
+- `/debug` explains what the hub is doing: state, recent events, the small-screen text, radio settings, a glossary.
+- `/board` switches parts of the board on and off, and shows the estimated current and battery run time. This page is in the simulator only.
+
+### The checks
+
+`scripts/ci.sh` runs these checks in order and stops at the first failure:
+
+1. The format check (`cargo fmt`).
+2. The lints (`cargo clippy`, warnings are errors).
+3. The tests (`cargo test`).
+4. The simulator build.
+5. A build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
+6. The firmware format check, lints and build.
+
+The script prints "SKIPPED" for a check that cannot run on your machine, for example the firmware build without the `esp` toolchain. On GitHub Actions a skipped check fails the run.
+
+### The fuzz target
+
+The packet parser reads bytes from anyone in radio range. The fuzz target in `fuzz/fuzz_targets/packet.rs` feeds it random bytes and stops on a crash, a panic or a hang. `scripts/fuzz.sh 600` runs it for ten minutes.
+
+The fuzz target uses each input in these ways:
+
+- As a whole packet.
+- As the inside of a public channel message with a valid check code.
+- Through a whole `Hub` and its pages.
+
+`fuzz/seeds/packet/` holds the valid packets it starts from. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git.
+
+The fuzz target runs by hand only. It needs nightly Rust, and a longer run finds more.
+
+## Tests
+
+Each place that needs tests has one example test or more. Add your test beside the example.
+
+| Place | What its tests cover |
+|---|---|
+| `crates/hub-logic/src/meshcore.rs` | Packet parsing against real MeshCore bytes, damaged packets, packets for other channels |
+| `crates/hub-logic/src/store.rs` | The message limit, copies of a message, the node count |
+| `crates/hub-logic/src/board.rs` | The current total and the part switches |
+| `crates/hub-logic/src/events.rs` | The event log |
+| `crates/hub-logic/src/pages.rs` | The text helpers: `escape`, `ago`, `duration`, `milliamps`, `run_time` |
+| `crates/hub-logic/src/lib.rs` | The small-screen text |
+| `crates/hub-logic/tests/router.rs` | Every page: status code and heading. The `/board` form. Log lines with text from the network. |
+| `crates/hub-sim/src/main.rs` | The command line options |
+| `crates/hub-sim/src/traffic.rs` | The timing of the fake packets |
+| `crates/hub-sim/tests/end_to_end.rs` | Starts the simulator binary and requests the landing page |
+
+The firmware has no tests. Its logic is in `hub-logic`, where the tests run on the Mac.
+
+Rules for test data:
+
+- Use invented names for senders and nodes.
+- A real packet from the mesh can carry a call sign or a public key of its owner. Do not add one unless its source published it as an example. `research/RT-4-meshcore-rust-reuse.md` records the packets in use and their sources.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs `scripts/ci.sh` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs both toolchains and skips no check.
+
+A pull request from a fork does not start a run.
+
+Dependabot (`.github/dependabot.yml`) opens one grouped pull request each month for each Cargo project and for the GitHub Actions versions.
+
+## How to change the code
+
+Put a decision in `hub-logic`, not in `hub-sim` or `firmware`. Those two programs only move bytes and time. `hub-logic` must stay `no_std`: use `alloc` (`String`, `Vec`), not `std`.
+
+### Add a page
+
+1. Write a function in `crates/hub-logic/src/pages.rs` that returns the page content. Pass the content through `layout`, or through `layout_with` for a page that reloads itself.
+2. Add a match arm for the path in `route`.
+3. Add the page to the `nav` list in `layout_with` if it needs a link at the top of each page.
+4. Pass all text that comes from the mesh or from a request through `escape`.
+5. Add a row for the page to `every_page_answers_with_its_heading` in `crates/hub-logic/tests/router.rs`.
+6. Add a row for the page to the page table in `docs/architecture.md`.
+
+Pages are plain HTML with one stylesheet (`crates/hub-logic/src/style.css`) and no JavaScript.
+
+### Add a survival info page
+
+1. Add a text file to `crates/hub-logic/content/`. Line 1 is the title. Line 2 is a one-line summary for the index. Paragraphs follow, with a blank line between them.
+2. Add the name and the file to `INFO_PAGES` in `crates/hub-logic/src/pages.rs`. Set the new array length.
+3. Add a row for `/info/{name}` to the router test.
+
+### Add a packet type
+
+1. Read the format in the MeshCore documents that `crates/hub-logic/src/meshcore.rs` names at its top. Record the source in `research/RT-4-meshcore-rust-reuse.md`.
+2. Add a constant for the payload type and a variant to `Payload`.
+3. Write a parse function for the payload. Return a `ParseError` for bytes that do not fit. Do not panic or index past the end.
+4. Add a match arm in `parse`.
+5. Handle the new variant in `Hub::read_packet` in `crates/hub-logic/src/lib.rs`: log a `radio` line, and store what the pages need.
+6. Add a test with real bytes, and a test with damaged bytes.
+7. Add a valid packet to `fuzz/seeds/packet/`. Then run `scripts/fuzz.sh`.
+
+### Add a board part or change a current figure
+
+The parts, their estimated currents and the source of each figure are in `crates/hub-logic/src/board.rs`. Each figure must have a source. A part with no sourced figure is `None`: the page shows "unknown" and the total leaves it out.
+
+### Work on the firmware
+
+`firmware/src/bin/main.rs` has four stubs marked `POC-1b`: `radio_receive`, `serve_web`, `draw_screen` and `battery_percent`. Each stub has a comment that says what it needs.
+
+| Topic | State |
+|---|---|
+| Pin numbers for the radio, the OLED, the battery sense, the button and the LED | Needs the core board (POC-1b) |
+| How to flash and how to read the serial port | Needs the core board (POC-1b) |
+| Heap use of the pages on the board | Needs the core board (POC-1b) |
+| Measured current for each part | Needs the core board (POC-1b) |
+
+## Conventions
+
+- Commit messages use the conventional commit format: `feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`.
+- A code comment says why, not what.
+- Use the terms in [`research/topics.md`](../research/topics.md): core board, display board, core mode, expanded mode, standby.
+- Example data uses invented names.
+
+| Topic | State |
+|---|---|
+| Branch and merge rules | TBD (Brandon to fill) |
+| Release steps and version numbers | TBD (Brandon to fill) |
+| Supported development platforms other than macOS | TBD (Brandon to fill) |

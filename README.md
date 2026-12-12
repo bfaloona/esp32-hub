@@ -1,5 +1,8 @@
 # ESP32 hub
 
+[![CI](https://github.com/bfaloona/esp32-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/bfaloona/esp32-hub/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Firmware in Rust for a small Wi-Fi hub that works with no internet. Phones join the hub's hotspot and open its pages in a browser: public messages heard on the MeshCore radio network, survival info, and the hub's status. No app is needed.
 
 The hub has two boards. The core board (Elecrow ThinkNode M2: ESP32-S3, SX1262 LoRa radio, small OLED) is always on. The display board (a 7 inch touchscreen) comes later.
@@ -12,7 +15,7 @@ This is a proof of concept. The pages run today in a simulator on a Mac. The fir
 scripts/sim.sh
 ```
 
-Then open http://localhost:8080/ in a browser.
+Then open http://localhost:8080/ in a browser. The script needs Rust: see Setup in the [development guide](docs/development.md).
 
 The simulator is the hub's real page logic behind a web server on the Mac, with fake radio traffic. The terminal prints one line per event. For learning the project:
 
@@ -27,30 +30,7 @@ Options: `--port 8090` for another port, `--quiet` to turn the teaching output o
 scripts/ci.sh
 ```
 
-The script runs:
-
-- the format check
-- the lints
-- the tests
-- the simulator build
-- a build of the logic crate without `std`
-- the firmware build
-
-It skips the firmware build when the `esp` toolchain is not installed. GitHub Actions runs the same script on each push, and there a skipped check fails the run.
-
-## Fuzz the packet parser
-
-```
-scripts/fuzz.sh
-```
-
-The packet parser reads bytes from anyone in radio range. The fuzz target in `fuzz/` feeds it random bytes for 60 seconds (`scripts/fuzz.sh 600` for ten minutes) and stops on a crash, a panic or a hang. It runs by hand, not in GitHub Actions: it needs nightly Rust, and a longer run finds more.
-
-## Setup
-
-- Rust from [rustup](https://rustup.rs). `rust-toolchain.toml` names the Rust version; `rustup toolchain install` in this folder installs it.
-- For the firmware build: `espup install --targets esp32s3` ([espup](https://github.com/esp-rs/espup)).
-- For the fuzz target: `rustup toolchain install nightly` and `cargo install cargo-fuzz`.
+A successful run ends with "All checks passed." Setup, the checks, the fuzz target, the tests and how to change the code are in the [development guide](docs/development.md).
 
 ## Crates
 
@@ -61,10 +41,24 @@ The packet parser reads bytes from anyone in radio range. The fuzz target in `fu
 | `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
 | `firmware` | The core board firmware. Hardware code only; it calls the same logic crate. The parts that need the real board are stubs marked `POC-1b`. |
 
-## More
+## Documents
 
-- Design: `docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md`
-- Research topics and terms: `research/topics.md`
+| Document | For |
+|---|---|
+| [User manual](docs/user-manual.md) | A person with a phone who uses the hub |
+| [Architecture](docs/architecture.md) | Diagrams of the boards, the crates and the path from a radio packet to a page |
+| [Development guide](docs/development.md) | Setup, checks, tests, and how to add a page or a packet type |
+| [POC-1 design](docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md) | The design decisions for the first proof of concept |
+| [Research topics](research/topics.md) | The terms, the open questions and the core features |
+
+## Project files
+
+| File | What it is |
+|---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | What a change needs |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Contributor Covenant 2.1 |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability in private |
+| [CHANGELOG.md](CHANGELOG.md) | The changes a user or a developer can see |
 
 ## License
 
