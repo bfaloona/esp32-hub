@@ -7,14 +7,8 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
-  # The firmware is its own Cargo project with its own lockfile.
-  - package-ecosystem: cargo
-    directory: /firmware
-    schedule:
-      interval: monthly
-    groups:
-      firmware:
-        patterns: ["*"]
+  # No entry for /firmware: Dependabot has no esp toolchain, so it cannot resolve
+  # that project. Update its crates by hand (docs/development.md, "Continuous integration").
   - package-ecosystem: cargo
     directory: /fuzz
     schedule:

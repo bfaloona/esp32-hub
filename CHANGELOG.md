@@ -6,6 +6,10 @@ Version numbers and release steps are in the [development guide](docs/developmen
 
 ## [Unreleased]
 
+### Changed
+
+- Dependabot no longer covers the firmware project. Update its crates by hand, as the development guide says.
+
 ## [0.1.0-alpha.1] - 2026-12-12
 
 A dummy release that tests the release steps. The firmware has not run on a board.

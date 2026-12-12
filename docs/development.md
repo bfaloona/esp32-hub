@@ -112,7 +112,14 @@ Rules for test data:
 
 A pull request from a fork does not start a run.
 
-Dependabot (`.github/dependabot.yml`) is set to open one grouped pull request each month for each Cargo project and for the GitHub Actions versions. It starts when that file is on the default branch.
+Dependabot (`.github/dependabot.yml`) opens one grouped pull request each month for the workspace, for the fuzz project and for the GitHub Actions versions.
+
+Dependabot does not cover the firmware project, because it has no esp toolchain. Update the firmware's crates by hand, then run the checks:
+
+```sh
+(. ~/export-esp.sh && cargo update --manifest-path firmware/Cargo.toml)
+scripts/ci.sh
+```
 
 ## How to change the code
 
