@@ -1,0 +1,6 @@
+# One Rust version for every machine and for CI. The firmware folder has its own file
+# (channel "esp"), and the nearest file wins.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["thumbv7em-none-eabi"]
