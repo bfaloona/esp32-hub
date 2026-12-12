@@ -1,8 +1,8 @@
 # User manual
 
-The hub is a small box that shares a few useful pages with any phone nearby, with no internet and no app. You join its Wi-Fi, open a browser, and read.
+The hub is a small box that shares a few pages with phones nearby, with no internet and no app. You join its Wi-Fi, open a browser, and read.
 
-> **The hub is a proof of concept.** The pages in this manual run today in a simulator on a Mac, and the screenshots come from it. The hub has not run on its real board yet. Sections marked **Needs the core board (POC-1b)** will be written when it has. Sections marked **TBD (Brandon to fill)** wait on a decision.
+> **The hub is a proof of concept.** The pages in this manual run today in a simulator on a Mac, and the screenshots come from it. The hub has not run on the core board yet. Sections marked **Needs the core board (POC-1b)** will be written when it has. Sections marked **TBD (Brandon to fill)** wait on a decision.
 
 ## What you need
 
@@ -12,7 +12,7 @@ A phone, tablet or laptop with Wi-Fi and a web browser.
 
 1. Open the Wi-Fi settings on your phone.
 2. Pick the hub's network.
-3. The hub's start page opens. If it does not, open your browser and go to the hub's address.
+3. If the hub's start page does not open by itself, open your browser and go to the hub's address.
 
 | Detail | State |
 |---|---|
@@ -22,13 +22,13 @@ A phone, tablet or laptop with Wi-Fi and a web browser.
 | The start page opening by itself after you join | Needs the core board (POC-1b) |
 | How many phones can join at once | Needs the core board (POC-1b) |
 
-Your phone may warn you that this network has no internet. That is expected. Stay connected.
+Your phone may warn you that this network has no internet. That is expected, so stay connected.
 
 ## The start page
 
 <img src="images/landing.png" alt="The start page, with links to Messages, Survival info and Status" width="320">
 
-The start page links to everything on the hub. The same links run along the top of every page, so you can always get back.
+The start page links to everything on the hub. The same links run along the top of every page.
 
 ## Messages
 
@@ -37,8 +37,6 @@ The start page links to everything on the hub. The same links run along the top 
 The hub listens to MeshCore, a network of small radios that pass short text messages from one to the next. This page shows what the hub has heard on the public channel, with the newest message at the top.
 
 Under each message you can see how long ago the hub heard it and how it arrived. "Heard directly" means the sender's radio reached the hub. "2 hops" means two other radios passed the message along.
-
-Things to know:
 
 - You can read but you cannot post yet.
 - A name is whatever the sender typed. Nobody checks it, so treat a message as you would a note pinned to a public board.
@@ -65,7 +63,7 @@ These pages are placeholders. They hold no real advice yet.
 
 ## Status
 
-<img src="images/status.png" alt="The status page, with battery, nodes heard, last message, time up and mode, then a list of three radios heard" width="320">
+<img src="images/status.png" alt="The status page, with battery, nodes heard, last message, up for and mode, then a list of three radios heard" width="320">
 
 | Line | What it tells you |
 |---|---|
@@ -86,7 +84,7 @@ In the simulator the battery and the radios are fake, and the page labels them "
 
 ## The small screen
 
-The hub has a small screen of its own, so you can check on it without a phone. It shows four lines:
+The hub has a small screen of its own, so you can check on it without a phone. It shows:
 
 ```
 Hub core mode
