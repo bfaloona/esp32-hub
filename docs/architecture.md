@@ -20,29 +20,29 @@ These markers show where this document is not complete:
 The hub has two boards. The core board is always on. The display board is off most of the time, and the core board switches it on.
 
 ```mermaid
-flowchart LR
-    mesh(["Other MeshCore nodes"])
-    phones(["Phones, in a browser"])
+flowchart TB
+    mesh["Other MeshCore nodes"]
+    phones["Phones, in a browser"]
 
-    subgraph core["Core board: Elecrow ThinkNode M2"]
-        s3["ESP32-S3 processor<br/>runs the firmware<br/>BUILT: compiles, not flashed"]
+    subgraph core["Core board"]
         lora["SX1262 LoRa radio<br/>STUB"]:::stub
+        s3["ESP32-S3 processor<br/>(Elecrow ThinkNode M2)<br/>runs the firmware<br/>BUILT: compiles, not flashed"]
         wifi["Wi-Fi hotspot<br/>STUB"]:::stub
         oled["1.3 inch OLED<br/>STUB"]:::stub
         batt["Battery reading<br/>STUB"]:::stub
     end
 
-    subgraph display["Display board: 7 inch touchscreen, ESP32-P4"]
-        p4["Touchscreen, apps, large content<br/>PLANNED: POC-2"]:::planned
+    subgraph display["Display board"]
+        p4["7 inch touchscreen, ESP32-P4<br/>apps, large content<br/>PLANNED: POC-2"]:::planned
     end
 
-    mesh -. "LoRa, receive only" .-> lora
-    lora --- s3
-    s3 --- wifi
-    s3 --- oled
-    s3 --- batt
-    wifi -. "Wi-Fi, HTTP" .-> phones
-    s3 -. "serial link and power switch<br/>PLANNED" .- p4
+    mesh -- "LoRa, receive only" --> lora
+    lora --> s3
+    batt --> s3
+    s3 --> oled
+    s3 --> wifi
+    wifi -- "Wi-Fi, HTTP" --> phones
+    s3 -- "serial link, power switch<br/>PLANNED" --> p4
 
     classDef stub stroke-dasharray: 6 4
     classDef planned stroke-dasharray: 2 3
@@ -66,13 +66,13 @@ One crate, `hub-logic`, holds everything the hub decides. Two programs use it: t
 
 ```mermaid
 flowchart TB
-    subgraph sim["hub-sim: the simulator on a Mac. BUILT"]
+    subgraph sim["hub-sim (BUILT)"]
         traffic["traffic<br/>scripted fake packets"]
         http["tiny_http server<br/>on localhost"]
         term["terminal"]
     end
 
-    subgraph logic["hub-logic: no_std, no hardware code. BUILT"]
+    subgraph logic["hub-logic (BUILT)"]
         hub["Hub<br/>on_packet, tick, handle,<br/>screen_lines, take_new_events"]
         meshcore["meshcore<br/>packet parsing, public channel key,<br/>radio settings"]
         store["store<br/>last 50 messages,<br/>32 nodes heard"]
@@ -86,7 +86,7 @@ flowchart TB
         hub --> events
     end
 
-    subgraph fw["firmware: the core board. Compiles, not flashed"]
+    subgraph fw["firmware"]
         mainloop["main loop<br/>BUILT"]
         radio["radio_receive<br/>STUB"]:::stub
         web["serve_web<br/>STUB"]:::stub
