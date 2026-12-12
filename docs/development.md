@@ -39,6 +39,7 @@ Each project has its own `Cargo.lock`. All three are in git.
 | `scripts/sim.sh` | Runs the simulator. Open http://localhost:8080/ in a browser. |
 | `scripts/ci.sh` | Runs all checks. A successful run ends with "All checks passed." |
 | `scripts/fuzz.sh` | Fuzzes the packet parser for 60 seconds. |
+| `scripts/release.sh` | Tags the commit on `main` and creates the GitHub release. See [Release](#release). |
 
 ### The simulator
 
@@ -159,6 +160,60 @@ The parts, their estimated currents and the source of each figure are in `crates
 | Heap use of the pages on the board | Needs the core board (POC-1b) |
 | Measured current for each part | Needs the core board (POC-1b) |
 
+## Release
+
+### Version numbers
+
+The hub uses [Semantic Versioning](https://semver.org/) with pre-release versions. The tag for a version is `v` and the version, for example `v0.1.0-alpha.1`.
+
+| Version | Meaning |
+|---|---|
+| `0.1.0-alpha.N` | An early build. `0.1.0-alpha.1` is a dummy release that tests these steps. |
+| `0.1.0-beta.N` | A build that another person can try. |
+| `0.1.0-rc.N` | A release candidate. Use it only if a release needs one. |
+| `0.1.0` | The first release. |
+
+A version with a hyphen is a pre-release. `scripts/release.sh` marks it as a pre-release on GitHub.
+
+The version is in two files: the root `Cargo.toml` (`[workspace.package]`) and `firmware/Cargo.toml`. The two must agree. The fuzz project is not released and stays at `0.0.0`.
+
+### Release steps
+
+1. Set the version in the root `Cargo.toml` and in `firmware/Cargo.toml`.
+2. Update the three lock files. Each command changes only the hub's own entries:
+
+   ```sh
+   cargo update --workspace --offline
+   (. ~/export-esp.sh && cargo update --manifest-path firmware/Cargo.toml -p hub-firmware -p hub-logic --offline)
+   cargo +nightly update --manifest-path fuzz/Cargo.toml -p hub-logic --offline
+   ```
+
+3. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, for example `## [0.1.0-beta.1] - 2027-01-15`. Add an empty `## [Unreleased]` section above it. Change the `[Unreleased]` link at the end of the file, and add a link for the version.
+4. Run `scripts/ci.sh`. It must end with "All checks passed."
+5. Commit with the subject `chore: release` and the version.
+6. Merge the commit to `main`. Push `main`.
+7. Wait until the CI run for that commit on `main` passes.
+8. Run `scripts/release.sh --check`. It stops in these cases:
+
+   - The two `Cargo.toml` files do not have the same version.
+   - The tree has changes.
+   - HEAD is not the commit on `origin/main`.
+   - The tag exists.
+   - The changelog has no section for the version.
+   - The CI run did not pass.
+9. Run `scripts/release.sh`. It makes an annotated tag, pushes the tag, and creates the GitHub release with the changelog section as its notes.
+
+The push of the tag starts one more CI run.
+
+### Not built
+
+| Topic | State |
+|---|---|
+| What a build must do to be `0.1.0-beta.1` | TBD (Brandon to fill) |
+| Firmware binary as a release file | Needs the core board (POC-1b) |
+| A GitHub Actions workflow that makes the release from a tag | TBD (Brandon to fill) |
+| Signed tags | TBD (Brandon to fill) |
+
 ## Conventions
 
 - Commit messages use the conventional commit format: `feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`.
@@ -169,5 +224,4 @@ The parts, their estimated currents and the source of each figure are in `crates
 | Topic | State |
 |---|---|
 | Branch and merge rules | TBD (Brandon to fill) |
-| Release steps and version numbers | TBD (Brandon to fill) |
 | Supported development platforms other than macOS | TBD (Brandon to fill) |

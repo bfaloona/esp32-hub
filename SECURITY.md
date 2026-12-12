@@ -16,7 +16,7 @@ GitHub shows the report only to the maintainer.
 
 ## Supported versions
 
-The hub is a proof of concept with no releases. A fix goes to the newest commit only.
+The hub is a proof of concept. Its releases are pre-releases (see [Release](docs/development.md#release) in the development guide). A fix goes to the newest commit only.
 
 ## What the hub trusts
 
