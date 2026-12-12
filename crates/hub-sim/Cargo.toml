@@ -4,6 +4,7 @@ description = "The hub on the Mac: the real page logic behind a local web server
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true

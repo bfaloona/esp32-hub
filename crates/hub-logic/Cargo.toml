@@ -4,6 +4,7 @@ description = "Everything the hub decides: packets, messages, pages, board state
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [lints]
 workspace = true
