@@ -27,4 +27,13 @@ else
     echo "SKIPPED: run 'rustup target add thumbv7em-none-eabi' to turn this check on."
 fi
 
+step "Firmware build for the ESP32-S3"
+if rustup toolchain list | grep -q '^esp' && [ -f "$HOME/export-esp.sh" ]; then
+    . "$HOME/export-esp.sh"
+    # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
+    (cd firmware && cargo fmt --check && cargo clippy --quiet -- -D warnings && cargo build --quiet)
+else
+    echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
+fi
+
 printf '\nAll checks passed.\n'
