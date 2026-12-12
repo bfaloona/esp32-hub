@@ -46,6 +46,9 @@ fn main() {
         teaching: !options.quiet,
     })));
 
+    // A fixed fake value. The pages label it as simulated.
+    hub.lock().unwrap().set_battery_percent(Some(87));
+
     print_orientation(&options);
 
     let ticker_hub = Arc::clone(&hub);

@@ -8,6 +8,7 @@
 
 extern crate alloc;
 
+pub mod board;
 pub mod events;
 pub mod meshcore;
 pub mod pages;
@@ -17,6 +18,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use board::{Board, Part};
 use events::{Area, Event, EventLog};
 use meshcore::Payload;
 pub use pages::{Method, Request, Response};
@@ -34,6 +36,11 @@ pub struct Hub {
     uptime_s: u32,
     events: EventLog,
     store: Store,
+    board: Board,
+    /// `None` until something measures the battery.
+    battery_percent: Option<u8>,
+    /// The small-screen lines as last logged, to log only changes.
+    logged_screen: Vec<String>,
     /// The last page path that was logged, so a page that reloads itself logs one line.
     last_logged_path: String,
 }
@@ -45,6 +52,9 @@ impl Hub {
             uptime_s: 0,
             events: EventLog::default(),
             store: Store::default(),
+            board: Board::default(),
+            battery_percent: None,
+            logged_screen: Vec::new(),
             last_logged_path: String::new(),
         }
     }
@@ -52,10 +62,71 @@ impl Hub {
     /// Tell the hub how long it has been running. Call about once a second.
     pub fn tick(&mut self, uptime_s: u32) {
         self.uptime_s = uptime_s;
+        self.log_screen_change();
+    }
+
+    pub fn set_battery_percent(&mut self, percent: Option<u8>) {
+        self.battery_percent = percent;
+    }
+
+    pub fn board(&self) -> &Board {
+        &self.board
+    }
+
+    /// Switch one part of the board on or off, and log what the real board would do.
+    pub fn switch_part(&mut self, part: Part, on: bool) {
+        self.board.set(part, on);
+        self.log(Area::Power, part.teach(on).into());
+        self.log_screen_change();
+    }
+
+    /// The text lines for the small screen. Empty when the screen is off.
+    /// Each line fits the OLED: 21 characters at most.
+    pub fn screen_lines(&self) -> Vec<String> {
+        if !self.board.is_on(Part::Screen) {
+            return Vec::new();
+        }
+        let battery = match self.battery_percent {
+            Some(percent) if self.config.simulated => format!("Batt {percent}% sim"),
+            Some(percent) => format!("Batt {percent}%"),
+            None => "Batt --".into(),
+        };
+        alloc::vec![
+            format!("Hub {}", self.board.mode().name()),
+            format!(
+                "Msgs {} new {}",
+                self.store.message_count(),
+                self.store.unread()
+            ),
+            format!("Nodes {}", self.store.nodes().len()),
+            battery,
+        ]
+    }
+
+    fn log_screen_change(&mut self) {
+        let lines = self.screen_lines();
+        if lines == self.logged_screen {
+            return;
+        }
+        let text = if lines.is_empty() {
+            "blank".into()
+        } else {
+            lines.join(" | ")
+        };
+        self.log(Area::Screen, text);
+        self.logged_screen = lines;
     }
 
     /// Hand the hub one packet as it came off the radio.
     pub fn on_packet(&mut self, bytes: &[u8]) {
+        if !self.board.is_on(Part::Radio) {
+            return;
+        }
+        self.read_packet(bytes);
+        self.log_screen_change();
+    }
+
+    fn read_packet(&mut self, bytes: &[u8]) {
         let size = bytes.len();
         let packet = match meshcore::parse(bytes, &meshcore::PUBLIC_CHANNEL_KEY) {
             Ok(packet) => packet,
@@ -70,7 +141,10 @@ impl Hub {
             Payload::GroupText(message) => {
                 self.log(
                     Area::Radio,
-                    format!("heard {size} bytes: public channel message, {hops} hops"),
+                    format!(
+                        "heard {size} bytes: public channel message, {}",
+                        pages::hops(hops)
+                    ),
                 );
                 let sender = clip(&message.sender, 24);
                 if self.store.add_message(message, hops, self.uptime_s) {
@@ -110,7 +184,9 @@ impl Hub {
 
     /// Answer one page request.
     pub fn handle(&mut self, request: &Request) -> Response {
-        pages::route(self, request)
+        let response = pages::route(self, request);
+        self.log_screen_change();
+        response
     }
 
     /// Event lines added since the last call, oldest first. Empty when teaching is off.
