@@ -15,8 +15,12 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The simulator accepts `--port 0`, picks a free port and prints it.
 - Dependabot no longer covers the firmware project. Update its crates by hand, as the development guide says.
 - The fuzz target also reads each input as a series of packets into one hub, and fails when a page passes the page size limit.
+- `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
+- A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
 
 ### Fixed
+
+- `scripts/release.sh` stops on any argument other than `--check`. Before, a mistyped `--check` made a real release.
 
 - The hub keeps at most 32 bytes of a name and 160 bytes of message text from the radio. Before, a stranger on the mesh could fill more memory than the firmware has.
 - The message page has a size limit. When older messages do not fit, the page leaves them out and says so.
