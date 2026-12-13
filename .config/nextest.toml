@@ -3,6 +3,9 @@
 [profile.default]
 # Run every test. The summary then lists all failures and not only the first.
 fail-fast = false
+# A test that hangs fails after 60 seconds, so a run cannot wait for ever. The tests take
+# well under a second each.
+slow-timeout = { period = "30s", terminate-after = 2 }
 
 # `just test-summary` turns target/nextest/default/junit.xml into a Markdown summary.
 [profile.default.junit]
