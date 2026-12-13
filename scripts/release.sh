@@ -13,6 +13,14 @@ fail() {
   exit 1
 }
 
+# Read the arguments before anything else: a mistyped --check must not make a release.
+check_only=false
+case "$*" in
+  "") ;;
+  --check) check_only=true ;;
+  *) fail "unknown arguments: $* (use no argument, or --check)" ;;
+esac
+
 package_version() {
   sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -1
 }
@@ -53,7 +61,7 @@ case "$version" in
 esac
 
 echo "release: $tag at $commit, checks passed"
-if [ "${1:-}" = "--check" ]; then
+if [ "$check_only" = true ]; then
   exit 0
 fi
 
