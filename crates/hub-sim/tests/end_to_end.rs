@@ -1,36 +1,39 @@
-//! Starts the simulator binary and asks it for a page over a real socket.
+//! Starts the simulator binary and asks it for pages over a real socket.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-/// Stops the simulator when the test ends, pass or fail.
-struct Simulator(Child);
+/// A running simulator. It stops when the test ends, pass or fail.
+struct Simulator {
+    child: Child,
+    port: u16,
+    // The reader stays open to the end of the test: a closed pipe would stop the
+    // simulator at its next line.
+    _output: BufReader<ChildStdout>,
+}
 
 impl Drop for Simulator {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-#[test]
-fn the_binary_serves_the_landing_page() {
+fn start_simulator() -> Simulator {
     // Port 0 asks the system for a free port. The simulator prints the port it got,
     // so no other program can take the port between the choice and the bind.
-    let mut simulator = Simulator(
-        Command::new(env!("CARGO_BIN_EXE_hub-sim"))
-            .args(["--port", "0", "--quiet"])
-            .env_remove("HUB_PORT")
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("the simulator binary starts"),
-    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hub-sim"))
+        .args(["--port", "0", "--quiet"])
+        .env_remove("HUB_PORT")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the simulator binary starts");
 
-    // The simulator prints its address after it listens. The reader stays open to the
-    // end of the test: a closed pipe would stop the simulator at its next line.
-    let mut output = BufReader::new(simulator.0.stdout.take().unwrap());
+    // The simulator prints its address after it listens.
+    let mut output = BufReader::new(child.stdout.take().unwrap());
     let mut first_line = String::new();
     output.read_line(&mut first_line).unwrap();
     let port: u16 = first_line
@@ -38,18 +41,69 @@ fn the_binary_serves_the_landing_page() {
         .rsplit_once("localhost:")
         .and_then(|(_, rest)| rest.trim_end_matches('/').parse().ok())
         .unwrap_or_else(|| panic!("no port in the simulator's first line: {first_line:?}"));
+    Simulator {
+        child,
+        port,
+        _output: output,
+    }
+}
 
-    let mut stream = TcpStream::connect(("127.0.0.1", port))
+fn connect(simulator: &Simulator) -> TcpStream {
+    let port = simulator.port;
+    let stream = TcpStream::connect(("127.0.0.1", port))
         .unwrap_or_else(|error| panic!("the simulator did not listen on port {port}: {error}"));
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     stream
+}
+
+fn get_landing_page(simulator: &Simulator) -> String {
+    let mut stream = connect(simulator);
+    stream
         .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         .unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
+    response
+}
 
+fn assert_landing_page(response: &str) {
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains("<h1>You're connected to the hub</h1>"));
+}
+
+#[test]
+fn the_binary_serves_the_landing_page() {
+    let simulator = start_simulator();
+    assert_landing_page(&get_landing_page(&simulator));
+}
+
+#[test]
+fn a_request_that_claims_a_huge_body_does_not_stop_the_simulator() {
+    let simulator = start_simulator();
+    let mut stream = connect(&simulator);
+    stream
+        .write_all(
+            b"POST /board HTTP/1.1\r\nHost: localhost\r\n\
+              Content-Length: 18446744073709551615\r\n\r\n",
+        )
+        .unwrap();
+    // The simulator may answer or drop the connection; either is fine.
+    let _ = stream.read(&mut [0; 64]);
+    drop(stream);
+
+    assert_landing_page(&get_landing_page(&simulator));
+}
+
+#[test]
+fn a_client_that_never_sends_its_body_does_not_hold_up_other_pages() {
+    let simulator = start_simulator();
+    let mut slow = connect(&simulator);
+    slow.write_all(b"POST /board HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2000\r\n\r\n")
+        .unwrap();
+
+    // The slow client stays connected while another one asks for a page.
+    assert_landing_page(&get_landing_page(&simulator));
+    drop(slow);
 }

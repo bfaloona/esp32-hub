@@ -4,7 +4,7 @@
 mod traffic;
 
 use std::io::Read;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use tiny_http::{Header, Response, Server};
 
 const DEFAULT_PORT: u16 = 8080;
 /// Largest form body the simulator reads. The only form is the /board switch.
-const MAX_BODY: u64 = 4096;
+const MAX_BODY: usize = 4096;
 
 #[derive(Debug, PartialEq)]
 struct Options {
@@ -48,7 +48,7 @@ fn main() {
     })));
 
     // A fixed fake value. The pages label it as simulated.
-    hub.lock().unwrap().set_battery_percent(Some(87));
+    lock(&hub).set_battery_percent(Some(87));
 
     // Port 0 asks the system for a free port, so the port in use comes from the server.
     let port = server
@@ -63,7 +63,7 @@ fn main() {
     thread::spawn(move || {
         loop {
             thread::sleep(Duration::from_secs(1));
-            let mut hub = ticker_hub.lock().unwrap();
+            let mut hub = lock(&ticker_hub);
             let uptime_s = started.elapsed().as_secs() as u32;
             hub.tick(uptime_s);
             for packet in traffic.due(uptime_s) {
@@ -73,37 +73,59 @@ fn main() {
         }
     });
 
-    for mut request in server.incoming_requests() {
-        let method = match request.method() {
-            tiny_http::Method::Get => Method::Get,
-            tiny_http::Method::Post => Method::Post,
-            _ => {
-                let _ = request.respond(Response::empty(405));
-                continue;
-            }
-        };
-        let mut body = String::new();
-        let _ = request.as_reader().take(MAX_BODY).read_to_string(&mut body);
-        let url = request.url().to_string();
-        let path = url.split('?').next().unwrap_or("/");
-
-        let mut hub = hub.lock().unwrap();
-        let answer = hub.handle(&Request {
-            method,
-            path,
-            body: &body,
-        });
-        print_new(&mut hub);
-        drop(hub);
-
-        let mut response = Response::from_string(answer.body)
-            .with_status_code(answer.status)
-            .with_header(header("Content-Type", answer.content_type));
-        if let Some(location) = answer.location {
-            response = response.with_header(header("Location", location));
-        }
-        let _ = request.respond(response);
+    for request in server.incoming_requests() {
+        // One thread per request: a client that is slow to send its body, or one that
+        // makes tiny_http panic, then holds up or ends only its own thread.
+        let hub = Arc::clone(&hub);
+        thread::spawn(move || serve(&hub, request));
     }
+}
+
+fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
+    let method = match request.method() {
+        tiny_http::Method::Get => Method::Get,
+        tiny_http::Method::Post => Method::Post,
+        _ => {
+            let _ = request.respond(Response::empty(405));
+            return;
+        }
+    };
+    if request
+        .body_length()
+        .is_some_and(|length| length > MAX_BODY)
+    {
+        let _ = request.respond(Response::empty(413));
+        return;
+    }
+    let mut body = String::new();
+    let _ = request
+        .as_reader()
+        .take(MAX_BODY as u64)
+        .read_to_string(&mut body);
+    let url = request.url().to_string();
+    let path = url.split('?').next().unwrap_or("/");
+
+    let mut hub = lock(hub);
+    let answer = hub.handle(&Request {
+        method,
+        path,
+        body: &body,
+    });
+    print_new(&mut hub);
+    drop(hub);
+
+    let mut response = Response::from_string(answer.body)
+        .with_status_code(answer.status)
+        .with_header(header("Content-Type", answer.content_type));
+    if let Some(location) = answer.location {
+        response = response.with_header(header("Location", location));
+    }
+    let _ = request.respond(response);
+}
+
+/// A panic in one thread must not stop the others: the hub's state stays usable.
+fn lock(hub: &Mutex<Hub>) -> MutexGuard<'_, Hub> {
+    hub.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 const USAGE: &str = "Usage: scripts/sim.sh [--port N] [--quiet]
