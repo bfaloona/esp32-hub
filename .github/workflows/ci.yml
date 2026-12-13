@@ -36,10 +36,14 @@ jobs:
             . -> target
             firmware -> target
       # just runs the checks. The justfile at the repo root holds them.
+      # cargo-nextest runs the tests.
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: just
+          tool: just,cargo-nextest
       - run: just ci
         env:
           # On the runner a skipped check is a failed check.
           CI_NO_SKIP: 1
+      # Puts the test counts, and each failed test, on the page of the run.
+      - if: success() || failure()
+        run: just test-summary >> "$GITHUB_STEP_SUMMARY"

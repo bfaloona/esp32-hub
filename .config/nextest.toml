@@ -1,0 +1,9 @@
+# Settings for cargo-nextest, the test runner behind `just test`.
+
+[profile.default]
+# Run every test. The summary then lists all failures and not only the first.
+fail-fast = false
+
+# `just test-summary` turns target/nextest/default/junit.xml into a Markdown summary.
+[profile.default.junit]
+path = "junit.xml"

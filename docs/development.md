@@ -15,7 +15,7 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
 3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3`. This installs the `esp` toolchain and writes `~/export-esp.sh`.
 4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
-5. Install [just](https://just.systems), the command runner for the tasks of this repo: `brew install just`.
+5. Install [just](https://just.systems), the command runner for the tasks of this repo, and [cargo-nextest](https://nexte.st), the test runner: `brew install just cargo-nextest`.
 
 Steps 3 and 4 are optional. Without step 3, `just ci` skips the firmware build on your machine.
 
@@ -67,7 +67,7 @@ These pages are for developers:
 
 1. `just fmt`: the format check (`cargo fmt`).
 2. `just lint`: the lints (`cargo clippy`, warnings are errors).
-3. `just test`: the tests (`cargo test`). Arguments go to `cargo test`, for example `just test -p hub-logic`.
+3. `just test`: the tests (`cargo nextest run`). Arguments go to `cargo nextest`, for example `just test -p hub-logic`.
 4. `just sim-build`: the simulator build.
 5. `just no-std`: a build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
 6. `just firmware`: the firmware format check, lints and build.
@@ -92,6 +92,14 @@ The fuzz target runs by hand only. It needs nightly Rust, and a longer run finds
 
 Each place that needs tests has one example test or more. Add your test beside the example.
 
+`just test` runs the tests with cargo-nextest. It prints one line for each test and a summary at the end. After a failure it runs the remaining tests. The summary lists every failed test. Settings for cargo-nextest are in `.config/nextest.toml`. cargo-nextest does not run doc tests, and the workspace has none.
+
+Rules for a test:
+
+- A test checks one behavior, and its name says the behavior. A failed run then lists each broken behavior.
+- For one check with many inputs, write an [rstest](https://docs.rs/rstest) test with one `#[case]` line for each input. Name the case (`#[case::one_minute(60, "1 min")]`). Each case shows as a test of its own. `duration_picks_the_unit_that_fits` in `crates/hub-logic/src/pages.rs` is an example.
+- Put shared setup in a function in the test module, for example `overfull_store` in `crates/hub-logic/src/store.rs`.
+
 | Place | What its tests cover |
 |---|---|
 | `crates/hub-logic/src/meshcore.rs` | Packet parsing against real MeshCore bytes, damaged packets, packets for other channels |
@@ -114,7 +122,9 @@ Rules for test data:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs both toolchains and `just`, and skips no check.
+`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the Rust and `esp` toolchains, `just` and cargo-nextest, and skips no check.
+
+The page of a run shows a test summary: the counts for each test program, and each failed test with its output. Each test run writes `target/nextest/default/junit.xml`. `just test-summary` prints the summary from that file (`scripts/test-summary.py`), and the workflow adds it to the page of the run.
 
 A pull request from a fork does not start a run.
 

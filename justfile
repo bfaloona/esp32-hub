@@ -1,5 +1,5 @@
 # The tasks of this repo. Run `just` to list them, and `just ci` before a commit.
-# Install: brew install just
+# Install: brew install just cargo-nextest
 
 # rustup installs cargo here; a new terminal may not have it on PATH.
 export PATH := env('HOME') + "/.cargo/bin:" + env('PATH')
@@ -22,10 +22,14 @@ lint:
     @printf '\n== %s\n' "Lints (warnings are errors)"
     @cargo clippy --workspace --all-targets --locked -- -D warnings
 
-# Run the tests; arguments go to cargo test, for example: just test -p hub-logic
+# Run the tests; arguments go to cargo nextest, for example: just test -p hub-logic
 test *args:
     @printf '\n== %s\n' "Host tests"
-    @cargo test --workspace --locked --quiet {{ args }}
+    @cargo nextest run --locked {{ args }}
+
+# Print a Markdown summary of the last test run
+test-summary:
+    @scripts/test-summary.py target/nextest/default/junit.xml
 
 # Build the simulator
 sim-build:
