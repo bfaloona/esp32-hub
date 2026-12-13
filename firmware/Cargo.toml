@@ -14,6 +14,11 @@ path = "./src/bin/main.rs"
 # Not part of the root workspace: this crate needs the esp toolchain and an Xtensa target.
 [workspace]
 
+[features]
+# Event lines on the serial port and the /debug page for every phone on the hotspot.
+# Off by default: /debug shows mesh names, request paths and radio settings to anyone.
+teaching = []
+
 [dependencies]
 hub-logic = { path = "../crates/hub-logic" }
 

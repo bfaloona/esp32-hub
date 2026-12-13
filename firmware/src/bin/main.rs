@@ -49,7 +49,7 @@ async fn main(_spawner: Spawner) -> ! {
 
     let mut hub = Hub::new(Config {
         simulated: false,
-        teaching: true,
+        teaching: cfg!(feature = "teaching"),
     });
 
     info!("Hub core board firmware (POC-1a: not yet connected to the radio, Wi-Fi or screen)");

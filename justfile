@@ -71,6 +71,7 @@ firmware:
         cargo fmt --check
         cargo clippy --quiet -- -D warnings
         cargo build --locked --quiet
+        cargo clippy --quiet --features teaching -- -D warnings
     else
         echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
