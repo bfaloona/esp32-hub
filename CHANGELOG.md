@@ -14,6 +14,13 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - `just coverage` shows which lines the tests reach. It needs cargo-llvm-cov.
 - The simulator accepts `--port 0`, picks a free port and prints it.
 - Dependabot no longer covers the firmware project. Update its crates by hand, as the development guide says.
+- The fuzz target also reads each input as a series of packets into one hub, and fails when a page passes the page size limit.
+
+### Fixed
+
+- The hub keeps at most 32 bytes of a name and 160 bytes of message text from the radio. Before, a stranger on the mesh could fill more memory than the firmware has.
+- The message page has a size limit. When older messages do not fit, the page leaves them out and says so.
+- The simulator serves each request in its own thread. A slow client no longer holds up other pages, and a request that claims a huge body no longer stops the simulator.
 
 ## [0.1.0-alpha.1] - 2026-12-12
 
