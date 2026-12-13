@@ -99,7 +99,7 @@ Each place that needs tests has one example test or more. Add your test beside t
 
 `just test` runs the tests with cargo-nextest. It prints one line for each test and a summary at the end. After a failure it runs the remaining tests. The summary lists every failed test. Settings for cargo-nextest are in `.config/nextest.toml`. cargo-nextest does not run doc tests, and the workspace has none.
 
-`just coverage` runs the tests with cargo-llvm-cov and prints a table: for each file, the share of lines that the tests reach. `just coverage --html` writes a page for each file to `target/llvm-cov/html/`, with the lines that no test reaches marked. Coverage runs by hand only, not in `just ci`. The figure for `crates/hub-sim/src/main.rs` is low: the end-to-end test stops the simulator before it can save its counts.
+`just coverage` runs the tests with cargo-llvm-cov and prints a table: for each file, the share of lines that the tests reach. `just coverage --html` writes a page for each file to `target/llvm-cov/html/`, with the lines that no test reaches marked. Coverage runs by hand only, not in `just ci`. The figure for `crates/hub-sim/src/main.rs` is low: the end-to-end tests stop the simulator before it can save its counts.
 
 Rules for a test:
 

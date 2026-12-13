@@ -41,7 +41,7 @@ Under each message you can see how long ago the hub heard it and how it arrived.
 - You can read but you cannot post yet.
 - A name is whatever the sender typed. Nobody checks it, so treat a message as you would a note pinned to a public board.
 - The page refreshes itself every few seconds.
-- The hub keeps the 50 newest messages. It forgets them all when it restarts.
+- The hub keeps the 50 newest messages. It forgets them all when it restarts. When many of them are long, the page shows as many of the newest as fit and says how many it left out.
 
 | Detail | State |
 |---|---|
