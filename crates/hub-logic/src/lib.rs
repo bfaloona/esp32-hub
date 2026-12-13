@@ -13,6 +13,7 @@ pub mod events;
 pub mod meshcore;
 pub mod pages;
 pub mod store;
+pub mod text;
 
 use alloc::format;
 use alloc::string::String;
@@ -206,10 +207,7 @@ impl Hub {
     fn log(&mut self, area: Area, text: String) {
         // Names and paths come from the network. A control character in one could forge a
         // log line or send escape codes to the terminal.
-        let text = text
-            .chars()
-            .map(|c| if c.is_control() { '?' } else { c })
-            .collect();
+        let text = text::neutralize(&text, text::Kind::Line);
         self.events.push(self.uptime_s, area, text);
     }
 }
@@ -271,6 +269,14 @@ mod tests {
     fn screen_lines_fit_the_screen_width() {
         let lines = busy_hub().screen_lines();
         assert!(lines.iter().all(|line| line.len() <= SCREEN_WIDTH));
+    }
+
+    #[test]
+    fn a_log_line_replaces_controls_and_direction_marks() {
+        let mut hub = test_hub();
+        hub.log(Area::Radio, String::from("a\nb\u{202e}c\u{2028}d"));
+        let line = &hub.events.recent().next().unwrap().text;
+        assert_eq!(line, "a\u{fffd}b\u{fffd}c\u{fffd}d");
     }
 
     #[test]

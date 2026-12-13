@@ -13,6 +13,8 @@ use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
+use crate::text::{Kind, neutralize};
+
 /// The key of the MeshCore public channel. It is public by design.
 pub const PUBLIC_CHANNEL_KEY: [u8; 16] = [
     0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72,
@@ -256,7 +258,12 @@ fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<GroupText,
     }
     let text = text_before_zero(text);
     let (sender, text) = text.split_once(": ").unwrap_or(("", &text));
-    let (sender, text) = (capped(sender, MAX_NAME_BYTES), capped(text, MAX_TEXT_BYTES));
+    let sender = neutralize(sender, Kind::Line);
+    let text = neutralize(text, Kind::Message);
+    let (sender, text) = (
+        capped(&sender, MAX_NAME_BYTES),
+        capped(&text, MAX_TEXT_BYTES),
+    );
     Ok(GroupText {
         sent_unix: u32::from_le_bytes(timestamp.try_into().expect("4 bytes")),
         sender,
@@ -288,7 +295,10 @@ fn parse_advert(payload: &[u8]) -> Result<Advert, ParseError> {
             }
         }
         if flags & 0x80 != 0 {
-            name = capped(&text_before_zero(rest), MAX_NAME_BYTES);
+            name = capped(
+                &neutralize(&text_before_zero(rest), Kind::Line),
+                MAX_NAME_BYTES,
+            );
         }
     }
     Ok(Advert {
@@ -493,6 +503,35 @@ mod tests {
         // 'é' is 2 bytes, so the cap falls inside a character and the cut moves back.
         let message = group_text_of("é".repeat(MAX_TEXT_BYTES).as_bytes());
         assert_eq!(message.text, "é".repeat(MAX_TEXT_BYTES / 2));
+    }
+
+    #[test]
+    fn direction_controls_in_a_message_become_replacement_characters() {
+        // U+202E would show the rest of the name backward on a page; U+2069 would close an
+        // isolate early and let the name spill into the text around it.
+        let message = group_text_of("Ann\u{202e}3): hi\u{2069} there".as_bytes());
+        assert_eq!(message.sender, "Ann\u{fffd}3)");
+        assert_eq!(message.text, "hi\u{fffd} there");
+    }
+
+    #[test]
+    fn message_text_keeps_line_breaks_and_tabs_but_not_other_controls() {
+        let message = group_text_of("Wren: one\ntwo\tthree\u{7}\u{9b}".as_bytes());
+        assert_eq!(message.text, "one\ntwo\tthree\u{fffd}\u{fffd}");
+    }
+
+    #[test]
+    fn an_advert_name_loses_line_breaks_and_direction_controls() {
+        assert_eq!(
+            advert_name("Cedar\n\u{2066}Relay\u{fdd0}".as_bytes()),
+            "Cedar\u{fffd}\u{fffd}Relay\u{fffd}"
+        );
+    }
+
+    #[test]
+    fn replaced_characters_still_fit_the_name_cap() {
+        // Each 1-byte control becomes a 3-byte replacement character before the cap.
+        assert!(advert_name(&[0x01; 31]).len() <= MAX_NAME_BYTES);
     }
 
     fn advert_name(name_bytes: &[u8]) -> String {

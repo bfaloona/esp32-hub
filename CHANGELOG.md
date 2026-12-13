@@ -23,6 +23,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 
 ### Fixed
 
+- Names, message text and log lines from the mesh no longer carry control characters, direction overrides or isolates. The hub shows U+FFFD in their place. Before, a name could show the rest of its line backward on `/debug`, or break out of the markup around it.
 - `scripts/release.sh` stops on any argument other than `--check`. Before, a mistyped `--check` made a real release.
 - The hub keeps at most 32 bytes of a name and 160 bytes of message text from the radio. Before, a stranger on the mesh could fill more memory than the firmware has.
 - The message page has a size limit. When older messages do not fit, the page leaves them out and says so.
