@@ -55,10 +55,10 @@ flowchart TB
 | Wi-Fi hotspot | STUB | `serve_web`. Includes the captive portal. |
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
-| Pin numbers for each part | Needs the core board (POC-1b) | |
+| Pin numbers for each part | Needs the core board (POC-1b) | Desk research gives each pin with a confidence level: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
 | Display board | PLANNED | POC-2. Research topic RT-3. |
 | Serial link and power switch between the boards | PLANNED | Research topic RT-2. The pattern is chosen (serial link and a load switch). Protocol: TBD (Brandon to fill). |
-| Battery and charger hardware | PLANNED | Research topic RT-9, [`research/RT-9-power-design.md`](../research/RT-9-power-design.md). |
+| Battery and charger hardware | PLANNED | Design PWR-3 chosen 2026-12-12: an external solar power manager feeds both boards, and the M2 cell is the reserve. The model, (B) or (C), is open. Research topic RT-9, [`research/RT-9-power-design.md`](../research/RT-9-power-design.md) and [`research/RT-9-battery-options.md`](../research/RT-9-battery-options.md). |
 
 ## The software
 
@@ -140,7 +140,7 @@ flowchart TB
 | `/messages` | Public channel messages, newest first, read-only | CF-1, CF-3 | Both programs |
 | `/info`, `/info/{name}` | Survival info index and placeholder pages | CF-4 | Both programs |
 | `/status` | Battery, nodes heard, last message, uptime, mode | CF-5 | Both programs |
-| `/debug` | State, recent events, small-screen text, radio settings, glossary | Teaching output | Both programs, when the teaching output is on |
+| `/debug` | State, recent events, small-screen text, radio settings, glossary | Teaching output | Both programs, when the teaching output is on. The firmware turns it on only when built with `--features teaching` (owner, 2026-12-13); otherwise phones do not see it. |
 | `/board` | Board state panel with on and off forms | Learning tool | Simulator only |
 | `/style.css` | The one stylesheet | | Both programs |
 
@@ -184,19 +184,25 @@ A packet that the hub does not keep ends at the parser. The hub logs why:
 - It is not a plain text message.
 - It uses a packet format the hub does not know.
 
+Other paths stop a packet:
+
+- A packet of another payload type is logged as "not used by the hub" and ignored.
+- A copy of a stored message stops at the store, with a log line.
+- With the radio switched off on `/board`, the hub drops each packet and logs nothing.
+
 ## Not decided or not built
 
 | Topic | State |
 |---|---|
-| Posting from the messages page (CF-3) | PLANNED. Who names a post: TBD (Brandon to fill). |
-| The hub as a repeater for other mesh nodes | TBD (Brandon to fill). Research topic RT-4. |
+| Posting from the messages page (CF-3) | PLANNED. Decided 2026-12-12: a post goes out as `HubName: TypedName: text` ([`research/CF-3-post-names.md`](../research/CF-3-post-names.md)). Rate limit and channels: TBD (Brandon to fill). |
+| The hub as a repeater for other mesh nodes | Client only for now (owner, 2026-12-12). Decide after POC-1b measures power. Research topic RT-4. |
 | Wake the display board (CF-7) | PLANNED. POC-2. |
 | Standby with real sleep and power control | PLANNED. The `board` module is the model for it. |
-| Settings: which ones are essential, and which control changes each one | TBD (Brandon to fill). Research topic RT-10. Buttons on the core board are only for the settings that are required. A page over Wi-Fi does not switch the hotspot off, unless that path is agreed. Today no page on the core board switches a part: `/board` is in the simulator only. |
+| Settings: which ones are essential, and which control changes each one | PLANNED. Decided 2026-12-12: the four settings (hotspot, radio, screen, wake the display board) go through a menu on the OLED, driven by the FUNCTION button. A page may switch the hotspot off after a confirm step that gives the menu steps to bring it back. Today no page on the core board switches a part: `/board` is in the simulator only. Research topic RT-10. |
 | A clock (CF-5) | Needs the core board (POC-1b). The board has no time source; pages show times as "N min ago" from uptime. |
 | Measured current for each part | Needs the core board (POC-1b). All figures are estimates from datasheets. |
-| Storage that survives a restart | TBD (Brandon to fill). |
-| Offline content format and source (RT-5) | TBD (Brandon to fill). |
+| Storage that survives a restart | TBD (Brandon to fill). The POC-1b goal asks for a message store that survives a restart; it is a pending decision (PD-5 in the roadmap). |
+| Offline content format and source (RT-5) | Two tiers from one source folder (SC-1c, owner, 2026-12-13): a text set in core board flash and a larger pack on the display board's SD card. Placeholder text stays until real content exists. Sources and format are open decisions SC-2 to SC-12 in [`research/RT-5-survival-content-integration.md`](../research/RT-5-survival-content-integration.md). |
 | Display board software (RT-3, RT-6, RT-7) | PLANNED. POC-2. |
 
 ## More detail
@@ -204,3 +210,4 @@ A packet that the hub does not keep ends at the parser. The hub logs why:
 - The design decisions for POC-1: [`docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md`](superpowers/specs/2026-12-12-poc-1-core-board-design.md)
 - The MeshCore packet format, key and test packets: [`research/RT-4-meshcore-rust-reuse.md`](../research/RT-4-meshcore-rust-reuse.md)
 - How to build, test and change the code: [`docs/development.md`](development.md)
+- Phases, next steps and pending decisions: [`docs/roadmap.md`](roadmap.md)

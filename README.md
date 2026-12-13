@@ -50,6 +50,7 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | [Development guide](docs/development.md) | Setup, checks, tests, and how to add a page or a packet type |
 | [POC-1 design](docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md) | The design decisions for the first proof of concept |
 | [Research topics](research/topics.md) | The terms, the open questions and the core features |
+| [Roadmap](docs/roadmap.md) | The phases, the next steps and the decisions that wait on the owner |
 
 ## Project files
 

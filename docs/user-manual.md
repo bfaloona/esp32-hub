@@ -30,22 +30,27 @@ Your phone may warn you that this network has no internet. That is expected, so 
 
 The start page links to everything on the hub. The same links run along the top of every page.
 
+| Detail | State |
+|---|---|
+| Whether phones see the Debug page on the real hub | Not in a normal build. A development build with the teaching output on shows it to every phone. |
+
 ## Messages
 
 <img src="images/messages.png" alt="The messages page, with three short messages and the name of each sender" width="320">
 
 The hub listens to MeshCore, a network of small radios that pass short text messages from one to the next. This page shows what the hub has heard on the public channel, with the newest message at the top.
 
-Under each message you can see how long ago the hub heard it and how it arrived. "Heard directly" means the sender's radio reached the hub. "2 hops" means two other radios passed the message along.
+Under each message you can see how long ago the hub heard it and how it arrived. "Heard directly" means the message lists no radio that passed it along. "2 hops" means two other radios passed the message along.
 
 - You can read but you cannot post yet.
 - A name is whatever the sender typed. Nobody checks it, so treat a message as you would a note pinned to a public board.
 - The page refreshes itself every few seconds.
 - The hub keeps the 50 newest messages. It forgets them all when it restarts. When many of them are long, the page shows as many of the newest as fit and says how many it left out.
+- A very long name or message is cut short. A message that reaches the hub by two paths shows once.
 
 | Detail | State |
 |---|---|
-| Posting a message from your phone | TBD (Brandon to fill) |
+| Posting a message from your phone | Not built yet. When it is, your post goes out under the hub's name, with the name you type in front of your text. Limits and channels: TBD (Brandon to fill) |
 | How far away the hub can hear other radios | Needs the core board (POC-1b) |
 
 ## Survival info
@@ -67,15 +72,15 @@ These pages are placeholders. They hold no real advice yet.
 
 | Line | What it tells you |
 |---|---|
-| Battery | How much charge is left |
+| Battery | How much charge is left, or "not measured yet" |
 | Nodes heard | How many other radios have announced themselves to the hub |
-| Last message | How long ago the hub last heard a message |
+| Last message | How long ago the hub last heard a message, or "none yet" |
 | Up for | How long the hub has been running since it was switched on |
 | Mode | What the hub is running right now. See [Modes](#modes). |
 
-Below these, the page lists each radio the hub has heard, with its type (a chat node is a person's radio, a repeater passes messages along) and when the hub last heard it. These names are not checked either.
+Below these, the page lists each radio the hub has heard, with its type (a chat node is a person's radio, a repeater passes messages along; the other types are room server and sensor) and when the hub last heard it. These names are not checked either. The hub lists up to 32 radios. When the list is full, it forgets the one it has not heard from for the longest time.
 
-In the simulator the battery and the radios are fake, and the page labels them "simulated".
+The page refreshes itself every few seconds. In the simulator the battery and the radios are fake, and the page labels them "simulated".
 
 | Detail | State |
 |---|---|
@@ -98,7 +103,7 @@ Batt 87%
 | `Hub core mode` | The mode the hub is in |
 | `Msgs 4 new 1` | Four messages stored, one that nobody has opened the messages page to read |
 | `Nodes 3` | Three other radios heard |
-| `Batt 87%` | Battery charge. `Batt --` means the hub has not measured it. |
+| `Batt 87%` | Battery charge. `Batt --` means the hub has not measured it. In the simulator the line ends in `sim`. |
 
 | Detail | State |
 |---|---|
@@ -116,7 +121,7 @@ Batt 87%
 | Detail | State |
 |---|---|
 | How the hub goes into standby and comes back | TBD (Brandon to fill) |
-| Which settings you can change, and where: the buttons on the hub or a page on your phone | TBD (Brandon to fill) |
+| Which settings you can change, and where | Not built yet. The plan: a menu on the small screen, worked with the hub's FUNCTION button, for the Wi-Fi, the radio, the screen and the touchscreen. A page on your phone may switch the Wi-Fi off, after a step that tells you how to bring it back from the menu. |
 | The touchscreen and what it adds | TBD (Brandon to fill) |
 
 ## Power and charging
@@ -124,7 +129,7 @@ Batt 87%
 | Detail | State |
 |---|---|
 | How to switch the hub on and off | Needs the core board (POC-1b) |
-| How to charge it, and from what | TBD (Brandon to fill) |
+| How to charge it, and from what | Not built yet. The plan: one solar charger for the whole hub. The model is not chosen: TBD (Brandon to fill) |
 | How long a charge lasts | Needs the core board (POC-1b). Nothing is measured yet. |
 
 ## If something goes wrong

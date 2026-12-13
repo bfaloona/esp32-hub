@@ -13,14 +13,14 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 
 1. Install Rust with [rustup](https://rustup.rs).
 2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
-3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3`. This installs the `esp` toolchain and writes `~/export-esp.sh`.
+3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3 --toolchain-version 1.100.0.0`, the version CI uses. This installs the `esp` toolchain and writes `~/export-esp.sh`.
 4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
 5. Install [just](https://just.systems), the command runner for the tasks of this repo, and [cargo-nextest](https://nexte.st), the test runner: `brew install just cargo-nextest`.
 6. For the coverage report, run `brew install cargo-llvm-cov`.
 
 Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine, and without step 4 it skips the fuzz build.
 
-The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first.
+The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first. The firmware turns the teaching output (event lines and `/debug`) on only with `--features teaching`, for example `cargo run --release --features teaching`.
 
 ## The three Cargo projects
 
@@ -48,16 +48,18 @@ The `justfile` at the repo root holds the tasks. Run `just` to list them.
 | `just fuzz` | Fuzzes the packet parser for 60 seconds (`scripts/fuzz.sh`). |
 | `just release` | Tags the commit on `main` and creates the GitHub release (`scripts/release.sh`). See [Release](#release). |
 
-`just sim`, `just fuzz` and `just release` pass their arguments to the script, for example `just sim --port 8090`. The three scripts also run without `just`.
+`just sim` and `just release` pass their arguments to the script, for example `just sim --port 8090`. `just fuzz` takes the number of seconds, for example `just fuzz 600`. The three scripts also run without `just`.
 
 ### The simulator
 
-The simulator is the hub's real page logic behind a web server on the Mac, with fake radio traffic. The terminal prints one line for each event.
+The simulator is the hub's real page logic behind a web server on the Mac, with fake radio traffic. The terminal prints one line for each event. The simulator listens on this Mac only (127.0.0.1), so a phone on the same network cannot reach it.
 
 | Option | Effect |
 |---|---|
 | `--port 8090` | Listens on another port. The `HUB_PORT` environment variable does the same; the option wins. |
+| `--port 0` | Picks a free port and prints it. |
 | `--quiet` | Turns the teaching output off: no event lines, and `/debug` says that it is off. |
+| `--help` | Prints the options. |
 
 These pages are for developers:
 
@@ -90,7 +92,7 @@ The fuzz target uses each input in these ways:
 
 At the end, the message, status and debug pages must each fit in `MAX_PAGE_BYTES` (`crates/hub-logic/src/pages.rs`). An input can be up to 8,192 bytes, so one input can fill the store.
 
-`fuzz/seeds/packet/` holds the valid packets it starts from. The seed `full-store` is a series that fills the message store and the node list. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git.
+`fuzz/seeds/packet/` holds the valid packets it starts from. The seed `full-store` is a series that fills the message store and the node list. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git. When the fuzzer finds a crash, cargo-fuzz likely saves the input in `fuzz/artifacts/packet/` (its default; not in git). To repeat it, run `cargo fuzz run packet` with that file in `fuzz/`.
 
 The fuzz target runs by hand only. `just ci` only checks that it builds.
 
@@ -130,9 +132,9 @@ Rules for test data:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the stable, nightly and `esp` toolchains, `just` and cargo-nextest, and skips no check. A test that runs for 60 seconds fails (`.config/nextest.toml`), and the run stops after 30 minutes.
+`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the stable, nightly and `esp` toolchains, `just` and cargo-nextest, and skips no check. A test that runs for 60 seconds fails (`.config/nextest.toml`), and the run stops after 30 minutes. A new push to a branch cancels the older run on that branch that is still going.
 
-The page of a run shows a test summary: the counts for each test program, and each failed test with its output. Each test run writes `target/nextest/default/junit.xml`. `just test-summary` prints the summary from that file (`scripts/test-summary.py`), and the workflow adds it to the page of the run.
+The page of a run shows a test summary: the counts for each test program, and each failed test with its output. Each test run writes `target/nextest/default/junit.xml`. `just test-summary` prints the summary from that file (`scripts/test-summary.py`), and the workflow adds it to the page of the run. When a check fails before the tests run, the summary says that there is no test report.
 
 A pull request from a fork does not start a run.
 
@@ -141,7 +143,7 @@ Dependabot (`.github/dependabot.yml`) opens one grouped pull request each month 
 Dependabot does not cover the firmware project, because it has no esp toolchain. Update the firmware's crates by hand, then run the checks:
 
 ```sh
-(. ~/export-esp.sh && cargo update --manifest-path firmware/Cargo.toml)
+cargo update --manifest-path firmware/Cargo.toml
 just ci
 ```
 
@@ -151,12 +153,13 @@ Put a decision in `hub-logic`, not in `hub-sim` or `firmware`. Those two program
 
 ### Add a page
 
-1. Write a function in `crates/hub-logic/src/pages.rs` that returns the page content. Pass the content through `layout`, or through `layout_with` for a page that reloads itself.
+1. Write a function in `crates/hub-logic/src/pages.rs` that returns the page content. Pass fixed content through `layout`. For a page that reloads itself or shows text from the mesh, call `open_page` with `reload` set and a capacity, write the content, then call `close_page`.
 2. Add a match arm for the path in `route`.
-3. Add the page to the `nav` list in `layout_with` if it needs a link at the top of each page.
-4. Pass all text that comes from the mesh or from a request through `escape`.
-5. Add a row for the page to `every_page_answers_with_its_heading` in `crates/hub-logic/tests/router.rs`.
-6. Add a row for the page to the page table in `docs/architecture.md`.
+3. Add the page to the `nav` list in `open_page` if it needs a link at the top of each page.
+4. Pass all text that comes from the mesh or from a request through `escape`, or write it onto the page with `escape_into`.
+5. For a page that shows text from the mesh, add its path to `MESH_TEXT_PAGES` in `pages.rs`. The tests and the fuzz target then check that it fits in `MAX_PAGE_BYTES`.
+6. Add a row for the page to `every_page_answers_with_its_heading` in `crates/hub-logic/tests/router.rs`.
+7. Add a row for the page to the page table in `docs/architecture.md`.
 
 Pages are plain HTML with one stylesheet (`crates/hub-logic/src/style.css`) and no JavaScript.
 
@@ -170,7 +173,7 @@ Pages are plain HTML with one stylesheet (`crates/hub-logic/src/style.css`) and 
 
 1. Read the format in the MeshCore documents that `crates/hub-logic/src/meshcore.rs` names at its top. Record the source in `research/RT-4-meshcore-rust-reuse.md`.
 2. Add a constant for the payload type and a variant to `Payload`.
-3. Write a parse function for the payload. Return a `ParseError` for bytes that do not fit. Do not panic or index past the end.
+3. Write a parse function for the payload. Return a `ParseError` for bytes that do not fit. Do not panic or index past the end. Cap each text field with `capped` and `MAX_NAME_BYTES` or `MAX_TEXT_BYTES`, so a stranger cannot fill the heap.
 4. Add a match arm in `parse`.
 5. Handle the new variant in `Hub::read_packet` in `crates/hub-logic/src/lib.rs`: log a `radio` line, and store what the pages need.
 6. Add a test with real bytes, and a test with damaged bytes.
@@ -186,8 +189,8 @@ The parts, their estimated currents and the source of each figure are in `crates
 
 | Topic | State |
 |---|---|
-| Pin numbers for the radio, the OLED, the battery sense, the button and the LED | Needs the core board (POC-1b) |
-| How to flash and how to read the serial port | Needs the core board (POC-1b) |
+| Pin numbers for the radio, the OLED, the battery sense, the button and the LED | Needs the core board (POC-1b). Desk research with a confidence level for each pin: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
+| How to flash and how to read the serial port | Needs the core board (POC-1b). The runner in `firmware/.cargo/config.toml` is `espflash flash --monitor --chip esp32s3`, so `cargo run` in `firmware/` flashes the board and opens the serial port. Not tried on a board yet. |
 | Heap use of the pages on the board | Needs the core board (POC-1b) |
 | Measured current for each part | Needs the core board (POC-1b) |
 
@@ -210,12 +213,14 @@ The version is in two files: the root `Cargo.toml` (`[workspace.package]`) and `
 
 ### Release steps
 
+The script needs the GitHub CLI (`gh`), signed in to an account that can push tags.
+
 1. Set the version in the root `Cargo.toml` and in `firmware/Cargo.toml`.
 2. Update the three lock files. Each command changes only the hub's own entries:
 
    ```sh
    cargo update --workspace --offline
-   (. ~/export-esp.sh && cargo update --manifest-path firmware/Cargo.toml -p hub-firmware -p hub-logic --offline)
+   cargo update --manifest-path firmware/Cargo.toml -p hub-firmware -p hub-logic --offline
    cargo +nightly update --manifest-path fuzz/Cargo.toml -p hub-logic --offline
    ```
 
