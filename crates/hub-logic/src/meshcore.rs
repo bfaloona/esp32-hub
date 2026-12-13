@@ -68,6 +68,19 @@ const BLOCK_SIZE: usize = 16;
 const PUBLIC_KEY_SIZE: usize = 32;
 const SIGNATURE_SIZE: usize = 64;
 
+/// The longest node or sender name the hub keeps, in bytes. Upstream holds a name in
+/// `MAX_ADVERT_DATA_SIZE` (32) bytes, `src/MeshCore.h` in meshcore-dev/MeshCore.
+pub const MAX_NAME_BYTES: usize = 32;
+/// The longest message text the hub keeps, in bytes. Upstream's group data is at most
+/// `MAX_GROUP_DATA_LENGTH` (165) bytes, 5 of them timestamp and flags.
+pub const MAX_TEXT_BYTES: usize = 160;
+
+/// Keep at most `max` bytes of `text`, cut on a character boundary, with no spare capacity.
+/// The cap applies after decoding: each invalid byte from the radio becomes 3 bytes.
+fn capped(text: &str, max: usize) -> String {
+    String::from(&text[..text.floor_char_boundary(max)])
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Payload {
     GroupText(GroupText),
@@ -236,10 +249,8 @@ fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<GroupText,
     }
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     let text = String::from_utf8_lossy(&text[..end]);
-    let (sender, text) = match text.split_once(": ") {
-        Some((sender, text)) => (sender.into(), text.into()),
-        None => (String::new(), text.into_owned()),
-    };
+    let (sender, text) = text.split_once(": ").unwrap_or(("", &text));
+    let (sender, text) = (capped(sender, MAX_NAME_BYTES), capped(text, MAX_TEXT_BYTES));
     Ok(GroupText {
         sent_unix: u32::from_le_bytes(timestamp.try_into().expect("4 bytes")),
         sender,
@@ -271,7 +282,8 @@ fn parse_advert(payload: &[u8]) -> Result<Advert, ParseError> {
             }
         }
         if flags & 0x80 != 0 {
-            name = String::from_utf8_lossy(rest).into_owned();
+            let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+            name = capped(&String::from_utf8_lossy(&rest[..end]), MAX_NAME_BYTES);
         }
     }
     Ok(Advert {
@@ -437,6 +449,63 @@ mod tests {
             parse(&later_version, &PUBLIC_CHANNEL_KEY),
             Err(ParseError::Unsupported)
         );
+    }
+
+    fn group_text_of(plain_text: &[u8]) -> GroupText {
+        let mut plain = alloc::vec![1, 0, 0, 0, 0];
+        plain.extend_from_slice(plain_text);
+        let packet = seal_group_payload(&PUBLIC_CHANNEL_KEY, &plain, &[]);
+        match parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload {
+            Payload::GroupText(message) => message,
+            other => panic!("not a group text: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn invalid_text_bytes_are_kept_within_the_text_cap() {
+        // Each invalid byte decodes to a 3-byte replacement character.
+        let message = group_text_of(&[0xff; 230]);
+        assert!(
+            message.text.len() <= MAX_TEXT_BYTES,
+            "{} bytes",
+            message.text.len()
+        );
+        assert!(message.text.capacity() <= MAX_TEXT_BYTES);
+    }
+
+    #[test]
+    fn a_long_sender_name_is_cut_to_the_name_cap() {
+        let mut plain = [b'n'; 100].to_vec();
+        plain.extend_from_slice(b": hello");
+        let message = group_text_of(&plain);
+        assert_eq!(message.sender.len(), MAX_NAME_BYTES);
+        assert_eq!(message.text, "hello");
+    }
+
+    #[test]
+    fn a_cut_never_splits_a_character() {
+        // 'é' is 2 bytes, so the cap falls inside a character and the cut moves back.
+        let message = group_text_of("é".repeat(MAX_TEXT_BYTES).as_bytes());
+        assert_eq!(message.text, "é".repeat(MAX_TEXT_BYTES / 2));
+    }
+
+    fn advert_name(name_bytes: &[u8]) -> String {
+        let mut packet = encode_advert(&[1; 32], 1, 1, "");
+        packet.extend_from_slice(name_bytes);
+        match parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload {
+            Payload::Advert(advert) => advert.name,
+            other => panic!("not an advert: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_long_advert_name_is_kept_within_the_name_cap() {
+        assert!(advert_name(&[0xff; 150]).len() <= MAX_NAME_BYTES);
+    }
+
+    #[test]
+    fn an_advert_name_ends_at_the_first_zero_byte() {
+        assert_eq!(advert_name(b"Cedar\0\0\0"), "Cedar");
     }
 
     #[test]
