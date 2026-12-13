@@ -12,6 +12,7 @@ seconds="${1:-60}"
 # The fuzzer saves the inputs it learns from in corpus/ (not in git). seeds/ holds
 # the valid packets it starts from.
 mkdir -p corpus/packet
-# A MeshCore packet is 255 bytes at most.
+# One input is a series of packets, so it can be longer than one packet (255 bytes).
+# 8192 bytes holds enough adverts to fill the node list.
 exec cargo fuzz run packet corpus/packet seeds/packet -- \
-    -max_total_time="$seconds" -max_len=255
+    -max_total_time="$seconds" -max_len=8192

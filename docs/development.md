@@ -85,9 +85,11 @@ The fuzz target uses each input in these ways:
 
 - As a whole packet.
 - As the inside of a public channel message with a valid check code.
-- Through a whole `Hub` and its pages.
+- As a series of packets into one `Hub`: a length byte, then that many bytes, again and again. Each packet also goes in as the inside of a message.
 
-`fuzz/seeds/packet/` holds the valid packets it starts from. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git.
+At the end, the message, status and debug pages must each fit in `MAX_PAGE_BYTES` (`crates/hub-logic/src/pages.rs`). An input can be up to 8,192 bytes, so one input can fill the store.
+
+`fuzz/seeds/packet/` holds the valid packets it starts from. The seed `full-store` is a series that fills the message store and the node list. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git.
 
 The fuzz target runs by hand only. It needs nightly Rust, and a longer run finds more.
 

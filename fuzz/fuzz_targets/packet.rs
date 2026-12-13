@@ -4,28 +4,50 @@
 #![no_main]
 
 use hub_logic::meshcore::{PUBLIC_CHANNEL_KEY, parse, seal_group_payload};
+use hub_logic::pages::MAX_PAGE_BYTES;
 use hub_logic::{Config, Hub, Request};
 use libfuzzer_sys::fuzz_target;
 
+/// Give the hub the bytes as a packet, then as the inside of a public channel message.
+/// A fuzzer cannot guess the check code, and a sender can compute it, so the target
+/// computes it as well.
+fn feed(hub: &mut Hub, bytes: &[u8]) {
+    let _ = parse(bytes, &PUBLIC_CHANNEL_KEY);
+    hub.on_packet(bytes);
+    hub.on_packet(&seal_group_payload(&PUBLIC_CHANNEL_KEY, bytes, &[]));
+}
+
 fuzz_target!(|data: &[u8]| {
-    // 1. The bytes as a whole packet. This covers the header, the path and the advert.
-    let _ = parse(data, &PUBLIC_CHANNEL_KEY);
-
-    // 2. The bytes as the inside of a public channel message. A fuzzer cannot guess the
-    //    check code, and a sender can compute it, so the target computes it as well.
-    let sealed = seal_group_payload(&PUBLIC_CHANNEL_KEY, data, &[]);
-    let _ = parse(&sealed, &PUBLIC_CHANNEL_KEY);
-
-    // 3. Both packets through the whole hub: the store, the event log and the pages
-    //    that show mesh text.
     let mut hub = Hub::new(Config {
         simulated: false,
         teaching: true,
     });
-    hub.on_packet(data);
-    hub.on_packet(&sealed);
+
+    // 1. The whole input as one packet. The seeds are whole packets.
+    feed(&mut hub, data);
+
+    // 2. The input as a series of packets, each a length byte and then that many bytes,
+    //    into the same hub. Many packets reach what one cannot: a full store that drops
+    //    its oldest message, a full node list, copies of a stored message, the event ring.
+    let mut rest = data;
+    let mut uptime_s = 0;
+    while let Some((&len, tail)) = rest.split_first() {
+        let (packet, tail) = tail.split_at(usize::from(len).min(tail.len()));
+        uptime_s += 1;
+        hub.tick(uptime_s);
+        feed(&mut hub, packet);
+        rest = tail;
+    }
+
+    // 3. The pages that show mesh text must stay within the page limit, whatever was stored.
     for path in ["/messages", "/status", "/debug"] {
-        let _ = hub.handle(&Request::get(path));
+        let body = hub.handle(&Request::get(path)).body;
+        assert!(body.len() <= MAX_PAGE_BYTES, "{path}: {} bytes", body.len());
+        assert!(
+            body.capacity() <= MAX_PAGE_BYTES,
+            "{path}: {} capacity",
+            body.capacity()
+        );
     }
     let _ = hub.screen_lines();
 });
