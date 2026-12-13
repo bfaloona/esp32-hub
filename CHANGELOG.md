@@ -6,22 +6,24 @@ Version numbers and release steps are in the [development guide](docs/developmen
 
 ## [Unreleased]
 
+### Added
+
+- `just coverage` shows which lines the tests reach. It needs cargo-llvm-cov.
+- The simulator accepts `--port 0`, picks a free port and prints it.
+- `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
+- A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
+
 ### Changed
 
 - The checks run with `just ci`, and each check is a task of its own (`just test`, `just lint`). `scripts/ci.sh` is gone. The tasks need [just](https://just.systems).
 - [cargo-nextest](https://nexte.st) runs the tests and prints one line for each test. The page of a GitHub Actions run shows a test summary.
 - Each test checks one behavior, and the table tests use [rstest](https://docs.rs/rstest) cases: 72 tests, from 22.
-- `just coverage` shows which lines the tests reach. It needs cargo-llvm-cov.
-- The simulator accepts `--port 0`, picks a free port and prints it.
 - Dependabot no longer covers the firmware project. Update its crates by hand, as the development guide says.
 - The fuzz target also reads each input as a series of packets into one hub, and fails when a page passes the page size limit.
-- `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
-- A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
 
 ### Fixed
 
 - `scripts/release.sh` stops on any argument other than `--check`. Before, a mistyped `--check` made a real release.
-
 - The hub keeps at most 32 bytes of a name and 160 bytes of message text from the radio. Before, a stranger on the mesh could fill more memory than the firmware has.
 - The message page has a size limit. When older messages do not fit, the page leaves them out and says so.
 - The simulator serves each request in its own thread. A slow client no longer holds up other pages, and a request that claims a huge body no longer stops the simulator.

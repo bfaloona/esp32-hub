@@ -74,7 +74,7 @@ These pages are for developers:
 4. `just sim-build`: the simulator build.
 5. `just no-std`: a build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
 6. `just firmware`: the firmware format check, lints and build.
-7. `just fuzz-build`: a build check of the fuzz target with nightly Rust. A change to `hub-logic` or a Dependabot update of the fuzz project then cannot break the target unseen.
+7. `just fuzz-build`: a build check of the fuzz target with nightly Rust. It fails when a change to `hub-logic` or a Dependabot update of the fuzz project breaks the target.
 
 A task prints "SKIPPED" for a check that cannot run on your machine, for example the firmware build without the `esp` toolchain. On GitHub Actions a skipped check fails the run.
 
@@ -92,7 +92,7 @@ At the end, the message, status and debug pages must each fit in `MAX_PAGE_BYTES
 
 `fuzz/seeds/packet/` holds the valid packets it starts from. The seed `full-store` is a series that fills the message store and the node list. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git.
 
-The fuzz target runs by hand only, and a longer run finds more. `just ci` only checks that it builds.
+The fuzz target runs by hand only. `just ci` only checks that it builds.
 
 ## Tests
 
@@ -114,12 +114,12 @@ Rules for a test:
 | `crates/hub-logic/src/store.rs` | The message limit, copies of a message, the node count |
 | `crates/hub-logic/src/board.rs` | The current total and the part switches |
 | `crates/hub-logic/src/events.rs` | The event log |
-| `crates/hub-logic/src/pages.rs` | The text helpers: `escape`, `ago`, `duration`, `milliamps`, `run_time` |
+| `crates/hub-logic/src/pages.rs` | The text helpers (`escape`, `ago`, `duration`, `milliamps`, `run_time`), markup from the mesh shown as text, the page size limit |
 | `crates/hub-logic/src/lib.rs` | The small-screen text |
 | `crates/hub-logic/tests/router.rs` | Every page: status code and heading. The `/board` form. Log lines with text from the network. |
 | `crates/hub-sim/src/main.rs` | The command line options |
 | `crates/hub-sim/src/traffic.rs` | The timing of the fake packets |
-| `crates/hub-sim/tests/end_to_end.rs` | Starts the simulator binary and requests the landing page |
+| `crates/hub-sim/tests/end_to_end.rs` | Starts the simulator binary and requests the landing page, also after a request with a huge body and beside a slow client |
 
 The firmware has no tests. Its logic is in `hub-logic`, where the tests run on the Mac.
 
@@ -130,7 +130,7 @@ Rules for test data:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the Rust, nightly and `esp` toolchains, `just` and cargo-nextest, and skips no check. A test that runs for 60 seconds fails (`.config/nextest.toml`), and the job stops after 30 minutes.
+`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the stable, nightly and `esp` toolchains, `just` and cargo-nextest, and skips no check. A test that runs for 60 seconds fails (`.config/nextest.toml`), and the run stops after 30 minutes.
 
 The page of a run shows a test summary: the counts for each test program, and each failed test with its output. Each test run writes `target/nextest/default/junit.xml`. `just test-summary` prints the summary from that file (`scripts/test-summary.py`), and the workflow adds it to the page of the run.
 
