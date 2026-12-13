@@ -750,6 +750,29 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::messages("/messages")]
+    #[case::status("/status")]
+    #[case::debug("/debug")]
+    fn markup_from_the_mesh_is_shown_as_text(#[case] path: &str) {
+        let mut hub = hub();
+        let markup = "<script>x</script>";
+        hub.on_packet(&encode_group_text(
+            &PUBLIC_CHANNEL_KEY,
+            1,
+            markup,
+            markup,
+            &[],
+        ));
+        hub.on_packet(&encode_advert(&[1; 32], 1, 1, markup));
+        let body = hub.handle(&Request::get(path)).body;
+        assert!(!body.contains("<script"), "{path} has raw markup");
+        assert!(
+            body.contains("&lt;script&gt;"),
+            "{path} does not show the markup"
+        );
+    }
+
     #[test]
     fn the_message_page_says_when_it_leaves_older_messages_out() {
         let body = hostile_hub().handle(&Request::get("/messages")).body;
