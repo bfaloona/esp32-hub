@@ -34,6 +34,10 @@ jobs:
           ldproxy: false
           # The folders pick their own toolchain from their rust-toolchain.toml files.
           default: false
+        env:
+          # espup asks the GitHub API for the release. Without a token it shares the
+          # runner's address limit, which run 49056594407 hit. The token is read-only.
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
@@ -45,10 +49,12 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: just,cargo-nextest
-      - run: just ci
+      - id: checks
+        run: just ci
         env:
           # On the runner a skipped check is a failed check.
           CI_NO_SKIP: 1
-      # Puts the test counts, and each failed test, on the page of the run.
-      - if: success() || failure()
+      # Puts the test counts, and each failed test, on the page of the run. It runs after
+      # failed checks too, but not when an earlier step failed and the checks never ran.
+      - if: (success() || failure()) && steps.checks.outcome != 'skipped'
         run: just test-summary >> "$GITHUB_STEP_SUMMARY"
