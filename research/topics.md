@@ -1,6 +1,6 @@
 # Research topics
 
-Each topic is a question and the decision it feeds. Findings go in one file per topic in this folder.
+Findings go in one file per topic in this folder.
 
 ## Terms
 
@@ -18,14 +18,25 @@ Each topic is a question and the decision it feeds. Findings go in one file per 
 |---|---|---|---|
 | RT-1 | Which board hosts the Wi-Fi hotspot, and does it stay up in core mode? | The core board chip | Decided: the core board hosts it. Standby is a later improvement. |
 | RT-2 | How do the two boards talk, and how does the core board cut power to the display board? | Wiring, protocol, wake time | Pattern chosen (serial link and a load switch). Proof in POC-2. |
-| RT-3 | Does Rust work on the ESP32-P4 for display, touch, SD and Wi-Fi through the ESP32-C6? | Rust stack for the display board | Open. Proof in POC-2. |
-| RT-4 | Which MeshCore Rust code can be reused, and can one node be client and repeater? | Build on an existing port or write new | Open. First check in POC-1. |
-| RT-5 | What are the hub services and the offline content format? | Storage and web server design | Core features set (CF-1 to CF-7). Content source open. |
-| RT-6 | Which GUI toolkit for the display board? | UI code, memory budget | Open |
-| RT-7 | How do apps load from the SD card? | The app model | Open |
+| RT-3 | Does Rust work on the ESP32-P4 for display, touch, SD and Wi-Fi through the ESP32-C6? | Rust stack for the display board | Research done 2026-12-12 (`RT-3-rust-on-esp32-p4.md`). The stack waits on DEC-4 (display board stack and GUI toolkit), which needs the board version and chip revision of the board in hand. Proof in POC-2. |
+| RT-4 | Which MeshCore Rust code can be reused, and can one node be client and repeater? | Build on an existing port or write new | First check done (`RT-4-meshcore-rust-reuse.md`). Owner's call (2026-12-12): client only for now; decide repeating after POC-1b measures power. |
+| RT-5 | What are the hub services and the offline content format? | Storage and web server design | Core features set (CF-1 to CF-7). Decided 2026-12-13 (SC-1c, replaces the 2026-12-12 answer to wait for the SD card): two tiers from one source folder. Review of content and integration in `RT-5-survival-content-integration.md`. Open: SC-2 to SC-12 wait for the owner. |
+| RT-6 | Which GUI toolkit for the display board? | UI code, memory budget | Research done 2026-12-12 (`RT-6-gui-toolkit.md`). Waits on DEC-4. Open: the Slint license (GPLv3 firmware or a commercial license), needed before any Slint proof. |
+| RT-7 | How do apps load from the SD card? | The app model | Research done 2026-12-12 (`RT-7-apps-and-content-from-sd.md`). OPT-1 proposed, not decided. Open checks (RT-7 CHK-1 to CHK-4): the board and chip revision in hand, the SD wiring, SD read speed at 10 and 40 MHz, and the serial link speed at 921,600 baud and higher (also feeds RT-2). |
 | RT-8 | E-paper or small screen for core board status? | Core board choice | Open. The M2 has an OLED. |
-| RT-10 | Which settings are essential, and which control changes each one: buttons on the core board, or a page over Wi-Fi? | Core board buttons, the settings pages | Open. Requirements from 2026-12-12: buttons are only for the settings that are required. A page over Wi-Fi does not switch the hotspot off, unless that path is agreed (for example, the user knows that a restart brings the hotspot back). |
-| RT-9 | How does the hub store energy, take charge from several sources, and feed both boards? | Battery and charger hardware | Requirements recorded in `RT-9-power-design.md` |
+| RT-10 | Which settings are essential, and which control changes each one: buttons on the core board, or a page over Wi-Fi? | Core board buttons, the settings pages | Decided 2026-12-12 (control scheme): all four settings (hotspot, radio, screen, wake the display board) go through a menu on the OLED, driven by the FUNCTION button (research in `RT-10-button-controls.md`, option A). A page may switch the hotspot off after a confirm step that gives the menu steps to bring it back. Open: option E (the PWR button for the screen) and the board checks RT-10 CHK-1 to CHK-6, mainly whether a short PWR press reaches the firmware. Risk: the hotspot restore needs a working OLED. |
+| RT-9 | How does the hub store energy, take charge from several sources, and feed both boards? | Battery and charger hardware | Requirements and owner answers in `RT-9-power-design.md`. Design PWR-3 chosen 2026-12-12 (`RT-9-battery-options.md`). Open: Waveshare model (B, 10,000 mAh Li-Po; surveyed 2026-12-13 and recommended) or (C, three 18650 cells, about 7,800 mAh); OQ-4; the three checks that decide whether PWR-3 holds (the M2 power path, the CrowPanel 430 mA figure, the core board's lowest average draw against the low-load shutoff). |
+| RT-11 | Localization (i18n and l10n): how does the hub show and accept text in more than one language, on three screens, inside its byte and memory limits? | See `RT-11-localization.md` (decisions L10N-n) | Open: L10N-1 to L10N-12 wait for the owner. Recommendations in `RT-11-localization-recommendations.md`; TR-1 (filter direction-control characters) needs no language choice. |
+| RT-12 | Which MeshCore node role and deployment pattern fits the hub, and should the hub interoperate with it, run stock firmware beside it, or switch to it? | Firmware path, mesh identity, room server support | Open: MC-1 to MC-5 wait for the owner. Research in `RT-12-meshcore-deployment-models.md` recommends keeping the Rust client and adding channel send. |
+
+## Other open items
+
+| Item | Where |
+|---|---|
+| DEC-4 (display board stack and GUI toolkit). First read the version on the display board silkscreen and run `espflash board-info`; then keep or exchange the board. | RT-3, "First proof step"; RT-7 CHK-1 |
+| POC-1b hardware unknowns PROB-1 to PROB-7: LED pin, GPIO48, battery divider, GPS pins, power latch, PSRAM, ADC2 reads with Wi-Fi on. | `POC-1b-m2-pins-and-radio-preset.md` |
+| The esp-radio version that matches esp-hal 1.2.x (1.0.0-rc.0 is the newest; 1.0.0-beta.1 is old). | `POC-1b-m2-pins-and-radio-preset.md`, Q5 |
+| Phases, next steps and pending decisions. | [`docs/roadmap.md`](../docs/roadmap.md) |
 
 ## Core features
 
@@ -33,8 +44,8 @@ Each topic is a question and the decision it feeds. Findings go in one file per 
 |---|---|
 | CF-1 | MeshCore node that receives and stores public channel messages |
 | CF-2 | Hotspot with a landing page that phones reach without an app |
-| CF-3 | Shared message page: any phone reads stored public messages and posts. Read-only in POC-1; posting identity is open. |
-| CF-4 | Survival info as static text pages stored on the core board |
+| CF-3 | Shared message page: any phone reads stored public messages and posts. Read-only in POC-1; decided 2026-12-12: a post from a phone goes out as `HubName: TypedName: text` (research in `CF-3-post-names.md`). Open before posting: CF-3 Q2 (rate limit per phone and per hub), Q3 (which channels phones may post to), Q4 (a warning not to type a real name), and the typed-name length cap with removal of `:`, `[`, `]`. |
+| CF-4 | Survival info as static text pages. Decided 2026-12-13 (SC-1c): two tiers from one source folder, a text set in core board flash and a larger pack on the display board's SD card. |
 | CF-5 | Status page: battery, mesh neighbors, last message heard, clock |
 | CF-6 | Small-screen status: unread count and battery |
 | CF-7 | Wake the display board (switch to expanded mode) |
