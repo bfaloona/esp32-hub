@@ -126,27 +126,50 @@ mod tests {
         }
     }
 
-    #[test]
-    fn keeps_the_newest_messages_and_drops_copies() {
+    /// A store that got five messages more than it holds, so messages 1 to 5 were dropped.
+    fn overfull_store() -> Store {
         let mut store = Store::default();
-        assert!(store.add_message(text(1), 0, 10));
-        assert!(!store.add_message(text(1), 3, 11), "a copy is not stored");
-        assert_eq!(store.unread(), 1);
-
-        for n in 2..=(MAX_MESSAGES as u32 + 5) {
+        for n in 1..=(MAX_MESSAGES as u32 + 5) {
             store.add_message(text(n), 0, n);
         }
+        store
+    }
+
+    fn advert(key: u8, name: &str) -> Advert {
+        Advert {
+            public_key: [key; 32],
+            kind: NodeKind::Repeater,
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn a_copy_of_a_message_is_not_stored() {
+        let mut store = Store::default();
+        assert!(store.add_message(text(1), 0, 10));
+        assert!(!store.add_message(text(1), 3, 11));
+        assert_eq!(store.message_count(), 1);
+        assert_eq!(store.unread(), 1);
+    }
+
+    #[test]
+    fn keeps_the_newest_messages_and_drops_the_oldest() {
+        let store = overfull_store();
         assert_eq!(store.message_count(), MAX_MESSAGES);
         let newest = store.messages().next().unwrap();
         assert_eq!(newest.text, format!("message {}", MAX_MESSAGES + 5));
         let oldest = store.messages().last().unwrap();
         assert_eq!(oldest.text, "message 6", "the oldest five were dropped");
+    }
 
-        assert_eq!(
-            store.unread(),
-            MAX_MESSAGES as u32,
-            "capped at what is stored"
-        );
+    #[test]
+    fn unread_is_capped_at_what_is_stored() {
+        assert_eq!(overfull_store().unread(), MAX_MESSAGES as u32);
+    }
+
+    #[test]
+    fn mark_read_clears_the_unread_count() {
+        let mut store = overfull_store();
         store.mark_read();
         assert_eq!(store.unread(), 0);
     }
@@ -154,15 +177,17 @@ mod tests {
     #[test]
     fn counts_each_node_once() {
         let mut store = Store::default();
-        let advert = |key: u8, name: &str| Advert {
-            public_key: [key; 32],
-            kind: NodeKind::Repeater,
-            name: name.into(),
-        };
         assert!(store.add_node(advert(1, "Cedar Relay"), 5));
         assert!(!store.add_node(advert(1, "Cedar Relay 2"), 9));
         assert!(store.add_node(advert(2, "Hilltop"), 9));
         assert_eq!(store.nodes().len(), 2);
+    }
+
+    #[test]
+    fn a_later_advert_updates_the_name_and_the_time_heard() {
+        let mut store = Store::default();
+        store.add_node(advert(1, "Cedar Relay"), 5);
+        store.add_node(advert(1, "Cedar Relay 2"), 9);
         assert_eq!(store.nodes()[0].name, "Cedar Relay 2");
         assert_eq!(store.nodes()[0].heard_uptime_s, 9);
     }

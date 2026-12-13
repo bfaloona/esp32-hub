@@ -227,17 +227,16 @@ mod tests {
     /// The OLED shows 21 characters per line.
     const SCREEN_WIDTH: usize = 21;
 
-    #[test]
-    fn screen_lines_follow_the_hub_and_go_blank_when_the_screen_is_off() {
-        let mut hub = Hub::new(Config {
+    fn hub() -> Hub {
+        Hub::new(Config {
             simulated: true,
             teaching: true,
-        });
-        assert_eq!(
-            hub.screen_lines(),
-            ["Hub core mode", "Msgs 0 new 0", "Nodes 0", "Batt --"]
-        );
+        })
+    }
 
+    /// A hub with a full battery that heard one node and one message.
+    fn busy_hub() -> Hub {
+        let mut hub = hub();
         hub.set_battery_percent(Some(100));
         hub.on_packet(&encode_advert(&[0x34; 32], 1, 1, "Juniper"));
         hub.on_packet(&encode_group_text(
@@ -247,13 +246,34 @@ mod tests {
             "Radio check",
             &[],
         ));
-        let lines = hub.screen_lines();
+        hub
+    }
+
+    #[test]
+    fn screen_lines_of_a_new_hub_show_zeros_and_no_battery() {
         assert_eq!(
-            lines,
+            hub().screen_lines(),
+            ["Hub core mode", "Msgs 0 new 0", "Nodes 0", "Batt --"]
+        );
+    }
+
+    #[test]
+    fn screen_lines_count_messages_and_nodes_and_show_the_battery() {
+        assert_eq!(
+            busy_hub().screen_lines(),
             ["Hub core mode", "Msgs 1 new 1", "Nodes 1", "Batt 100% sim"]
         );
-        assert!(lines.iter().all(|line| line.len() <= SCREEN_WIDTH));
+    }
 
+    #[test]
+    fn screen_lines_fit_the_screen_width() {
+        let lines = busy_hub().screen_lines();
+        assert!(lines.iter().all(|line| line.len() <= SCREEN_WIDTH));
+    }
+
+    #[test]
+    fn screen_lines_are_empty_when_the_screen_is_off() {
+        let mut hub = busy_hub();
         hub.switch_part(Part::Screen, false);
         assert!(hub.screen_lines().is_empty());
     }

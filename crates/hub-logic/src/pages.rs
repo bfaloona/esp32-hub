@@ -647,6 +647,7 @@ fn switch_part(hub: &mut Hub, body: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     #[test]
     fn escape_makes_mesh_text_safe_for_html() {
@@ -656,33 +657,41 @@ mod tests {
         );
     }
 
-    #[test]
-    fn duration_picks_the_unit_that_fits() {
-        assert_eq!(duration(59), "59 s");
-        assert_eq!(duration(60), "1 min");
-        assert_eq!(duration(3599), "59 min");
-        assert_eq!(duration(3600), "1 h 0 min");
-        assert_eq!(duration(90_000), "1 d 1 h");
+    #[rstest]
+    #[case::seconds(59, "59 s")]
+    #[case::one_minute(60, "1 min")]
+    #[case::minutes(3599, "59 min")]
+    #[case::one_hour(3600, "1 h 0 min")]
+    #[case::days(90_000, "1 d 1 h")]
+    fn duration_picks_the_unit_that_fits(#[case] seconds: u32, #[case] text: &str) {
+        assert_eq!(duration(seconds), text);
     }
 
-    #[test]
-    fn ago_says_just_now_for_the_first_minute() {
-        assert_eq!(ago(100, 50), "just now");
-        assert_eq!(ago(200, 80), "2 min ago");
-        // An event stamped later than now must not underflow.
-        assert_eq!(ago(5, 10), "just now");
+    #[rstest]
+    #[case::first_minute(100, 50, "just now")]
+    #[case::minutes(200, 80, "2 min ago")]
+    // An event stamped later than now must not underflow.
+    #[case::stamped_later_than_now(5, 10, "just now")]
+    fn ago_says_just_now_for_the_first_minute(
+        #[case] now: u32,
+        #[case] then: u32,
+        #[case] text: &str,
+    ) {
+        assert_eq!(ago(now, then), text);
     }
 
-    #[test]
-    fn milliamps_keeps_one_decimal_place() {
-        assert_eq!(milliamps(92_600), "92.6 mA");
-        assert_eq!(milliamps(4_650), "4.6 mA");
-        assert_eq!(milliamps(0), "0.0 mA");
+    #[rstest]
+    #[case::tenths(92_600, "92.6 mA")]
+    #[case::rounds_down(4_650, "4.6 mA")]
+    #[case::zero(0, "0.0 mA")]
+    fn milliamps_keeps_one_decimal_place(#[case] microamps: u32, #[case] text: &str) {
+        assert_eq!(milliamps(microamps), text);
     }
 
-    #[test]
-    fn run_time_adds_days_from_two_days_up() {
-        assert_eq!(run_time(47), "47 hours");
-        assert_eq!(run_time(108), "108 hours (4.5 days)");
+    #[rstest]
+    #[case::under_two_days(47, "47 hours")]
+    #[case::over_two_days(108, "108 hours (4.5 days)")]
+    fn run_time_adds_days_from_two_days_up(#[case] hours: u32, #[case] text: &str) {
+        assert_eq!(run_time(hours), text);
     }
 }

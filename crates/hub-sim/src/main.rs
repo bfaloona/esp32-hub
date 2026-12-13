@@ -172,6 +172,7 @@ fn print_new(hub: &mut Hub) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn parse(args: &[&str], env_port: Option<&str>) -> Result<Options, String> {
         parse_args(
@@ -180,28 +181,38 @@ mod tests {
         )
     }
 
-    #[test]
-    fn the_command_line_wins_over_the_environment_and_the_default() {
-        let options = |port, quiet| Ok(Options { port, quiet });
-        assert_eq!(parse(&[], None), options(DEFAULT_PORT, false));
-        assert_eq!(parse(&[], Some("8091")), options(8091, false));
-        assert_eq!(
-            parse(&["--quiet", "--port", "8090"], Some("8091")),
-            options(8090, true)
-        );
+    #[rstest]
+    #[case::the_default(&[], None, DEFAULT_PORT, false)]
+    #[case::the_environment_wins_over_the_default(&[], Some("8091"), 8091, false)]
+    #[case::the_command_line_wins_over_the_environment(
+        &["--quiet", "--port", "8090"],
+        Some("8091"),
+        8090,
+        true
+    )]
+    fn the_port_comes_from_the_command_line_then_the_environment_then_the_default(
+        #[case] args: &[&str],
+        #[case] env_port: Option<&str>,
+        #[case] port: u16,
+        #[case] quiet: bool,
+    ) {
+        assert_eq!(parse(args, env_port), Ok(Options { port, quiet }));
     }
 
-    #[test]
-    fn a_bad_option_is_an_error_that_names_it() {
-        assert_eq!(
-            parse(&["--loud"], None),
-            Err("Unknown option: --loud".into())
-        );
-        assert_eq!(
-            parse(&["--port"], None),
-            Err("--port needs a number".into())
-        );
-        assert!(parse(&["--port", "eighty"], None).is_err());
-        assert!(parse(&[], Some("99999")).is_err());
+    #[rstest]
+    #[case::an_unknown_option(&["--loud"], "Unknown option: --loud")]
+    #[case::a_port_with_no_value(&["--port"], "--port needs a number")]
+    fn a_bad_option_is_an_error_that_names_it(#[case] args: &[&str], #[case] message: &str) {
+        assert_eq!(parse(args, None), Err(message.into()));
+    }
+
+    #[rstest]
+    #[case::a_word_on_the_command_line(&["--port", "eighty"], None)]
+    #[case::a_number_too_large_in_the_environment(&[], Some("99999"))]
+    fn a_port_that_is_not_a_port_number_is_an_error(
+        #[case] args: &[&str],
+        #[case] env_port: Option<&str>,
+    ) {
+        assert!(parse(args, env_port).is_err());
     }
 }

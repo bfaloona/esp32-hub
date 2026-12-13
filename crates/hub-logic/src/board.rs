@@ -258,27 +258,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn total_follows_the_switches_and_skips_unknown_parts() {
-        let mut board = Board::default();
-        assert_eq!(board.mode(), Mode::Core);
+    fn a_new_board_is_in_core_mode() {
+        assert_eq!(Board::default().mode(), Mode::Core);
+    }
+
+    #[test]
+    fn total_adds_the_parts_that_are_on() {
         // Processor 32.9 + hotspot 55.1 + radio 4.6 mA. The screen has no figure.
-        assert_eq!(board.total_ua(), 92_600);
+        assert_eq!(Board::default().total_ua(), 92_600);
+    }
+
+    #[test]
+    fn a_part_with_no_figure_is_listed_as_unknown() {
+        let board = Board::default();
         assert_eq!(
             board.unknown_parts().collect::<alloc::vec::Vec<_>>(),
             [Part::Screen]
         );
-        assert_eq!(run_time_hours(BATTERY_MAH, board.total_ua()), 108);
+    }
 
+    #[test]
+    fn run_time_divides_the_battery_by_the_total() {
+        assert_eq!(run_time_hours(BATTERY_MAH, 92_600), 108);
+    }
+
+    #[test]
+    fn hotspot_off_is_standby_and_leaves_its_current_out() {
+        let mut board = Board::default();
         board.set(Part::Hotspot, false);
         assert_eq!(board.mode(), Mode::Standby);
         assert_eq!(board.total_ua(), 37_500);
+    }
 
-        // Light sleep takes the hotspot down even with its switch on.
-        board.set(Part::Hotspot, true);
+    #[test]
+    fn light_sleep_takes_the_hotspot_down_even_with_its_switch_on() {
+        let mut board = Board::default();
         board.set(Part::Processor, false);
+        assert!(board.is_on(Part::Hotspot));
         assert!(!board.hotspot_up());
         assert_eq!(board.total_ua(), 240 + 4_600);
+    }
 
+    #[test]
+    fn display_board_on_is_expanded_mode() {
+        let mut board = Board::default();
         board.set(Part::DisplayBoard, true);
         assert_eq!(board.mode(), Mode::Expanded);
     }

@@ -17,3 +17,6 @@ sim = []
 aes = { version = "0.9", default-features = false }
 hmac = { version = "0.13", default-features = false }
 sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+rstest = { workspace = true }

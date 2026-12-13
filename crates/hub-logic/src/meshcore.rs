@@ -382,36 +382,56 @@ mod tests {
     }
 
     #[test]
-    fn rejects_damaged_and_foreign_packets() {
+    fn rejects_a_packet_with_a_damaged_check_code() {
         let mut damaged = hex(REAL_GROUP_TEXT);
         *damaged.last_mut().unwrap() ^= 1;
         assert_eq!(
             parse(&damaged, &PUBLIC_CHANNEL_KEY),
             Err(ParseError::BadMac)
         );
+    }
 
+    #[test]
+    fn rejects_a_message_for_another_channel() {
         let other_key = [7u8; 16];
         let foreign = encode_group_text(&other_key, 1, "Wren", "hello", &[]);
         assert_eq!(
             parse(&foreign, &PUBLIC_CHANNEL_KEY),
             Err(ParseError::OtherChannel)
         );
-
-        for cut in 0..hex(REAL_GROUP_TEXT).len() {
-            let _ = parse(&hex(REAL_GROUP_TEXT)[..cut], &PUBLIC_CHANNEL_KEY).unwrap_err();
-        }
     }
 
     #[test]
-    fn reads_hops_from_flood_routes_only_and_rejects_unknown_formats() {
-        let flood = encode_group_text(&PUBLIC_CHANNEL_KEY, 1, "Wren", "hello", &[1, 2, 3]);
-        assert_eq!(parse(&flood, &PUBLIC_CHANNEL_KEY).unwrap().hops, 3);
+    fn rejects_a_packet_cut_short_at_any_length() {
+        let whole = hex(REAL_GROUP_TEXT);
+        for cut in 0..whole.len() {
+            assert!(
+                parse(&whole[..cut], &PUBLIC_CHANNEL_KEY).is_err(),
+                "the first {cut} bytes parsed"
+            );
+        }
+    }
 
-        let mut direct = flood.clone();
+    /// A public channel message that three repeaters passed on.
+    fn flood_packet() -> Vec<u8> {
+        encode_group_text(&PUBLIC_CHANNEL_KEY, 1, "Wren", "hello", &[1, 2, 3])
+    }
+
+    #[test]
+    fn a_flood_route_gives_its_hop_count() {
+        assert_eq!(parse(&flood_packet(), &PUBLIC_CHANNEL_KEY).unwrap().hops, 3);
+    }
+
+    #[test]
+    fn a_direct_route_has_no_hop_count() {
+        let mut direct = flood_packet();
         direct[0] = (direct[0] & !0x03) | 0x02;
         assert_eq!(parse(&direct, &PUBLIC_CHANNEL_KEY).unwrap().hops, 0);
+    }
 
-        let mut later_version = flood.clone();
+    #[test]
+    fn rejects_a_later_format_version() {
+        let mut later_version = flood_packet();
         later_version[0] |= 0x40;
         assert_eq!(
             parse(&later_version, &PUBLIC_CHANNEL_KEY),
