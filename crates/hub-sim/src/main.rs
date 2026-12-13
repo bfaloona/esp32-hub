@@ -94,7 +94,10 @@ fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
         .body_length()
         .is_some_and(|length| length > MAX_BODY)
     {
-        let _ = request.respond(Response::empty(413));
+        // tiny_http reads the unread body when a request is dropped, into one buffer of
+        // the claimed length: a claim of a petabyte aborts the process. Forgetting the
+        // request leaks its connection, with no answer, and keeps the simulator up.
+        std::mem::forget(request);
         return;
     }
     let mut body = String::new();

@@ -5,6 +5,8 @@ use std::net::TcpStream;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
+use rstest::rstest;
+
 /// A running simulator. It stops when the test ends, pass or fail.
 struct Simulator {
     child: Child,
@@ -79,18 +81,21 @@ fn the_binary_serves_the_landing_page() {
     assert_landing_page(&get_landing_page(&simulator));
 }
 
-#[test]
-fn a_request_that_claims_a_huge_body_does_not_stop_the_simulator() {
+#[rstest]
+// Too large to allocate at all: a capacity overflow.
+#[case::the_largest_number("18446744073709551615")]
+// Small enough to try to allocate, too large for any machine.
+#[case::a_petabyte("1000000000000000")]
+fn a_request_that_claims_a_huge_body_does_not_stop_the_simulator(#[case] length: &str) {
     let simulator = start_simulator();
     let mut stream = connect(&simulator);
     stream
         .write_all(
-            b"POST /board HTTP/1.1\r\nHost: localhost\r\n\
-              Content-Length: 18446744073709551615\r\n\r\n",
+            format!("POST /board HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n")
+                .as_bytes(),
         )
         .unwrap();
-    // The simulator may answer or drop the connection; either is fine.
-    let _ = stream.read(&mut [0; 64]);
+    // The simulator gives no answer to such a request, so the client hangs up.
     drop(stream);
 
     assert_landing_page(&get_landing_page(&simulator));
