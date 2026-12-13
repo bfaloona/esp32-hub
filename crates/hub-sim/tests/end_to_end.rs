@@ -60,17 +60,13 @@ fn connect(simulator: &Simulator) -> TcpStream {
     stream
 }
 
-fn get_landing_page(simulator: &Simulator) -> String {
+fn assert_serves_landing_page(simulator: &Simulator) {
     let mut stream = connect(simulator);
     stream
         .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         .unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
-    response
-}
-
-fn assert_landing_page(response: &str) {
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains("<h1>You're connected to the hub</h1>"));
 }
@@ -78,7 +74,7 @@ fn assert_landing_page(response: &str) {
 #[test]
 fn the_binary_serves_the_landing_page() {
     let simulator = start_simulator();
-    assert_landing_page(&get_landing_page(&simulator));
+    assert_serves_landing_page(&simulator);
 }
 
 #[rstest]
@@ -98,7 +94,7 @@ fn a_request_that_claims_a_huge_body_does_not_stop_the_simulator(#[case] length:
     // The simulator gives no answer to such a request, so the client hangs up.
     drop(stream);
 
-    assert_landing_page(&get_landing_page(&simulator));
+    assert_serves_landing_page(&simulator);
 }
 
 #[test]
@@ -109,6 +105,6 @@ fn a_client_that_never_sends_its_body_does_not_hold_up_other_pages() {
         .unwrap();
 
     // The slow client stays connected while another one asks for a page.
-    assert_landing_page(&get_landing_page(&simulator));
+    assert_serves_landing_page(&simulator);
     drop(slow);
 }

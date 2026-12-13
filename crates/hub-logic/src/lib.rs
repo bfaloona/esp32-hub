@@ -219,6 +219,15 @@ fn clip(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }
 
+/// A simulated hub with the teaching output on, for the unit tests of every module.
+#[cfg(test)]
+pub(crate) fn test_hub() -> Hub {
+    Hub::new(Config {
+        simulated: true,
+        teaching: true,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,16 +236,9 @@ mod tests {
     /// The OLED shows 21 characters per line.
     const SCREEN_WIDTH: usize = 21;
 
-    fn hub() -> Hub {
-        Hub::new(Config {
-            simulated: true,
-            teaching: true,
-        })
-    }
-
     /// A hub with a full battery that heard one node and one message.
     fn busy_hub() -> Hub {
-        let mut hub = hub();
+        let mut hub = test_hub();
         hub.set_battery_percent(Some(100));
         hub.on_packet(&encode_advert(&[0x34; 32], 1, 1, "Juniper"));
         hub.on_packet(&encode_group_text(
@@ -252,7 +254,7 @@ mod tests {
     #[test]
     fn screen_lines_of_a_new_hub_show_zeros_and_no_battery() {
         assert_eq!(
-            hub().screen_lines(),
+            test_hub().screen_lines(),
             ["Hub core mode", "Msgs 0 new 0", "Nodes 0", "Batt --"]
         );
     }

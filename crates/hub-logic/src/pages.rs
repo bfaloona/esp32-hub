@@ -8,7 +8,7 @@ use core::fmt::Write;
 use crate::Hub;
 use crate::board::{self, BATTERY_MAH, Part};
 use crate::events::Area;
-use crate::meshcore::{MAX_NAME_BYTES, MAX_TEXT_BYTES, US_RADIO_SETTINGS};
+use crate::meshcore::US_RADIO_SETTINGS;
 
 const STYLE: &str = include_str!("style.css");
 const HTML: &str = "text/html; charset=utf-8";
@@ -116,16 +116,30 @@ fn html(status: u16, body: String) -> Response {
 /// The largest page body the hub builds, in bytes. The figure is a placeholder: the share
 /// of the firmware heap that is left after the Wi-Fi stack is not known yet.
 pub const MAX_PAGE_BYTES: usize = 24 * 1024;
-/// Room for the head, navigation and banner of a page, and a first guess at its size.
+/// The pages that show text from the mesh. Tests and the fuzz target check their size.
+pub const MESH_TEXT_PAGES: [&str; 3] = ["/messages", "/status", "/debug"];
+/// Room for the head, navigation and banner of a page.
 const FRAME_BYTES: usize = 2048;
-/// Room kept free after the message list for its closing tags, the note and the footer.
+/// Room for the end of a page: closing tags, a note and the footer.
 const PAGE_END_BYTES: usize = 512;
-/// The most one message can take on its page: escaping grows `"` to 6 bytes.
-const MAX_MESSAGE_ITEM_BYTES: usize = 6 * (MAX_NAME_BYTES + MAX_TEXT_BYTES) + 160;
+/// The markup around one message or node, with the longest time and hop count text.
+const ITEM_MARKUP_BYTES: usize = 128;
+
+/// What an HTML-special character becomes. `None` for a character that stays as it is.
+fn escaped(c: char) -> Option<&'static str> {
+    match c {
+        '&' => Some("&amp;"),
+        '<' => Some("&lt;"),
+        '>' => Some("&gt;"),
+        '"' => Some("&quot;"),
+        '\'' => Some("&#39;"),
+        _ => None,
+    }
+}
 
 /// Escape text for use in HTML. Everything that arrives over the mesh goes through here.
 pub(crate) fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+    let mut out = String::with_capacity(escaped_len(text));
     escape_into(&mut out, text);
     out
 }
@@ -133,15 +147,23 @@ pub(crate) fn escape(text: &str) -> String {
 /// Escape text onto the end of a page, with no String of its own.
 fn escape_into(out: &mut String, text: &str) {
     for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(c),
+        match escaped(c) {
+            Some(entity) => out.push_str(entity),
+            None => out.push(c),
         }
     }
+}
+
+/// The length of `text` once escaped, so a page can size its buffer before it writes.
+fn escaped_len(text: &str) -> usize {
+    text.chars()
+        .map(|c| escaped(c).map_or(c.len_utf8(), str::len))
+        .sum()
+}
+
+/// A sender or node name as a page shows it.
+fn display_name(name: &str) -> &str {
+    if name.is_empty() { "(no name)" } else { name }
 }
 
 /// How long ago something happened, from two uptime values.
@@ -189,20 +211,22 @@ fn run_time(hours: u32) -> String {
     }
 }
 
-/// The frame around every page: head, navigation, footer.
+/// A page with fixed content in the frame: head, navigation, footer.
 fn layout(hub: &Hub, path: &str, title: &str, content: &str) -> String {
-    layout_with(hub, path, title, false, content)
-}
-
-/// `reload` makes the browser fetch the page again every few seconds, without JavaScript.
-fn layout_with(hub: &Hub, path: &str, title: &str, reload: bool, content: &str) -> String {
-    let mut out = open_page(hub, path, title, reload, content.len() + FRAME_BYTES);
+    let mut out = open_page(
+        hub,
+        path,
+        title,
+        false,
+        FRAME_BYTES + content.len() + PAGE_END_BYTES,
+    );
     out.push_str(content);
     close_page(hub, out)
 }
 
 /// The start of a page, up to `<main>`. A page with mesh text writes its content straight
-/// after this, so the page is never held twice.
+/// after this, so the page is never held twice. `reload` makes the browser fetch the page
+/// again every few seconds, without JavaScript.
 fn open_page(hub: &Hub, path: &str, title: &str, reload: bool, capacity: usize) -> String {
     let mut out = String::with_capacity(capacity);
     let title = escape(title);
@@ -288,32 +312,40 @@ fn not_found(hub: &Hub) -> String {
 
 fn messages(hub: &mut Hub) -> String {
     hub.store.mark_read();
-    let hub: &Hub = hub;
-    let mut out = open_page(hub, "/messages", "Messages", true, MAX_PAGE_BYTES);
-    out.push_str(
-        "<h1>Messages</h1>\n\
+    const INTRO: &str = "<h1>Messages</h1>\n\
          <p class=\"muted\">The public channel of the MeshCore radio network, newest first. \
-         You can read here but not post yet. A name is whatever the sender typed; nobody checks it.</p>\n",
-    );
+         You can read here but not post yet. A name is whatever the sender typed; nobody checks it.</p>\n";
+
+    // Measure first, newest first, so the page gets one buffer of the size it needs and
+    // stays within the limit.
+    let list_limit = MAX_PAGE_BYTES - FRAME_BYTES - INTRO.len() - PAGE_END_BYTES;
+    let mut list_bytes = 0;
+    let mut shown = 0;
+    for message in hub.store.messages() {
+        let item = escaped_len(display_name(&message.sender))
+            + escaped_len(&message.text)
+            + ITEM_MARKUP_BYTES;
+        if list_bytes + item > list_limit {
+            break;
+        }
+        list_bytes += item;
+        shown += 1;
+    }
+    let left_out = hub.store.message_count() - shown;
+
+    let hub: &Hub = hub;
+    let capacity = FRAME_BYTES + INTRO.len() + list_bytes + PAGE_END_BYTES;
+    let mut out = open_page(hub, "/messages", "Messages", true, capacity);
+    out.push_str(INTRO);
     if hub.store.message_count() == 0 {
         out.push_str(
             "<p>Nothing heard yet. Messages show up here as the radio picks them up.</p>\n",
         );
     } else {
         out.push_str("<ul class=\"cards\">\n");
-        let mut left_out = 0;
-        for message in hub.store.messages() {
-            // Stop before a message that might not fit, so the page stays in its buffer.
-            if out.len() + MAX_MESSAGE_ITEM_BYTES > MAX_PAGE_BYTES - PAGE_END_BYTES {
-                left_out += 1;
-                continue;
-            }
+        for message in hub.store.messages().take(shown) {
             out.push_str("<li class=\"item msg\"><b>");
-            if message.sender.is_empty() {
-                out.push_str("(no name)");
-            } else {
-                escape_into(&mut out, &message.sender);
-            }
+            escape_into(&mut out, display_name(&message.sender));
             out.push_str("</b><p>");
             escape_into(&mut out, &message.text);
             let _ = writeln!(
@@ -398,7 +430,16 @@ fn last_message_text(hub: &Hub) -> String {
 }
 
 fn status(hub: &Hub) -> String {
-    let mut content = String::from("<h1>Status</h1>\n<dl>\n");
+    let node_bytes: usize = hub
+        .store
+        .nodes()
+        .iter()
+        .map(|node| escaped_len(display_name(&node.name)) + ITEM_MARKUP_BYTES)
+        .sum();
+    // The summary list and the heading of the node list fit in 1 KB.
+    let capacity = FRAME_BYTES + 1024 + node_bytes + PAGE_END_BYTES;
+    let mut content = open_page(hub, "/status", "Status", true, capacity);
+    content.push_str("<h1>Status</h1>\n<dl>\n");
     let _ = write!(
         content,
         "<dt>Battery</dt><dd>{}</dd>\n\
@@ -422,21 +463,18 @@ fn status(hub: &Hub) -> String {
         let mut nodes: alloc::vec::Vec<_> = hub.store.nodes().iter().collect();
         nodes.sort_by_key(|node| core::cmp::Reverse(node.heard_uptime_s));
         for node in nodes {
-            let name = if node.name.is_empty() {
-                "(no name)".to_string()
-            } else {
-                escape(&node.name)
-            };
+            content.push_str("<li class=\"item\"><b>");
+            escape_into(&mut content, display_name(&node.name));
             let _ = writeln!(
                 content,
-                "<li class=\"item\"><b>{name}</b><span>{} · {}</span></li>",
+                "</b><span>{} · {}</span></li>",
                 node.kind.label(),
                 ago(hub.uptime_s, node.heard_uptime_s),
             );
         }
         content.push_str("</ul>\n");
     }
-    layout_with(hub, "/status", "Status", true, &content)
+    close_page(hub, content)
 }
 
 const GLOSSARY: [(&str, &str); 7] = [
@@ -470,6 +508,11 @@ const GLOSSARY: [(&str, &str); 7] = [
     ),
 ];
 
+/// How many recent events the debug page lists.
+const DEBUG_EVENTS: usize = 20;
+/// The debug page without its event lines: state, screen, areas, radio settings, glossary.
+const DEBUG_FIXED_BYTES: usize = 4 * 1024;
+
 fn debug(hub: &Hub) -> String {
     if !hub.config.teaching {
         return layout(
@@ -480,7 +523,15 @@ fn debug(hub: &Hub) -> String {
              <code>--quiet</code> to see it.</p>\n",
         );
     }
-    let mut content = String::from(
+    let event_bytes: usize = hub
+        .events
+        .recent()
+        .take(DEBUG_EVENTS)
+        .map(|event| escaped_len(&event.text) + ITEM_MARKUP_BYTES)
+        .sum();
+    let capacity = FRAME_BYTES + DEBUG_FIXED_BYTES + event_bytes + PAGE_END_BYTES;
+    let mut content = open_page(hub, "/debug", "Debug", true, capacity);
+    content.push_str(
         "<h1>Debug</h1>\n\
          <p class=\"muted\">What the hub is doing and why. The same event lines print in the terminal.</p>\n\
          <h2>State now</h2>\n<dl>\n",
@@ -536,7 +587,7 @@ fn debug(hub: &Hub) -> String {
     content.push_str(
         "<h2>Recent events</h2>\n<table>\n<tr><th>At</th><th>Area</th><th>Event</th></tr>\n",
     );
-    for event in hub.events.recent().take(20) {
+    for event in hub.events.recent().take(DEBUG_EVENTS) {
         let _ = writeln!(
             content,
             "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>",
@@ -567,7 +618,7 @@ fn debug(hub: &Hub) -> String {
         let _ = writeln!(content, "<dt>{term}</dt><dd>{meaning}</dd>");
     }
     content.push_str("</dl>\n");
-    layout_with(hub, "/debug", "Debug", true, &content)
+    close_page(hub, content)
 }
 
 fn board_page(hub: &Hub) -> String {
@@ -691,6 +742,11 @@ fn switch_part(hub: &mut Hub, body: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meshcore::{
+        MAX_NAME_BYTES, MAX_TEXT_BYTES, PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text,
+    };
+    use crate::store::{MAX_MESSAGES, MAX_NODES};
+    use crate::test_hub as hub;
     use rstest::rstest;
 
     #[test]
@@ -699,19 +755,6 @@ mod tests {
             escape("5 > 3 & <b>\"it's\"</b>"),
             "5 &gt; 3 &amp; &lt;b&gt;&quot;it&#39;s&quot;&lt;/b&gt;"
         );
-    }
-
-    use crate::Config;
-    use crate::meshcore::{
-        MAX_NAME_BYTES, MAX_TEXT_BYTES, PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text,
-    };
-    use crate::store::{MAX_MESSAGES, MAX_NODES};
-
-    fn hub() -> Hub {
-        Hub::new(Config {
-            simulated: true,
-            teaching: true,
-        })
     }
 
     /// A hub whose store a stranger has filled through the radio: every message, sender and
@@ -735,26 +778,22 @@ mod tests {
         hub
     }
 
-    #[rstest]
-    #[case::messages("/messages")]
-    #[case::status("/status")]
-    #[case::debug("/debug")]
-    fn a_full_hostile_store_keeps_each_page_within_its_size_limit(#[case] path: &str) {
+    #[test]
+    fn a_full_hostile_store_keeps_each_page_within_its_size_limit() {
         let mut hub = hostile_hub();
-        let body = hub.handle(&Request::get(path)).body;
-        assert!(body.len() <= MAX_PAGE_BYTES, "{path}: {} bytes", body.len());
-        assert!(
-            body.capacity() <= MAX_PAGE_BYTES,
-            "{path}: {} capacity",
-            body.capacity()
-        );
+        for path in MESH_TEXT_PAGES {
+            let body = hub.handle(&Request::get(path)).body;
+            assert!(body.len() <= MAX_PAGE_BYTES, "{path}: {} bytes", body.len());
+            assert!(
+                body.capacity() <= MAX_PAGE_BYTES,
+                "{path}: {} capacity",
+                body.capacity()
+            );
+        }
     }
 
-    #[rstest]
-    #[case::messages("/messages")]
-    #[case::status("/status")]
-    #[case::debug("/debug")]
-    fn markup_from_the_mesh_is_shown_as_text(#[case] path: &str) {
+    #[test]
+    fn markup_from_the_mesh_is_shown_as_text() {
         let mut hub = hub();
         let markup = "<script>x</script>";
         hub.on_packet(&encode_group_text(
@@ -765,12 +804,14 @@ mod tests {
             &[],
         ));
         hub.on_packet(&encode_advert(&[1; 32], 1, 1, markup));
-        let body = hub.handle(&Request::get(path)).body;
-        assert!(!body.contains("<script"), "{path} has raw markup");
-        assert!(
-            body.contains("&lt;script&gt;"),
-            "{path} does not show the markup"
-        );
+        for path in MESH_TEXT_PAGES {
+            let body = hub.handle(&Request::get(path)).body;
+            assert!(!body.contains("<script"), "{path} has raw markup");
+            assert!(
+                body.contains("&lt;script&gt;"),
+                "{path} does not show the markup"
+            );
+        }
     }
 
     #[test]

@@ -74,8 +74,8 @@ fn main() {
     });
 
     for request in server.incoming_requests() {
-        // One thread per request: a client that is slow to send its body, or one that
-        // makes tiny_http panic, then holds up or ends only its own thread.
+        // One thread per request: a client that is slow to send its body holds up only
+        // its own thread.
         let hub = Arc::clone(&hub);
         thread::spawn(move || serve(&hub, request));
     }
@@ -126,7 +126,8 @@ fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
     let _ = request.respond(response);
 }
 
-/// A panic in one thread must not stop the others: the hub's state stays usable.
+/// A thread can panic while it holds the lock, for example when stdout is closed and
+/// `print_new` fails. The other threads keep serving pages.
 fn lock(hub: &Mutex<Hub>) -> MutexGuard<'_, Hub> {
     hub.lock().unwrap_or_else(PoisonError::into_inner)
 }

@@ -3,6 +3,7 @@
 //! Format source: meshcore-dev/MeshCore `docs/packet_format.md` and `docs/payloads.md`.
 //! See `research/RT-4-meshcore-rust-reuse.md` for the commit, the key and the test packets.
 
+use alloc::borrow::Cow;
 use alloc::string::String;
 #[cfg(any(test, feature = "sim"))]
 use alloc::vec::Vec;
@@ -79,6 +80,12 @@ pub const MAX_TEXT_BYTES: usize = 160;
 /// The cap applies after decoding: each invalid byte from the radio becomes 3 bytes.
 fn capped(text: &str, max: usize) -> String {
     String::from(&text[..text.floor_char_boundary(max)])
+}
+
+/// Text from the radio up to its first zero byte, which ends it. Invalid UTF-8 becomes U+FFFD.
+fn text_before_zero(bytes: &[u8]) -> Cow<'_, str> {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end])
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -247,8 +254,7 @@ fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<GroupText,
     if flags >> 2 != 0 {
         return Err(ParseError::NotPlainText);
     }
-    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    let text = String::from_utf8_lossy(&text[..end]);
+    let text = text_before_zero(text);
     let (sender, text) = text.split_once(": ").unwrap_or(("", &text));
     let (sender, text) = (capped(sender, MAX_NAME_BYTES), capped(text, MAX_TEXT_BYTES));
     Ok(GroupText {
@@ -282,8 +288,7 @@ fn parse_advert(payload: &[u8]) -> Result<Advert, ParseError> {
             }
         }
         if flags & 0x80 != 0 {
-            let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
-            name = capped(&String::from_utf8_lossy(&rest[..end]), MAX_NAME_BYTES);
+            name = capped(&text_before_zero(rest), MAX_NAME_BYTES);
         }
     }
     Ok(Advert {
@@ -455,10 +460,11 @@ mod tests {
         let mut plain = alloc::vec![1, 0, 0, 0, 0];
         plain.extend_from_slice(plain_text);
         let packet = seal_group_payload(&PUBLIC_CHANNEL_KEY, &plain, &[]);
-        match parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload {
-            Payload::GroupText(message) => message,
-            other => panic!("not a group text: {other:?}"),
-        }
+        let Payload::GroupText(message) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload
+        else {
+            panic!("not a group text");
+        };
+        message
     }
 
     #[test]
@@ -492,10 +498,10 @@ mod tests {
     fn advert_name(name_bytes: &[u8]) -> String {
         let mut packet = encode_advert(&[1; 32], 1, 1, "");
         packet.extend_from_slice(name_bytes);
-        match parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload {
-            Payload::Advert(advert) => advert.name,
-            other => panic!("not an advert: {other:?}"),
-        }
+        let Payload::Advert(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
+            panic!("not an advert");
+        };
+        advert.name
     }
 
     #[test]
