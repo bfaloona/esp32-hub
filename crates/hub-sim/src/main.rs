@@ -50,7 +50,12 @@ fn main() {
     // A fixed fake value. The pages label it as simulated.
     hub.lock().unwrap().set_battery_percent(Some(87));
 
-    print_orientation(&options);
+    // Port 0 asks the system for a free port, so the port in use comes from the server.
+    let port = server
+        .server_addr()
+        .to_ip()
+        .map_or(options.port, |address| address.port());
+    print_orientation(port, options.quiet);
 
     let ticker_hub = Arc::clone(&hub);
     let started = Instant::now();
@@ -102,7 +107,8 @@ fn main() {
 }
 
 const USAGE: &str = "Usage: scripts/sim.sh [--port N] [--quiet]
-  --port N   Listen on port N (default 8080, or the HUB_PORT environment variable)
+  --port N   Listen on port N (default 8080, or the HUB_PORT environment variable).
+             Port 0 picks a free port.
   --quiet    Turn the teaching output off";
 
 /// `args` is the command line after the program name. `env_port` is HUB_PORT, if set.
@@ -142,9 +148,9 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name, value).expect("header names and values are ASCII")
 }
 
-fn print_orientation(options: &Options) {
-    let url = format!("http://localhost:{}/", options.port);
-    if options.quiet {
+fn print_orientation(port: u16, quiet: bool) {
+    let url = format!("http://localhost:{port}/");
+    if quiet {
         println!("Hub simulator running. Open {url}");
         return;
     }

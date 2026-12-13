@@ -11,6 +11,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The checks run with `just ci`, and each check is a task of its own (`just test`, `just lint`). `scripts/ci.sh` is gone. The tasks need [just](https://just.systems).
 - [cargo-nextest](https://nexte.st) runs the tests and prints one line for each test. The page of a GitHub Actions run shows a test summary.
 - Each test checks one behavior, and the table tests use [rstest](https://docs.rs/rstest) cases: 72 tests, from 22.
+- The simulator accepts `--port 0`, picks a free port and prints it.
 - Dependabot no longer covers the firmware project. Update its crates by hand, as the development guide says.
 
 ## [0.1.0-alpha.1] - 2026-12-12

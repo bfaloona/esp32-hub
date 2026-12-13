@@ -1,10 +1,9 @@
 //! Starts the simulator binary and asks it for a page over a real socket.
 
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Stops the simulator when the test ends, pass or fail.
 struct Simulator(Child);
@@ -18,31 +17,30 @@ impl Drop for Simulator {
 
 #[test]
 fn the_binary_serves_the_landing_page() {
-    // Port 0 asks the system for a free port. Dropping the listener frees it for the simulator.
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let _simulator = Simulator(
+    // Port 0 asks the system for a free port. The simulator prints the port it got,
+    // so no other program can take the port between the choice and the bind.
+    let mut simulator = Simulator(
         Command::new(env!("CARGO_BIN_EXE_hub-sim"))
-            .args(["--port", &port.to_string(), "--quiet"])
+            .args(["--port", "0", "--quiet"])
             .env_remove("HUB_PORT")
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .spawn()
             .expect("the simulator binary starts"),
     );
 
-    let give_up = Instant::now() + Duration::from_secs(10);
-    let mut stream = loop {
-        match TcpStream::connect(("127.0.0.1", port)) {
-            Ok(stream) => break stream,
-            Err(error) if Instant::now() >= give_up => {
-                panic!("the simulator did not listen on port {port}: {error}")
-            }
-            Err(_) => sleep(Duration::from_millis(50)),
-        }
-    };
+    // The simulator prints its address after it listens. The reader stays open to the
+    // end of the test: a closed pipe would stop the simulator at its next line.
+    let mut output = BufReader::new(simulator.0.stdout.take().unwrap());
+    let mut first_line = String::new();
+    output.read_line(&mut first_line).unwrap();
+    let port: u16 = first_line
+        .trim_end()
+        .rsplit_once("localhost:")
+        .and_then(|(_, rest)| rest.trim_end_matches('/').parse().ok())
+        .unwrap_or_else(|| panic!("no port in the simulator's first line: {first_line:?}"));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port))
+        .unwrap_or_else(|error| panic!("the simulator did not listen on port {port}: {error}"));
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
