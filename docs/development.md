@@ -18,7 +18,7 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 5. Install [just](https://just.systems), the command runner for the tasks of this repo, and [cargo-nextest](https://nexte.st), the test runner: `brew install just cargo-nextest`.
 6. For the coverage report, run `brew install cargo-llvm-cov`.
 
-Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine.
+Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine, and without step 4 it skips the fuzz build.
 
 The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first.
 
@@ -42,7 +42,7 @@ The `justfile` at the repo root holds the tasks. Run `just` to list them.
 |---|---|
 | `just sim` | Runs the simulator (`scripts/sim.sh`). Open http://localhost:8080/ in a browser. |
 | `just ci` | Runs all checks. A successful run ends with "All checks passed." |
-| `just fmt`, `just lint`, `just test`, `just sim-build`, `just no-std`, `just firmware` | Runs one check. See [The checks](#the-checks). |
+| `just fmt`, `just lint`, `just test`, `just sim-build`, `just no-std`, `just firmware`, `just fuzz-build` | Runs one check. See [The checks](#the-checks). |
 | `just test-summary` | Prints a Markdown summary of the last test run. |
 | `just coverage` | Runs the tests and shows which lines they reach. See [Tests](#tests). |
 | `just fuzz` | Fuzzes the packet parser for 60 seconds (`scripts/fuzz.sh`). |
@@ -74,6 +74,7 @@ These pages are for developers:
 4. `just sim-build`: the simulator build.
 5. `just no-std`: a build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
 6. `just firmware`: the firmware format check, lints and build.
+7. `just fuzz-build`: a build check of the fuzz target with nightly Rust. A change to `hub-logic` or a Dependabot update of the fuzz project then cannot break the target unseen.
 
 A task prints "SKIPPED" for a check that cannot run on your machine, for example the firmware build without the `esp` toolchain. On GitHub Actions a skipped check fails the run.
 
@@ -91,7 +92,7 @@ At the end, the message, status and debug pages must each fit in `MAX_PAGE_BYTES
 
 `fuzz/seeds/packet/` holds the valid packets it starts from. The seed `full-store` is a series that fills the message store and the node list. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git.
 
-The fuzz target runs by hand only. It needs nightly Rust, and a longer run finds more.
+The fuzz target runs by hand only, and a longer run finds more. `just ci` only checks that it builds.
 
 ## Tests
 
@@ -129,7 +130,7 @@ Rules for test data:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the Rust and `esp` toolchains, `just` and cargo-nextest, and skips no check.
+`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the Rust, nightly and `esp` toolchains, `just` and cargo-nextest, and skips no check. A test that runs for 60 seconds fails (`.config/nextest.toml`), and the job stops after 30 minutes.
 
 The page of a run shows a test summary: the counts for each test program, and each failed test with its output. Each test run writes `target/nextest/default/junit.xml`. `just test-summary` prints the summary from that file (`scripts/test-summary.py`), and the workflow adds it to the page of the run.
 

@@ -9,7 +9,7 @@ _default:
     @{{ just_executable() }} --list --unsorted
 
 # Run all checks, as GitHub Actions does
-ci: fmt lint test sim-build no-std firmware
+ci: fmt lint test sim-build no-std firmware fuzz-build
     @printf '\nAll checks passed.\n'
 
 # Check the format of the workspace
@@ -73,6 +73,20 @@ firmware:
         cargo build --locked --quiet
     else
         echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Build the fuzz target, so a hub-logic change or a Dependabot update cannot break it unseen
+fuzz-build:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Fuzz target builds"
+    if rustup toolchain list | grep -q '^nightly'; then
+        # The fuzz project is its own project: its folder picks nightly Rust.
+        cd fuzz
+        cargo check --locked --quiet
+    else
+        echo "SKIPPED: nightly Rust is not installed (rustup toolchain install nightly)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 
