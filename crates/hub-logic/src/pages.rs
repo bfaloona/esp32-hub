@@ -8,7 +8,7 @@ use core::fmt::Write;
 use crate::Hub;
 use crate::board::{self, BATTERY_MAH, Part};
 use crate::events::Area;
-use crate::meshcore::US_RADIO_SETTINGS;
+use crate::meshcore::{MAX_NAME_BYTES, MAX_TEXT_BYTES, US_RADIO_SETTINGS};
 
 const STYLE: &str = include_str!("style.css");
 const HTML: &str = "text/html; charset=utf-8";
@@ -113,9 +113,25 @@ fn html(status: u16, body: String) -> Response {
     }
 }
 
+/// The largest page body the hub builds, in bytes. The figure is a placeholder: the share
+/// of the firmware heap that is left after the Wi-Fi stack is not known yet.
+pub const MAX_PAGE_BYTES: usize = 24 * 1024;
+/// Room for the head, navigation and banner of a page, and a first guess at its size.
+const FRAME_BYTES: usize = 2048;
+/// Room kept free after the message list for its closing tags, the note and the footer.
+const PAGE_END_BYTES: usize = 512;
+/// The most one message can take on its page: escaping grows `"` to 6 bytes.
+const MAX_MESSAGE_ITEM_BYTES: usize = 6 * (MAX_NAME_BYTES + MAX_TEXT_BYTES) + 160;
+
 /// Escape text for use in HTML. Everything that arrives over the mesh goes through here.
 pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    escape_into(&mut out, text);
+    out
+}
+
+/// Escape text onto the end of a page, with no String of its own.
+fn escape_into(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -126,7 +142,6 @@ pub(crate) fn escape(text: &str) -> String {
             _ => out.push(c),
         }
     }
-    out
 }
 
 /// How long ago something happened, from two uptime values.
@@ -181,7 +196,15 @@ fn layout(hub: &Hub, path: &str, title: &str, content: &str) -> String {
 
 /// `reload` makes the browser fetch the page again every few seconds, without JavaScript.
 fn layout_with(hub: &Hub, path: &str, title: &str, reload: bool, content: &str) -> String {
-    let mut out = String::with_capacity(content.len() + 1536);
+    let mut out = open_page(hub, path, title, reload, content.len() + FRAME_BYTES);
+    out.push_str(content);
+    close_page(hub, out)
+}
+
+/// The start of a page, up to `<main>`. A page with mesh text writes its content straight
+/// after this, so the page is never held twice.
+fn open_page(hub: &Hub, path: &str, title: &str, reload: bool, capacity: usize) -> String {
+    let mut out = String::with_capacity(capacity);
     let title = escape(title);
     let _ = write!(
         out,
@@ -223,7 +246,11 @@ fn layout_with(hub: &Hub, path: &str, title: &str, reload: bool, content: &str) 
         );
     }
     out.push_str("<main>\n");
-    out.push_str(content);
+    out
+}
+
+/// The end of a page, from `</main>`.
+fn close_page(hub: &Hub, mut out: String) -> String {
     out.push_str("</main>\n");
     if hub.config.simulated {
         out.push_str(
@@ -261,34 +288,51 @@ fn not_found(hub: &Hub) -> String {
 
 fn messages(hub: &mut Hub) -> String {
     hub.store.mark_read();
-    let mut content = String::from(
+    let hub: &Hub = hub;
+    let mut out = open_page(hub, "/messages", "Messages", true, MAX_PAGE_BYTES);
+    out.push_str(
         "<h1>Messages</h1>\n\
          <p class=\"muted\">The public channel of the MeshCore radio network, newest first. \
          You can read here but not post yet. A name is whatever the sender typed; nobody checks it.</p>\n",
     );
     if hub.store.message_count() == 0 {
-        content.push_str(
+        out.push_str(
             "<p>Nothing heard yet. Messages show up here as the radio picks them up.</p>\n",
         );
     } else {
-        content.push_str("<ul class=\"cards\">\n");
+        out.push_str("<ul class=\"cards\">\n");
+        let mut left_out = 0;
         for message in hub.store.messages() {
-            let sender = if message.sender.is_empty() {
-                "(no name)".to_string()
+            // Stop before a message that might not fit, so the page stays in its buffer.
+            if out.len() + MAX_MESSAGE_ITEM_BYTES > MAX_PAGE_BYTES - PAGE_END_BYTES {
+                left_out += 1;
+                continue;
+            }
+            out.push_str("<li class=\"item msg\"><b>");
+            if message.sender.is_empty() {
+                out.push_str("(no name)");
             } else {
-                escape(&message.sender)
-            };
+                escape_into(&mut out, &message.sender);
+            }
+            out.push_str("</b><p>");
+            escape_into(&mut out, &message.text);
             let _ = writeln!(
-                content,
-                "<li class=\"item msg\"><b>{sender}</b><p>{}</p><span>{} · {}</span></li>",
-                escape(&message.text),
+                out,
+                "</p><span>{} · {}</span></li>",
                 ago(hub.uptime_s, message.heard_uptime_s),
                 hops(message.hops),
             );
         }
-        content.push_str("</ul>\n");
+        out.push_str("</ul>\n");
+        if left_out > 0 {
+            let _ = writeln!(
+                out,
+                "<p class=\"muted\">Older messages are not shown: {left_out} more did not fit \
+                 on the page.</p>"
+            );
+        }
     }
-    layout_with(hub, "/messages", "Messages", true, &content)
+    close_page(hub, out)
 }
 
 fn info_page_file(name: &str) -> Option<&'static str> {
@@ -655,6 +699,79 @@ mod tests {
             escape("5 > 3 & <b>\"it's\"</b>"),
             "5 &gt; 3 &amp; &lt;b&gt;&quot;it&#39;s&quot;&lt;/b&gt;"
         );
+    }
+
+    use crate::Config;
+    use crate::meshcore::{
+        MAX_NAME_BYTES, MAX_TEXT_BYTES, PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text,
+    };
+    use crate::store::{MAX_MESSAGES, MAX_NODES};
+
+    fn hub() -> Hub {
+        Hub::new(Config {
+            simulated: true,
+            teaching: true,
+        })
+    }
+
+    /// A hub whose store a stranger has filled through the radio: every message, sender and
+    /// node name at its longest, all of `"`, the character that grows most when escaped.
+    fn hostile_hub() -> Hub {
+        let mut hub = hub();
+        let name = "\"".repeat(MAX_NAME_BYTES);
+        for n in 0..MAX_MESSAGES as u32 {
+            let text = "\"".repeat(MAX_TEXT_BYTES - 4) + &format!("{n:04}");
+            hub.on_packet(&encode_group_text(
+                &PUBLIC_CHANNEL_KEY,
+                n,
+                &name,
+                &text,
+                &[],
+            ));
+        }
+        for n in 0..MAX_NODES as u8 {
+            hub.on_packet(&encode_advert(&[n; 32], 1, 1, &name));
+        }
+        hub
+    }
+
+    #[rstest]
+    #[case::messages("/messages")]
+    #[case::status("/status")]
+    #[case::debug("/debug")]
+    fn a_full_hostile_store_keeps_each_page_within_its_size_limit(#[case] path: &str) {
+        let mut hub = hostile_hub();
+        let body = hub.handle(&Request::get(path)).body;
+        assert!(body.len() <= MAX_PAGE_BYTES, "{path}: {} bytes", body.len());
+        assert!(
+            body.capacity() <= MAX_PAGE_BYTES,
+            "{path}: {} capacity",
+            body.capacity()
+        );
+    }
+
+    #[test]
+    fn the_message_page_says_when_it_leaves_older_messages_out() {
+        let body = hostile_hub().handle(&Request::get("/messages")).body;
+        assert!(body.contains("Older messages are not shown"));
+    }
+
+    #[test]
+    fn the_message_page_shows_every_stored_message_of_ordinary_length() {
+        let mut hub = hub();
+        for n in 0..MAX_MESSAGES as u32 {
+            let text = format!("{n:03} Water at the north gate, bring a bottle and a filter.");
+            hub.on_packet(&encode_group_text(
+                &PUBLIC_CHANNEL_KEY,
+                n,
+                "Wren",
+                &text,
+                &[],
+            ));
+        }
+        let body = hub.handle(&Request::get("/messages")).body;
+        assert_eq!(body.matches("class=\"item msg\"").count(), MAX_MESSAGES);
+        assert!(!body.contains("Older messages are not shown"));
     }
 
     #[rstest]
