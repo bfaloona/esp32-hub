@@ -16,8 +16,9 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3`. This installs the `esp` toolchain and writes `~/export-esp.sh`.
 4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
 5. Install [just](https://just.systems), the command runner for the tasks of this repo, and [cargo-nextest](https://nexte.st), the test runner: `brew install just cargo-nextest`.
+6. For the coverage report, run `brew install cargo-llvm-cov`.
 
-Steps 3 and 4 are optional. Without step 3, `just ci` skips the firmware build on your machine.
+Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine.
 
 The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first.
 
@@ -42,6 +43,8 @@ The `justfile` at the repo root holds the tasks. Run `just` to list them.
 | `just sim` | Runs the simulator (`scripts/sim.sh`). Open http://localhost:8080/ in a browser. |
 | `just ci` | Runs all checks. A successful run ends with "All checks passed." |
 | `just fmt`, `just lint`, `just test`, `just sim-build`, `just no-std`, `just firmware` | Runs one check. See [The checks](#the-checks). |
+| `just test-summary` | Prints a Markdown summary of the last test run. |
+| `just coverage` | Runs the tests and shows which lines they reach. See [Tests](#tests). |
 | `just fuzz` | Fuzzes the packet parser for 60 seconds (`scripts/fuzz.sh`). |
 | `just release` | Tags the commit on `main` and creates the GitHub release (`scripts/release.sh`). See [Release](#release). |
 
@@ -93,6 +96,8 @@ The fuzz target runs by hand only. It needs nightly Rust, and a longer run finds
 Each place that needs tests has one example test or more. Add your test beside the example.
 
 `just test` runs the tests with cargo-nextest. It prints one line for each test and a summary at the end. After a failure it runs the remaining tests. The summary lists every failed test. Settings for cargo-nextest are in `.config/nextest.toml`. cargo-nextest does not run doc tests, and the workspace has none.
+
+`just coverage` runs the tests with cargo-llvm-cov and prints a table: for each file, the share of lines that the tests reach. `just coverage --html` writes a page for each file to `target/llvm-cov/html/`, with the lines that no test reaches marked. Coverage runs by hand only, not in `just ci`. The figure for `crates/hub-sim/src/main.rs` is low: the end-to-end test stops the simulator before it can save its counts.
 
 Rules for a test:
 

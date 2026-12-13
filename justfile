@@ -31,6 +31,10 @@ test *args:
 test-summary:
     @scripts/test-summary.py target/nextest/default/junit.xml
 
+# Show which lines the tests reach; needs cargo-llvm-cov; --html writes a report to open
+coverage *args:
+    @cargo llvm-cov nextest --locked {{ args }}
+
 # Build the simulator
 sim-build:
     @printf '\n== %s\n' "Simulator build"
