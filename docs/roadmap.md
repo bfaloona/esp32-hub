@@ -47,6 +47,8 @@ In order.
 | NS-12 | Answer SC-2 to SC-12 (survival content) and the RT-11 localization decisions. | Owner | RT-11 research done | The answers are in those files. |
 | NS-13 | POC-2 desk work: find the DSI PHY supply and whether the board has an external 32 kHz crystal, in the V2.0 schematic. | Claude | None | The result is in RT-3. |
 | NS-14 | Proposed: fix the open code review findings that need no board: the firmware lint and `no_std` checks run without `--locked`; a partial release has no recovery (do this before NS-11); test gaps in the parser, the store and the router; the simulator writes to its terminal while it holds the hub lock. | Claude, on the owner's go | None | Each is fixed or left with a reason. |
+| NS-15 | Run the memory check for one board (TST-3 in `research/RT-12-meshcore-path-decision-brief.md`): build the stock M2 Wi-Fi companion target with PlatformIO and read the RAM and flash figures. Nothing is flashed. | Owner asked for a reminder; Claude runs it | None | The figures are in RT-13, and PCD-1 (one board or two) has an answer. |
+| NS-16 | Decide PCD-1 to PCD-6 in `research/RT-13-poc-starting-constraints.md`. Then rewrite the POC-1b goal and PH-1 around the stock MeshCore companion. | Owner, then Claude | NS-15 | The answers are in RT-13 and the goal prompt matches them. |
 
 ## Decisions that wait on the owner
 

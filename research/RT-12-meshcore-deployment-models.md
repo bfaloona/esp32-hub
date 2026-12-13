@@ -222,6 +222,7 @@ Not covered: the MeshCore Discord was not read. The project split noted in CF-3 
 - Result: on every path the mesh sees `TrailHub: Robin: water at the north gate`. The paths differ in what else the hub can do and in what is built again.
 - Cost: PATH-A, the hub writes and maintains its own protocol code. PATH-B, one more board and more power. PATH-C, the Rust firmware and the simulator are dropped (C-1), or the hub moves onto a young port (C-2).
 - Options: MC-1-a PATH-A. MC-1-b PATH-B (B-1). MC-1-c PATH-C with C-1. MC-1-d PATH-C with C-2.
+- Owner direction 2026-12-13: the hub does not create a new MeshCore client type, so PATH-A is out. The hub runs an existing client type and adds its features on top. A fork is for a written gap only, and it should be able to send changes upstream. The owner pictures one board that uses the M2's own Wi-Fi, which is C-1. The memory check (TST-3) decides between C-1 and PATH-B. Starting constraints: [`RT-13-poc-starting-constraints.md`](RT-13-poc-starting-constraints.md).
 
 ### MC-2: Own protocol code, or the meshcore-rs crate
 
