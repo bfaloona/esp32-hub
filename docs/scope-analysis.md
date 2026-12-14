@@ -2,6 +2,8 @@
 
 Date: 2026-12-13. Analysis, not a decision.
 
+Update, later on 2026-12-13. The text below is not changed. The owner answered ND-1: "client type" in the direction means a mesh role (companion, repeater, bridge), not the stock C++ code base **[O]**. A Rust port of MeshCore is thus allowed (W-3), and the hub's own parser on the device stays on hold. ARD-1 (is the hotspot always on), PCD-1 (one board or two) and PCD-3 (the language of the hub layer) stay open. The owner chose a path that does not wait for them: [`docs/plan-m2-path.md`](plan-m2-path.md). One of the tests in CHK-7 is done and one is in that path: TST-3 ran with a flash (BRD-12 in `research/POC-1b-m2-pins-and-radio-preset.md`), and TST-6 is the path's first step. The lines "no project found" (PCD-1-a, and section 6) are out of date: see COR-6 in `research/RT-15-next-step-sketches.md`.
+
 How each claim is marked:
 
 - A repo fact has a path, and a line where one line carries it.
@@ -354,7 +356,7 @@ Open decisions, in the order that the conflicts suggest. A new ID (ND-n) appears
 
 | Order | Decision | Why here | Waits for |
 |---|---|---|---|
-| 1 | ND-1: does "client type" in the direction mean a role, or the stock code base? (CHK-1) | It sets which designs are allowed (W-3, DSN-1 to DSN-4) before PCD-1 to PCD-3. MC-1 records the direction and not this reading. | Nothing |
+| 1 | Answered 2026-12-13: a role **[O]**. ND-1: does "client type" in the direction mean a role, or the stock code base? (CHK-1) | It sets which designs are allowed (W-3, DSN-1 to DSN-4) before PCD-1 to PCD-3. MC-1 records the direction and not this reading. | Nothing |
 | 2 | ARD-1: is very low power a core offering, or does the hotspot stay on? It reopens RT-1. | TEN-9 and TEN-4. It decides if the hotspot may be off, which each low-power form needs. | TST-1 gives the first measured current. |
 | 3 | PCD-1 with ARD-2: one board or two | TEN-11, TEN-12. RT-13 and RT-14 point in opposite directions. | ARD-1; the memory check with a flash (TST-3) |
 | 4 | PCD-3 with ARD-3: the language of the hub layer, and what happens to the pages and the simulator | TEN-2, TEN-7, TEN-8. RT-12 and RT-13 disagree. | PCD-1; TST-6 |

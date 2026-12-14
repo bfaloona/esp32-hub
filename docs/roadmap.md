@@ -7,6 +7,7 @@ IDs in this file:
 - PH-n: a phase.
 - NS-n: a next step.
 - PD-n: a decision that waits on the owner.
+- MP-n: a step of the M2 path in [`docs/plan-m2-path.md`](plan-m2-path.md).
 - RT-n, CF-n: research topics and core features in `research/topics.md`. PR-n (power requirements), OQ-n (power questions) and PWR-n (power designs): `research/RT-9-power-design.md` and `research/RT-9-battery-options.md`. SC-n: survival content decisions in [`research/RT-5-survival-content-integration.md`](../research/RT-5-survival-content-integration.md).
 
 "Proposed" marks a phase, a field or a step that has no source in the repo. No dates are set.
@@ -14,6 +15,8 @@ IDs in this file:
 ## Phases
 
 Only PH-1 and PH-2 come from the repo. PH-3 to PH-9 are proposed.
+
+Update 2026-12-13: the PH-1 row is older than the board work and the owner's path of 2026-12-13. The work on the core board now follows the M2 path, steps MP-1 to MP-4 in [`docs/plan-m2-path.md`](plan-m2-path.md). MP-4 covers the PH-1 rungs for firmware start, radio receive, the message store, the hotspot and the pages, with a protocol crate from a Rust port in place of the hub's own parser. The OLED, the status values and `/debug` come after MP-4.
 
 | ID | Phase | Goal | Entry condition | Exit proof | Open decisions | Linked IDs |
 |---|---|---|---|---|---|---|
@@ -29,7 +32,7 @@ Only PH-1 and PH-2 come from the repo. PH-3 to PH-9 are proposed.
 
 ## Next steps
 
-In order.
+In order. For the core board, the current steps are NS-17 to NS-20: the M2 path that the owner chose on 2026-12-13. They replace NS-5, NS-6 and NS-16, because the POC-1b goal prompt is out of date.
 
 | ID | Step | Owner | Blocked by | Done when |
 |---|---|---|---|---|
@@ -37,8 +40,8 @@ In order.
 | NS-2 | Read the version on the display board silkscreen. Run `espflash board-info` on its UART0 USB-C port. | Owner | None | The board version and chip revision are recorded. |
 | NS-3 | Decide PD-1 (keep or exchange the display board), then PD-2 (DEC-4: display board stack and GUI toolkit). | Owner | NS-2 | Both answers are in `research/topics.md`. |
 | NS-4 | Answer the POC-1b scope decisions: PD-7, PD-8, PD-9, PD-16 (PD-5, PD-6 and PD-17 answered 2026-12-13). | Owner | None | Each has an answer, or the owner says to wait. |
-| NS-5 | Read the updated POC-1b goal prompt (kept outside git). When the core board is in hand, connect it over USB-C, read the band from the label, and start the goal session. | Owner | The core board; NS-4 for the "ask first" items | The goal session has started. |
-| NS-6 | Run POC-1b rungs 1 to 7 (PH-1). | Claude | NS-5 | Each rung proven or recorded as blocked. |
+| NS-5 | Replaced 2026-12-13 by NS-17 to NS-20. Was: Read the updated POC-1b goal prompt (kept outside git). When the core board is in hand, connect it over USB-C, read the band from the label, and start the goal session. | Owner | The core board; NS-4 for the "ask first" items | The goal session has started. |
+| NS-6 | Replaced 2026-12-13 by NS-17 to NS-20. Was: Run POC-1b rungs 1 to 7 (PH-1). | Claude | NS-5 | Each rung proven or recorded as blocked. |
 | NS-7 | Hand steps on the board: join a phone to the hotspot; press buttons for RT-10 CHK-1 and CHK-6; measure the battery voltage with a multimeter; measure core mode current and the lowest draw; pull USB under load to test the M2 power path. | Owner | NS-6 reaches the matching rung | The figures are recorded. |
 | NS-8 | Survey the Waveshare Solar Power Manager (B): charge current, no-load shutoff, inputs, power path. The battery options file covers (C) and (D) only. | Claude | None | A (B) row is in the charger survey in `research/RT-9-battery-options.md`. |
 | NS-9 | Decide PD-3 (Waveshare (B) or (C)) and PD-4 (OQ-4). | Owner | NS-8; better after NS-7 | Both answers are in the RT-9 files. |
@@ -47,8 +50,12 @@ In order.
 | NS-12 | Answer SC-2 to SC-12 (survival content) and the RT-11 localization decisions. | Owner | RT-11 research done | The answers are in those files. |
 | NS-13 | POC-2 desk work: find the DSI PHY supply and whether the board has an external 32 kHz crystal, in the V2.0 schematic. | Claude | None | The result is in RT-3. |
 | NS-14 | Proposed: fix the open code review findings that need no board: the firmware lint and `no_std` checks run without `--locked`; a partial release has no recovery (do this before NS-11); test gaps in the parser, the store and the router; the simulator writes to its terminal while it holds the hub lock. | Claude, on the owner's go | None | Each is fixed or left with a reason. |
-| NS-15 | Run the memory check for one board (TST-3 in `research/RT-12-meshcore-path-decision-brief.md`): build the stock M2 Wi-Fi companion target with PlatformIO and read the RAM and flash figures. Nothing is flashed. | Owner asked for a reminder; Claude runs it | None | The figures are in RT-13, and PCD-1 (one board or two) has an answer. |
-| NS-16 | Decide PCD-1 to PCD-6 in `research/RT-13-poc-starting-constraints.md`. Then rewrite the POC-1b goal and PH-1 around the stock MeshCore companion. | Owner, then Claude | NS-15 | The answers are in RT-13 and the goal prompt matches them. |
+| NS-15 | Done 2026-12-13. Run the memory check for one board (TST-3 in `research/RT-12-meshcore-path-decision-brief.md`): build the stock M2 Wi-Fi companion target with PlatformIO and read the RAM and flash figures. The target was also flashed and measured. | Claude | None | The figures are in `research/POC-1b-m2-pins-and-radio-preset.md` (BRD-12). They do not answer PCD-1 (one board or two) alone. |
+| NS-16 | Replaced 2026-12-13 by NS-17 to NS-20. Was: decide PCD-1 to PCD-6 in `research/RT-13-poc-starting-constraints.md`, then rewrite the POC-1b goal and PH-1 around the stock MeshCore companion. PCD-1 to PCD-6 stay open, and the path does not wait for them. | Owner, then Claude | None | Not applicable. |
+| NS-17 | MP-1: the Mac simulator takes live packets from the stock MeshCore node on the M2. No flash. | Claude with the board | The owner accepts that the phone app loses the node while the Mac holds it (OWN-4 in `research/RT-15-next-step-sketches.md`) | A public channel message from the air shows on the simulator's `/messages` page. |
+| NS-18 | MP-2: flash the two forks that serve a chat page from the M2, and record the results. | Claude with the board; the owner with two phones | The image on the board is saved with its settings (SH-1 in RT-15) | Two phone browsers read the same new message from the M2's own network, or the stop rule of MP-2 applies. The results are in `research/`. |
+| NS-19 | MP-3: run the Rust MeshCore port oxymesh on the M2, then offer the board to that project. | Claude; the owner approves each public action | NS-18 for the board; its first step can run earlier | The port's start-up line and one received packet are in the serial log, or the stop rule of MP-3 applies. |
+| NS-20 | MP-4: run the repo's Rust hub on the M2 with a port's protocol crate in place of the hub's own parser. | Claude, on the owner's go for the `firmware/` version move | The four start conditions of MP-4 in `docs/plan-m2-path.md` | A phone on the M2's own hotspot reads a message that the M2's radio heard, or the stop rule of MP-4 applies. |
 
 ## Decisions that wait on the owner
 

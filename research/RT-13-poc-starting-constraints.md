@@ -2,6 +2,12 @@
 
 Status: advice written 2026-12-13. No decision is made. PCD-1 to PCD-6 wait for the owner.
 
+Update, later on 2026-12-13. The text below is not changed. Three points in it are out of date:
+
+- The owner said that "client type" in the direction means a mesh role (companion, repeater, bridge), not the stock C++ code base. A Rust port of MeshCore is thus allowed. The summary line "The current Rust firmware and its parser do not fit the owner's direction and retire" no longer holds for the firmware. The hub's own parser on the device stays on hold.
+- The summary line "No project found serves pages for visitors from a hotspot on the same board as a MeshCore client" is out of date. Two forks now come close: `Pietwars/DisAHRsterRadio-MeshCore` and `eastmesh/serenity` (COR-6 in [`RT-15-next-step-sketches.md`](RT-15-next-step-sketches.md)).
+- The memory check ran with a flash (BRD-12 in `research/POC-1b-m2-pins-and-radio-preset.md`). The owner chose a path that does not start from this file's recommendation: [`docs/plan-m2-path.md`](../docs/plan-m2-path.md).
+
 This file uses the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. Custom firmware is acceptable. A one-off design ("snowflake") is not, where available software does the job.
 
 IDs in this file: XP-n (existing project), PC-n (constraint), GAP-n (a written gap in the stock code), PCD-n (decision for the owner), PS-n (source). TST-n, PATH-n and "RT-12 S-n" come from [`RT-12-meshcore-path-decision-brief.md`](RT-12-meshcore-path-decision-brief.md) and [`RT-12-meshcore-deployment-models.md`](RT-12-meshcore-deployment-models.md). Upstream is `meshcore-dev/MeshCore` at commit `0ec9083`. Example names (`TrailHub`, `Robin`) are invented.

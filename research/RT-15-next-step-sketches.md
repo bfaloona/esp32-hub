@@ -2,6 +2,8 @@
 
 Date: 2026-12-13 (Pacific). Sketches, not decisions.
 
+Update, later on 2026-12-13. The owner answered ND-1: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base **[O]**. EFF-2 and EFF-4 are thus open, and EFF-1 stays on hold. The owner then chose a path **[O]**: SH-6 (the simulator takes live packets from the stock node), then EFF-3 (two existing forks on the M2), then EFF-4 (a Rust MeshCore port on the M2), then EFF-2 (the repo's Rust hub on the M2). The plan for that path is [`docs/plan-m2-path.md`](../docs/plan-m2-path.md). EFF-5, EFF-7, EFF-8 and the steps of EFF-6 after SH-6 are not on the path. The sketches below are not changed, so each line "Against the direction" still gives both readings of ND-1.
+
 Each sketch is a short plan that a session can start from: a stopping point, the first steps, and the proof of each step. Nothing here was built, flashed or run. One board is in hand, the ThinkNode M2 **[O]**, so the efforts take turns on it.
 
 How each claim is marked: a repo fact has a path. A fact from a source has a REF-n row in section 9. **[O]** is the owner's statement. **[I]** is an inference of this file. "Estimate" marks each size.
@@ -19,7 +21,7 @@ IDs in this file: EFF-n (effort), SH-n (shared step), IMG-n (an image on the boa
 - `cm4ker/meshcore-rs`, the base of C-2, was archived on 2026-12-08. The nearest Rust port to the M2 is `tduh42/oxymesh`, which runs on the ThinkNode M5.
 - The repo's `firmware/` does not start on the board until SH-8 moves it to the esp-hal 1.3.0 version set. Wi-Fi for that set is a release candidate, `esp-radio` 1.0.0-rc.0.
 - These shared steps need no flash: SH-1 (save the image, for each effort), SH-2 (the long heap reading, for EFF-5) and SH-6 (the simulator fed by the stock node, for EFF-6 and EFF-1).
-- No effort is picked here. ND-1 picks which efforts are allowed, and PCD-1 with PCD-3 picks among the rest (section 8).
+- This file picks no effort. The owner picked a path after it was written: see the update at the top.
 
 ## 2. Current state
 
@@ -381,7 +383,7 @@ SH-2 needs the owner on the app, and SH-6 needs OWN-4.
 
 The decisions that pick an effort, in the order of the scope analysis, section 9:
 
-1. ND-1. If "client type" means the stock code base, EFF-1, EFF-2 and EFF-4 stay on hold. If it means a role, EFF-2 and EFF-4 open; EFF-1 stays on hold under both.
+1. ND-1, answered on 2026-12-13: a role **[O]**. If "client type" means the stock code base, EFF-1, EFF-2 and EFF-4 stay on hold. If it means a role, EFF-2 and EFF-4 open; EFF-1 stays on hold under both.
 2. ARD-1, then PCD-1 with ARD-2: one board (EFF-5, EFF-7, or EFF-3's fork as it is) or two (EFF-6, then a second chip). SH-2, SH-4 and EFF-3 feed it.
 3. PCD-3 with ARD-3: the language of the hub layer. It picks between EFF-5 and EFF-7, and SH-6 feeds it.
 
@@ -423,4 +425,4 @@ The research items: RES-1 (the Rust ports), RES-2 (stock targets and forks for s
 | REF-5 | RES-5: [eastmesh/serenity](https://github.com/eastmesh/serenity) at `7f52c4b` (2026-12-12); [Pietwars/DisAHRsterRadio-MeshCore](https://github.com/Pietwars/DisAHRsterRadio-MeshCore) at `ff24a10` (2026-10-31); [rekab/CivicMesh](https://github.com/rekab/CivicMesh) at `b93af59`; [nfurfaro/open-lantern](https://github.com/nfurfaro/open-lantern) at `e3b533d`; [meshkeep/meshkeep-proxy](https://github.com/meshkeep/meshkeep-proxy). Found by 21 GitHub term searches and 9 web searches. | By an agent: READMEs in full or in part. For the first two, the README, the M2 target (`variants/thinknode_m2/platformio.ini:43`, `platformio.devices.ini:1238`) and the hotspot call were checked in a clone. |
 | REF-6 | RES-3: the crates.io record and dependency list of each crate on 2026-12-13 (`https://crates.io/api/v1/crates/NAME` and `.../NAME/VERSION/dependencies`); the [access point example](https://github.com/esp-rs/esp-hal/tree/esp-radio-v1.0.0-rc.0/examples/wifi/embassy_access_point) of `esp-radio`; [lora-rs](https://github.com/lora-rs/lora-rs) main | By an agent: API and code in part. The example's address was not opened for this file. |
 
-Two notes for the repo's other files: `research/topics.md` needs a row for RT-15, and `docs/roadmap.md` needs a next step that points here in place of NS-15 and NS-16.
+The repo's other files: `research/topics.md` has a row for RT-15, and `docs/roadmap.md` has the next steps NS-17 to NS-20 in place of NS-5, NS-6 and NS-16.
