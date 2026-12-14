@@ -5,9 +5,11 @@
 //! the hub's own parser.
 
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hub_logic::Hub;
 use meshcore_rs::events::{EventPayload, LogData, MeshPacketHeader};
@@ -75,20 +77,48 @@ pub fn spawn(host: String, port: u16, hub: Arc<Mutex<Hub>>, on_packet: fn(&Mutex
 
 const RETRY: Duration = Duration::from_secs(5);
 
+/// How often `serve` asks the node a question. A node that loses power or Wi-Fi sends
+/// no close, so only an unanswered question shows that it is gone.
+const CHECK_EVERY: Duration = Duration::from_secs(30);
+
 async fn listen(
     host: &str,
     port: u16,
     hub: &Arc<Mutex<Hub>>,
     on_packet: fn(&Mutex<Hub>, &[u8]),
-) -> meshcore_rs::Result<()> {
-    let node = MeshCore::tcp(host, port).await?;
-    let info = node.commands().lock().await.send_appstart().await?;
+) -> Result<(), String> {
+    let node = MeshCore::tcp(host, port)
+        .await
+        .map_err(|error| error.to_string())?;
+    let result = serve(&node, host, port, hub, on_packet).await;
+    // The crate's read task holds the socket until the peer closes it. Close it here,
+    // or each failed try leaves one socket open.
+    let _ = node.disconnect().await;
+    result
+}
+
+async fn serve(
+    node: &MeshCore,
+    host: &str,
+    port: u16,
+    hub: &Arc<Mutex<Hub>>,
+    on_packet: fn(&Mutex<Hub>, &[u8]),
+) -> Result<(), String> {
+    let info = node
+        .commands()
+        .lock()
+        .await
+        .send_appstart()
+        .await
+        .map_err(|error| error.to_string())?;
     println!(
         "[node  ] connected to the MeshCore node \"{}\" at {host}:{port}",
         info.name
     );
 
     let hub = Arc::clone(hub);
+    let handler_failed = Arc::new(AtomicBool::new(false));
+    let failed = Arc::clone(&handler_failed);
     let _subscription = node
         .subscribe(EventType::LogData, HashMap::new(), move |event| {
             let EventPayload::LogData(LogData {
@@ -99,13 +129,31 @@ async fn listen(
             else {
                 return;
             };
-            if let Some(packet) = rebuild(&header, &payload) {
-                on_packet(&hub, &packet);
+            let Some(packet) = rebuild(&header, &payload) else {
+                return;
+            };
+            // The crate calls this inside its read task. A panic there ends the task
+            // but leaves the connection marked as open, so catch it and reconnect.
+            if catch_unwind(AssertUnwindSafe(|| on_packet(&hub, &packet))).is_err() {
+                failed.store(true, Ordering::Relaxed);
             }
         })
         .await;
 
+    let mut last_check = Instant::now();
     while node.is_connected().await {
+        if handler_failed.load(Ordering::Relaxed) {
+            return Err("the packet handler failed on a packet".to_string());
+        }
+        if last_check.elapsed() >= CHECK_EVERY {
+            node.commands()
+                .lock()
+                .await
+                .get_bat()
+                .await
+                .map_err(|error| format!("the node did not answer: {error}"))?;
+            last_check = Instant::now();
+        }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     Ok(())
