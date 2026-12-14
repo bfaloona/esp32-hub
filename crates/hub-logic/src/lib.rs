@@ -28,6 +28,9 @@ use store::Store;
 pub struct Config {
     /// True in the Mac simulator. Pages then label fake values as simulated.
     pub simulated: bool,
+    /// True when the packets come from a generator, not from a radio. The simulator
+    /// sets it to false when it takes live packets from a MeshCore node.
+    pub fake_traffic: bool,
     /// The one switch for the teaching output (event lines and the /debug page).
     pub teaching: bool,
 }
@@ -222,6 +225,7 @@ fn clip(text: &str, max_chars: usize) -> String {
 pub(crate) fn test_hub() -> Hub {
     Hub::new(Config {
         simulated: true,
+        fake_traffic: true,
         teaching: true,
     })
 }

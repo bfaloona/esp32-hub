@@ -19,6 +19,7 @@ fn feed(hub: &mut Hub, bytes: &[u8]) {
 fuzz_target!(|data: &[u8]| {
     let mut hub = Hub::new(Config {
         simulated: false,
+        fake_traffic: false,
         teaching: true,
     });
 

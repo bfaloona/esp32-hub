@@ -278,9 +278,13 @@ fn close_page(hub: &Hub, mut out: String) -> String {
     out.push_str("</main>\n");
     if hub.config.simulated {
         out.push_str(
-            "<footer><span class=\"tag\">Simulator</span> This Mac is standing in for the hub. \
-             The radio traffic and the battery are fake.</footer>\n",
+            "<footer><span class=\"tag\">Simulator</span> This Mac is standing in for the hub. ",
         );
+        out.push_str(if hub.config.fake_traffic {
+            "The radio traffic and the battery are fake.</footer>\n"
+        } else {
+            "The radio traffic is live, from a MeshCore node. The battery is fake.</footer>\n"
+        });
     }
     out.push_str("</body>\n</html>\n");
     out
@@ -407,9 +411,19 @@ fn info_page(hub: &Hub, path: &str, file: &str) -> String {
     layout(hub, path, title, &content)
 }
 
+const SIMULATED_TAG: &str = " <span class=\"tag\">simulated</span>";
+
 fn simulated_tag(hub: &Hub) -> &'static str {
     if hub.config.simulated {
-        " <span class=\"tag\">simulated</span>"
+        SIMULATED_TAG
+    } else {
+        ""
+    }
+}
+
+fn fake_traffic_tag(hub: &Hub) -> &'static str {
+    if hub.config.fake_traffic {
+        SIMULATED_TAG
     } else {
         ""
     }
@@ -452,7 +466,7 @@ fn status(hub: &Hub) -> String {
         last_message_text(hub),
         duration(hub.uptime_s),
         hub.board.mode().name(),
-        sim = simulated_tag(hub),
+        sim = fake_traffic_tag(hub),
     );
     if !hub.store.nodes().is_empty() {
         content.push_str(
@@ -812,6 +826,25 @@ mod tests {
                 "{path} does not show the markup"
             );
         }
+    }
+
+    #[test]
+    fn a_simulator_with_live_traffic_labels_only_the_battery_as_fake() {
+        let mut live = Hub::new(crate::Config {
+            simulated: true,
+            fake_traffic: false,
+            teaching: true,
+        });
+        live.set_battery_percent(Some(87));
+        let body = live.handle(&Request::get("/status")).body;
+        assert!(body.contains("The radio traffic is live"));
+        assert_eq!(body.matches(SIMULATED_TAG).count(), 1);
+
+        let mut fake = hub();
+        fake.set_battery_percent(Some(87));
+        let body = fake.handle(&Request::get("/status")).body;
+        assert!(body.contains("The radio traffic and the battery are fake"));
+        assert_eq!(body.matches(SIMULATED_TAG).count(), 3);
     }
 
     #[test]

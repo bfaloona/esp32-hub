@@ -6,6 +6,7 @@ use rstest::rstest;
 fn hub(simulated: bool) -> Hub {
     Hub::new(Config {
         simulated,
+        fake_traffic: simulated,
         teaching: true,
     })
 }

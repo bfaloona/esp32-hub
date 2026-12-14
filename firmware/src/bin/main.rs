@@ -49,6 +49,7 @@ async fn main(_spawner: Spawner) -> ! {
 
     let mut hub = Hub::new(Config {
         simulated: false,
+        fake_traffic: false,
         teaching: cfg!(feature = "teaching"),
     });
 

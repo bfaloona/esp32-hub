@@ -47,6 +47,7 @@ fn main() {
 
     let hub = Arc::new(Mutex::new(Hub::new(Config {
         simulated: true,
+        fake_traffic: options.node.is_none(),
         teaching: !options.quiet,
     })));
 
@@ -58,7 +59,7 @@ fn main() {
         .server_addr()
         .to_ip()
         .map_or(options.port, |address| address.port());
-    print_orientation(port, options.quiet);
+    print_orientation(port, options.quiet, options.node.is_some());
 
     let ticker_hub = Arc::clone(&hub);
     let started = Instant::now();
@@ -196,7 +197,7 @@ fn header(name: &str, value: &str) -> Header {
     Header::from_bytes(name, value).expect("header names and values are ASCII")
 }
 
-fn print_orientation(port: u16, quiet: bool) {
+fn print_orientation(port: u16, quiet: bool, live_traffic: bool) {
     let url = format!("http://localhost:{port}/");
     if quiet {
         println!("Hub simulator running. Open {url}");
@@ -204,7 +205,12 @@ fn print_orientation(port: u16, quiet: bool) {
     }
     println!("Hub simulator");
     println!("  Running:    the hub's real page logic, served by this Mac.");
-    println!("  Simulated:  the board itself. There is no radio, hotspot or battery here.");
+    if live_traffic {
+        println!("  Simulated:  the board itself. There is no hotspot or battery here.");
+        println!("  Live:       the radio traffic, from the MeshCore node.");
+    } else {
+        println!("  Simulated:  the board itself. There is no radio, hotspot or battery here.");
+    }
     println!("  Open:       {url}");
     println!("  Look next:  {url}debug explains what you see below.");
     println!("  Stop:       Ctrl-C. Run with --quiet to turn these teaching lines off.");

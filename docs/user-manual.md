@@ -80,7 +80,7 @@ These pages are placeholders. They hold no real advice yet.
 
 Below these, the page lists each radio the hub has heard, with its type (a chat node is a person's radio, a repeater passes messages along; the other types are room server and sensor) and when the hub last heard it. These names are not checked either. The hub lists up to 32 radios. When the list is full, it forgets the one it has not heard from for the longest time.
 
-The page refreshes itself every few seconds. In the simulator the battery and the radios are fake, and the page labels them "simulated".
+The page refreshes itself every few seconds. In the simulator the battery and the radios are fake, and the page labels them "simulated". When the simulator takes live packets from a MeshCore node (`--node`), only the battery has the label.
 
 | Detail | State |
 |---|---|
