@@ -62,12 +62,12 @@ RadioLib itself was not read.
 | Check on the board | Result |
 |---|---|
 | Starts on the M2 | Yes. The serial output had no restart in the time it was read. |
-| Stock settings and key carried over | Yes. The page showed the node's name from the stock image, the US preset (910.525 MHz, SF 7, 62.5 kHz, CR 5), and the stock image's contacts **[O]**. This answers the "Not known" line of MP-2. The key itself was not compared. |
+| Stock settings and key carried over | Yes. The page showed the node's name from the stock image, the US preset (910.525 MHz, SF 7, 62.5 kHz, CR 5), and the stock image's contacts (the owner's observation for the name and the preset, a screenshot for the contacts). This answers the "Not known" line of MP-2. The key itself was not compared. |
 | Its own network | Yes. The saved settings held no Wi-Fi name, so the node opened its network at once, with no password. |
 | Sign-in | The page asks for a web password. A new install has the fork's public default. |
 | A password on the node's network | Yes. The setting "Keep it on, even when Wi-Fi works" took a password, and both devices joined again with it **[O]**. |
 | A public channel message, two browsers at one time | Yes. The phone's page and the Mac's page both showed the same new message with the same time **[O]**. A screenshot of each is kept outside git. |
-| The plain page `/eink` | Yes, it showed the message **[O]**. |
+| The plain page `/eink` | Yes, it showed the message **[O]**, and a screenshot is kept outside git. The page gives its times in UTC until a time zone is set. |
 
 Problems found:
 
@@ -81,7 +81,7 @@ Problems found:
 
 Not shown:
 
-- A second client that a script runs. A recorder on the Mac did not sign in, and its error was not kept. The two-browser result is the owner's observation and the two screenshots.
+- A second client that a script runs. A recorder on the Mac did not sign in, and its error was not kept. The two-browser result is the owner's observation and the two screenshots. The Mac's screenshot was taken after the Mac left the node's network: it shows the message that the page got earlier, with the page's "Device unreachable" label.
 - More than two readers, a send from the page, a long run, and the free heap with clients connected.
 - The node on a home Wi-Fi network and its own network at the same time.
 
