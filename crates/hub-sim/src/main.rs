@@ -1,6 +1,7 @@
 //! The hub on the Mac. It runs the same logic crate as the firmware, serves its pages with
 //! a normal web server on localhost, and prints the teaching output in the terminal.
 
+mod node;
 mod traffic;
 
 use std::io::Read;
@@ -20,6 +21,8 @@ const MAX_BODY: usize = 4096;
 struct Options {
     port: u16,
     quiet: bool,
+    /// The host and port of a stock MeshCore node. When set, its packets replace the fake traffic.
+    node: Option<(String, u16)>,
 }
 
 fn main() {
@@ -59,14 +62,22 @@ fn main() {
 
     let ticker_hub = Arc::clone(&hub);
     let started = Instant::now();
-    let mut traffic = traffic::Traffic::new();
+    // Fake traffic beside live packets would put invented messages next to real ones.
+    let mut traffic = options.node.is_none().then(traffic::Traffic::new);
+    if let Some((host, port)) = options.node {
+        node::spawn(host, port, Arc::clone(&hub), |hub, packet| {
+            let mut hub = lock(hub);
+            hub.on_packet(packet);
+            print_new(&mut hub);
+        });
+    }
     thread::spawn(move || {
         loop {
             thread::sleep(Duration::from_secs(1));
             let mut hub = lock(&ticker_hub);
             let uptime_s = started.elapsed().as_secs() as u32;
             hub.tick(uptime_s);
-            for packet in traffic.due(uptime_s) {
+            for packet in traffic.iter_mut().flat_map(|traffic| traffic.due(uptime_s)) {
                 hub.on_packet(&packet);
             }
             print_new(&mut hub);
@@ -132,10 +143,14 @@ fn lock(hub: &Mutex<Hub>) -> MutexGuard<'_, Hub> {
     hub.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-const USAGE: &str = "Usage: scripts/sim.sh [--port N] [--quiet]
+const USAGE: &str = "Usage: scripts/sim.sh [--port N] [--quiet] [--node HOST[:PORT]]
   --port N   Listen on port N (default 8080, or the HUB_PORT environment variable).
              Port 0 picks a free port.
-  --quiet    Turn the teaching output off";
+  --quiet    Turn the teaching output off
+  --node HOST[:PORT]
+             Take live packets from a stock MeshCore Wi-Fi companion node (default port
+             5000) in place of the fake traffic. The node serves one client: a phone
+             app that is connected to it loses the node.";
 
 /// `args` is the command line after the program name. `env_port` is HUB_PORT, if set.
 fn parse_args(
@@ -145,6 +160,7 @@ fn parse_args(
     let mut options = Options {
         port: DEFAULT_PORT,
         quiet: false,
+        node: None,
     };
     if let Some(port) = env_port {
         options.port = port
@@ -159,6 +175,12 @@ fn parse_args(
                 options.port = value
                     .parse()
                     .map_err(|_| format!("--port is not a port number: {value}"))?;
+            }
+            "--node" => {
+                let value = args
+                    .next()
+                    .ok_or("--node needs a host name or an address")?;
+                options.node = Some(node::parse_address(&value)?);
             }
             "--help" | "-h" => {
                 println!("{USAGE}");
@@ -228,7 +250,27 @@ mod tests {
         #[case] port: u16,
         #[case] quiet: bool,
     ) {
-        assert_eq!(parse(args, env_port), Ok(Options { port, quiet }));
+        assert_eq!(
+            parse(args, env_port),
+            Ok(Options {
+                port,
+                quiet,
+                node: None
+            })
+        );
+    }
+
+    #[test]
+    fn the_node_option_gives_a_host_and_the_default_node_port() {
+        let options = parse(&["--node", "hub-node.local"], None);
+
+        assert_eq!(
+            options.map(|options| options.node),
+            Ok(Some((
+                "hub-node.local".to_string(),
+                node::DEFAULT_NODE_PORT
+            )))
+        );
     }
 
     #[rstest]

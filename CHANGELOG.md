@@ -10,6 +10,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 
 - `just coverage` shows which lines the tests reach. It needs cargo-llvm-cov.
 - The simulator accepts `--port 0`, picks a free port and prints it.
+- The simulator accepts `--node HOST` and shows live packets from a stock MeshCore Wi-Fi companion node in place of the fake traffic.
 - `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
 - A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
 

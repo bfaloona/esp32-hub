@@ -59,7 +59,16 @@ The simulator is the hub's real page logic behind a web server on the Mac, with 
 | `--port 8090` | Listens on another port. The `HUB_PORT` environment variable does the same; the option wins. |
 | `--port 0` | Picks a free port and prints it. |
 | `--quiet` | Turns the teaching output off: no event lines, and `/debug` says that it is off. |
+| `--node HOST` | Takes live packets from a stock MeshCore Wi-Fi companion node at that address, in place of the fake traffic. `HOST:PORT` gives another port than 5000. See [Live packets from a stock node](#live-packets-from-a-stock-node). |
 | `--help` | Prints the options. |
+
+#### Live packets from a stock node
+
+The stock MeshCore companion pushes each packet that its radio hears to its client. With `--node`, the simulator is that client: it connects over TCP with the [`meshcore-rs`](https://crates.io/crates/meshcore-rs) client crate and gives each packet to `Hub::on_packet`. The pages then show real mesh traffic. Three points to know:
+
+- The node serves one client. A phone app that is connected to the node loses it while the simulator runs.
+- The client crate decodes the packet header into fields and does not give the raw bytes. `node::rebuild` in `crates/hub-sim/src/node.rs` puts the packet back together.
+- The pages then hold real names and messages. Keep screenshots and captures of them out of git.
 
 These pages are for developers:
 
@@ -121,6 +130,7 @@ Rules for a test:
 | `crates/hub-logic/tests/router.rs` | Every page: status code and heading. The `/board` form. Log lines with text from the network. |
 | `crates/hub-sim/src/main.rs` | The command line options |
 | `crates/hub-sim/src/traffic.rs` | The timing of the fake packets |
+| `crates/hub-sim/src/node.rs` | A packet from the client crate's fields comes back byte for byte; the `--node` address |
 | `crates/hub-sim/tests/end_to_end.rs` | Starts the simulator binary and requests the landing page, also after a request with a huge body and beside a slow client |
 
 The firmware has no tests. Its logic is in `hub-logic`, where the tests run on the Mac.
