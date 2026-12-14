@@ -1,7 +1,30 @@
 # POC-1b: M2 pins and US radio preset
-Status: research done 2026-12-12, not checked on the board.
+Status: research done 2026-12-12. First checks on the board 2026-12-13: see "Checked on the board".
 
 For POC-1b on the ThinkNode M2 (the core board), the radio and OLED pins agree across sources; seven points (PROB-1 to PROB-7) need the board. The file covers the pin map, the SX1262 setup, the US radio preset, PSRAM, and the Rust crates. The marker `Needs the core board (POC-1b)` marks a fact that only the board can prove.
+
+## Checked on the board (2026-12-13)
+
+One M2 was checked over USB. Three things gave the results: `espflash board-info`, the start-up log of the factory firmware (Meshtastic 2.6.5), and a small test program on esp-hal 1.3.0 that reads pins and never transmits. The test program is not in the repo. A copy of the factory flash was saved first, outside git.
+
+| ID | Item | Result | How |
+|---|---|---|---|
+| BRD-1 | Chip | ESP32-S3 revision v0.2, 40 MHz crystal, 4 MB flash. Secure boot and flash encryption are off. | `espflash board-info` |
+| BRD-2 | USB serial on a Mac | The CH340K has USB ID `1a86:7522`. The driver built into macOS does not match that ID. The WCH driver (Homebrew cask `wch-ch34x-usb-serial-driver`) gives a `/dev/cu.wchusbserial` port. The port appears only when the board is switched on. | macOS driver `Info.plist`, then the port |
+| BRD-3 | PSRAM (PROB-6) | Present: 8 MB. `Psram::new` with the default config (mode `Auto`) maps 8,388,608 bytes, and a write and read of the first and last word pass. The eFuse field `PSRAM_CAP` reads 1. `espflash board-info` lists "Embedded Flash" and no PSRAM; do not read that line as "no PSRAM". The factory firmware reports "Total PSRAM: 0" because it does not start the PSRAM. | Test program |
+| BRD-4 | Radio pins and start | The SX1262 answers on SCK 12, MOSI 11, MISO 13, NSS 10, RESET 21, BUSY 14: status `0x2a`, and register `0x0320` reads the text `SX1261 V2D 2D02`. The factory firmware reports "SX1262 init success" with DIO1 on GPIO3, a 3.3 V TCXO on DIO3 and DIO2 as the RF switch. | Test program; factory log |
+| BRD-5 | GPIO48 (PROB-2) | The radio answers SPI commands the same with GPIO48 low and with GPIO48 high. So GPIO48 does not switch the radio's supply. It can still switch an RF part: no receive or transmit test ran. | Test program |
+| BRD-6 | Screen bus | A display answers at I2C address 0x3C on SDA 16 and SCL 15. The log does not tell an SH1106 from an SSD1306. | Factory log |
+| BRD-7 | Battery pin | GPIO17 gives a reading. On this board the reading moved between about 1.0 V and 2.8 V at the pin from one second to the next, and GPIO42 changed with it. Meshtastic treats a GPIO42 that changes as "no battery". The owner confirmed that no battery was attached. So this is what the pins show with no cell: the factory firmware still reported 3,196 mV and 4% in that state. The divider (PROB-3) is not checked. | Test program |
+| BRD-8 | Idle levels | GPIO7 is high with USB in. GPIO4 (power button) is low and GPIO47 (function button) is high when not pressed. GPIO1 reads low as an input. The factory firmware uses GPIO47 for the button and GPIO5 for the buzzer. | Test program; factory log |
+| BRD-9 | Heap under the factory firmware | 295,352 bytes in total, 258,988 free at start, 209,812 free after the radio starts and before Bluetooth. | Factory log |
+| BRD-10 | Console (item 8 below) | Output from Rust code reaches the CH340K port. The test program used esp-println 0.19.0 with the `uart` feature. | Test program |
+| BRD-11 | esp-hal version | Two images on esp-hal 1.2.3 did not start on this board: the test program, and the repo's `firmware` debug build. Each loaded, printed nothing, and the watchdog reset the chip about every 9 seconds. The same test program on esp-hal 1.3.0 runs. A second bootloader (from the Arduino core) did not change the 1.2.3 result. Four crates changed together (esp-hal 1.3.0, esp-println 0.19.0, esp-backtrace 0.21.0, esp-bootloader-esp-idf 0.7.0), so the one at fault is not isolated. | Test program |
+| BRD-12 | Free heap under stock MeshCore with Wi-Fi started | The stock MeshCore Wi-Fi companion (`ThinkNode_M2_companion_radio_wifi`, upstream commit `0ec9083`, US preset 910.525 MHz, SF 7) ran for 60 seconds with a heap print added to `loop()`. Free heap stayed at 136,576 to 136,840 bytes, the lowest value seen was 134,236, and the largest free block was 126,964. Limit: Wi-Fi was started but not joined to a network (placeholder credentials, `NO_AP_FOUND`), so no TCP client was connected. The value is an upper bound for PCD-1, not the answer. | MeshCore serial log |
+| BRD-13 | Power button (PROB-5, with USB power only) | A short press turns the board on and it stays on with no firmware pin holding power: stock MeshCore names no hold pin for this board and ran after a short press. A long press turns the board off, as the datasheet says. After USB is unplugged and plugged in again the board stays off until a short press, and the CH340K port is absent while the board is off. Not checked on battery. | Owner's presses; USB port presence |
+| BRD-14 | Transmit | Not observed. The MeshCore build sends one advert at start (`ENABLE_ADVERT_ON_BOOT=1`), with the antenna attached, but the log has no transmit line and no second radio listened. | MeshCore serial log |
+
+Still open on the board: the LED pin (PROB-1; the test program holds GPIO6 high for 3 seconds in each round, and a person must watch), the divider (PROB-3), the power latch on battery (PROB-5; see BRD-13 for USB power), ADC2 reads with Wi-Fi on (PROB-7), and receive on the US preset.
 
 ## Sources
 
@@ -94,11 +117,11 @@ The console goes through UART0 and the CH340K, not the ESP32-S3's built-in USB. 
 | ID | Point | What each source says | What POC-1b does |
 |---|---|---|---|
 | PROB-1 | LED pin | MeshCore and Meshtastic: GPIO6 (`PIN_STATUS_LED`, `LED_POWER`). Elecrow datasheet (and the wiki summary): red PWR LED on "IO1" (signal names `IO1_LED` and `CHGLED`). This may be two LEDs: one driven by the charger and one by GPIO6. | Toggle GPIO6 and watch. Do not drive GPIO1 until the LED question is settled. Needs the core board (POC-1b) |
-| PROB-2 | GPIO48 | Meshtastic: `SX126X_POWER_EN 48`, driven HIGH before the radio starts and LOW at sleep. MeshCore: sets GPIO48 as an output and never writes a level. MeshCore also sets GPIO21 (RESET) as an input before RadioLib takes it. Elecrow documents do not name GPIO48. | Drive GPIO48 HIGH before the first SPI command, as Meshtastic does. Then test with it LOW to learn whether it gates radio power. Needs the core board (POC-1b) |
+| PROB-2 | GPIO48 | Meshtastic: `SX126X_POWER_EN 48`, driven HIGH before the radio starts and LOW at sleep. MeshCore: sets GPIO48 as an output and never writes a level. MeshCore also sets GPIO21 (RESET) as an input before RadioLib takes it. Elecrow documents do not name GPIO48. | Drive GPIO48 HIGH before the first SPI command, as Meshtastic does. Then test with it LOW to learn whether it gates radio power. Checked 2026-12-13: it does not gate the radio's supply (BRD-5). The RF path is not checked. |
 | PROB-3 | Battery divider | MeshCore multiplies by 1.509, Meshtastic by 1.548. No resistor values found. Both are close to 1.5. | Start with 1.509. Compare with a multimeter at full charge and near empty. Needs the core board (POC-1b) |
 | PROB-4 | GPS | MeshCore sets `GPS_RX=44`, `GPS_TX=43`. These are UART0 pins to the CH340K, not a GPS header. | Treat GPIO43 and GPIO44 as the console. No GPS. |
 | PROB-5 | Power button and power latch | GPIO4 reads the power button (active high). The datasheet says a short press powers on and a 3-second press powers off. No source names a GPIO that holds power on, so the latch may be all hardware. | Read GPIO4 as an input only. Check whether the board stays on with the firmware running and nothing driving a hold pin. Needs the core board (POC-1b) |
-| PROB-6 | Module and PSRAM | Elecrow datasheet and readme: ESP32-S3-WROOM-1-N4R8 (8 MB PSRAM). Both firmwares build for the board file `ESP32-S3-WROOM-1-N4`, which has no PSRAM. So neither firmware uses the PSRAM. | See Q4. |
+| PROB-6 | Module and PSRAM | Elecrow datasheet and readme: ESP32-S3-WROOM-1-N4R8 (8 MB PSRAM). Both firmwares build for the board file `ESP32-S3-WROOM-1-N4`, which has no PSRAM. So neither firmware uses the PSRAM. | See Q4. Checked 2026-12-13: the PSRAM is present (BRD-3). |
 | PROB-7 | Battery ADC and Wi-Fi | GPIO17 is on ADC2. The ESP-IDF page for the ESP32-S3 says "ADC2 is also used by Wi-Fi", that ESP-IDF "has provided protection between the Wi-Fi driver and ADC oneshot mode driver", and that a read "may fail when the ADC is in use by other drivers/peripherals, and return ESP_ERR_TIMEOUT. Under this condition, the ADC raw result is invalid." (SRC-9 link, quotes checked at the source 2026-12-13). esp-hal 1.2.2 and 1.3.0 return `Adc2InUse` on the ESP32 only. The S3 code has no such check (SRC-9; not checked again 2026-12-13). If so, an esp-hal read under Wi-Fi may return a wrong value with no error. The hub runs a Wi-Fi hotspot all the time in core mode. | Read the battery while the hotspot runs and check for stuck or wrong values. If reads fail, read with Wi-Fi briefly stopped, or move to an estimate. Needs the core board (POC-1b) |
 
 ## Q2: SX1262 regulator mode
@@ -150,7 +173,7 @@ POC-1b does not need PSRAM. The 73,744-byte heap is the first limit to check. PS
 
 | Need | Crate | Latest on crates.io (2026-12-12) | Fit | Confidence |
 |---|---|---|---|---|
-| HAL | esp-hal | 1.3.0 (2026-12-08). The firmware pins `~1.2.2`. | Fits. Uses embedded-hal 1.0 and embedded-hal-async 1.0. | High |
+| HAL | esp-hal | 1.3.0 (2026-12-08). The firmware pins `~1.2.2`. | Use 1.3.0: images on 1.2.3 did not start on the board (BRD-11). Fits. Uses embedded-hal 1.0 and embedded-hal-async 1.0. | High |
 | Wi-Fi | esp-radio | 1.0.0-rc.0 (2026-12-10). The POC-1a build was tried with 1.0.0-beta.1, which is now old. | Check which esp-radio version matches esp-hal 1.2.x before adding it. | Medium |
 | Network | embassy-net | 0.9.1 | Same version as mcrs uses. | Medium |
 | LoRa | lora-phy | 3.0.1 (2024-07-11). Main branch is `3.0.2-alpha`, not released. | See below. Not compiled for this firmware. | Medium |
@@ -179,7 +202,7 @@ All marked `Needs the core board (POC-1b)`:
 2. What GPIO48 does (PROB-2).
 3. The battery multiplier (PROB-3), and whether ADC2 reads work with the hotspot on (PROB-7).
 4. Whether the board stays powered with no hold pin driven (PROB-5).
-5. The OLED address (0x3C expected).
+5. The OLED address (0x3C expected). Checked 2026-12-13: 0x3C (BRD-6).
 6. That the SX1262 starts with a 3.3 V TCXO and DC-DC mode, and receives on the US preset.
-7. That octal PSRAM starts, if POC-1b needs it.
-8. That console output reaches the CH340K port.
+7. That octal PSRAM starts, if POC-1b needs it. Checked 2026-12-13: PSRAM starts in `Auto` mode (BRD-3). Which mode `Auto` chose is not known.
+8. That console output reaches the CH340K port. Checked 2026-12-13 (BRD-10).
