@@ -30,7 +30,7 @@ Short names for files: "RT-13" is `research/RT-13-poc-starting-constraints.md`, 
 | Ambition | PH-1 and PH-2 come from the repo. PH-3 to PH-9 are marked proposed (`docs/roadmap.md:16`) | Something ambitious | The docs plan one unit up to a field test. They plan nothing beyond one unit. |
 | Shape | One repo, one hub with two boards (`README.md:8`) | Several repos that interoperate or stack, later. A POC in one repo for now. | Same for now. The docs have no later shape. |
 | What others adopt | Nothing | Not known. It must come from an architecture process and from community need. One firm view: parts that others can take are more useful than one large fixed solution. | Section 11 is a plan to find out. |
-| The mesh side | The direction is on record: run an existing client type and add features on top (`research/topics.md:30`, RT-13:5). `README.md` and `docs/architecture.md:54` still describe the hub's own receive path. | No new client type. Custom firmware is acceptable. A one-off design is not, where available software does the job. | The record adds "stock companion code" and "C-1" (CHK-1). |
+| The mesh side | The direction is on record: run an existing client type and add features on top (`research/topics.md:30`, RT-13:5). `README.md` and `docs/architecture.md:69` describe the hub's own receive path as built, and each has a note on the direction since 2026-12-13. | No new client type. Custom firmware is acceptable. A one-off design is not, where available software does the job. | The record adds "stock companion code" and "C-1" (CHK-1). |
 | Rust | A fact of the product: "Firmware in Rust" (`README.md:6`) | A motive and a judgment, not a requirement | The docs treat Rust as fixed. RT-13 treats it as free to drop. Neither weighs it (CHK-8). |
 
 ## 3. Parts
@@ -43,7 +43,7 @@ States: built (code runs on a computer), stub (a placeholder in code), planned (
 | `hub-logic`: message store, pages, board model, events, text filter | Built, with tests | Nothing. It builds with no `std` (`justfile`, recipe `no-std`). |
 | `hub-sim`: the Mac simulator (`crates/hub-sim/`) | Built | `hub-logic` |
 | Fuzz target, `just ci`, the CI workflow | Built | `hub-logic`, `hub-sim` |
-| `firmware`: core board image (`firmware/src/bin/main.rs`) | Stub: radio, hotspot, OLED and battery (`docs/architecture.md:54-57`). Not flashed. | `hub-logic`, `esp-hal`, the M2 in hand |
+| `firmware`: core board image (`firmware/src/bin/main.rs`) | Stub: radio, hotspot, OLED and battery (`docs/architecture.md:69-72`). Not flashed. | `hub-logic`, `esp-hal`, the M2 in hand |
 | Stock MeshCore companion on the M2 | Planned (TST-1; `docs/roadmap.md`, NS-15) | The M2 in hand |
 | The hub layer on top of a stock node | Planned. Its chip, language and repo are open (PCD-1 to PCD-3). | The companion protocol |
 | Posting from phones (CF-3) | Planned (PH-4) | The rule of no transmit lifted; PD-11 |
@@ -146,7 +146,7 @@ Verdicts: holds, holds with a condition, weak, contradicted.
 | PC-2 written gaps | Holds | The direction asks for a written gap before a fork. | Three of the four starting gaps cannot go upstream, so the list records a lasting difference. The direction asks for a fork that can send changes upstream. | For: RT-12:225. Against: RT-13:137-139, RT-13:86. |
 | PC-3 protocol boundary | Holds with a condition | The protocol is published, has a version number, and three client libraries follow it. The boundary keeps one board and two boards open. | The in-process form stands on two internal classes with 4 commits and 1 commit, and open pull requests change them. One reader's "next message" removes the message for all readers. No repo file records a full read of the protocol document. Condition: prove the in-process form with a small build before any page work. | For: RT-13:74. Against: RT-13:77-78, RT-13:253, RT-12:282. |
 | PC-4 new files, new targets | Holds with a condition | Merges stay cheap. | It applies only if a fork is chosen. The one upstream attempt at this feature touched 35 files. | For: RT-13:84. Against: RT-13:26, RT-13:140. |
-| PC-5 upstream's build | Weak | One toolchain, and two commands for build and test. | The direction does not ask for it (CHK-1). RT-13's description of the frameworks is "general knowledge, not read". "No new license" compares with upstream, not with this MIT repo: the Arduino core is LGPL-2.1. It rules out Rust and does not weigh the owner's motive. | For: RT-13:122. Against: RT-13:249, RT-13:104, `README.md:66`. |
+| PC-5 upstream's build | Weak | One toolchain, and two commands for build and test. | The direction does not ask for it (CHK-1). RT-13's description of the frameworks is "general knowledge, not read". "No new license" compares with upstream, not with this MIT repo: the Arduino core is LGPL-2.1. It rules out Rust and does not weigh the owner's motive. | For: RT-13:122. Against: RT-13:249, RT-13:104, `README.md:69`. |
 | PC-6 memory first | Holds with a condition | The Bluetooth build fills 93% of the app slot, and the free RAM is not known. The check is cheap. | The scheduled check is a build of a target that joins a network. It gives static RAM and flash only. It has no hotspot, no DNS server and no pages. Condition: use it to rule one board out, not in. | For: the brief:156, RT-13:123. Against: the brief:224, the brief:293. |
 | PC-7 closed protocol, open pages | Holds | The hotspot is open, and the protocol has commands for a factory reset and key export. It applies to each design. | The claim that the stock TCP server would serve each phone on a hotspot is an inference, not a run. | RT-13:79, RT-13:124. |
 | PC-8 region preset, no intended transmit | Holds with a condition | The compiled default is European. | "No intended transmit" is weaker than the owner's rule of no transmit: three transmit paths stay, and stock code has no receive-only build. Condition: the owner accepts the three paths, or each gets a GAP row. | For: `research/RT-4-meshcore-rust-reuse.md:88`. Against: RT-13:100, RT-13:125. |
@@ -247,7 +247,7 @@ The recommendations that stand on an inference or on general knowledge that was 
 | Simulator | The live simulator ends. | Yes (RT-13:165, PCD-3) |
 | Survival content tiers | SC-1c puts a text set in core board flash. The default app slot is 1.25 MB and the fork is estimated at 1.0 to 1.2 MB (the brief:160). One large slot gives room and ends updates over Wi-Fi (RT-13:69). | No |
 | No dynamic memory after setup | RT-13 uses the rule to show that the feature cannot go upstream (RT-13:85-86). It does not weigh the other side: a web server that allocates for each request shares one heap with mesh code written for no allocation **[I]**. | In part |
-| License | The Arduino core is LGPL-2.1 and links into each image (RT-13:104). This repo is MIT (`README.md:66`). RT-13 has no license constraint or decision. | In part |
+| License | The Arduino core is LGPL-2.1 and links into each image (RT-13:104). This repo is MIT (`README.md:69`). RT-13 has no license constraint or decision. | In part |
 | Decided menu, mesh identity | The RT-10 control scheme and MC-3 reopen. | Yes (PCD-4, PCD-5) |
 
 **CHK-6: RT-13 and the platform intent.** RT-13 was written for one hub. Its text does not hold the platform intent (RT-13:5).
@@ -344,7 +344,7 @@ Each row is an inference of this analysis.
 | TEN-10 | The rule of no transmit | Stock code that transmits on three paths and has no receive-only build | RT-13:100, RT-13:125 | The first stock flash (TST-1). The owner accepts the three paths or asks for a change first. |
 | TEN-11 | A fork that can send changes upstream (RT-12:225) | Three of four starting gaps cannot go upstream | RT-13:86, RT-13:137-139 | PCD-1 and PCD-2. It does not arise with an unchanged stock node. |
 | TEN-12 | Fewer parts and less firmware (PR-6) | Two chips for the core, and three roles that stack | `research/RT-9-power-design.md:20`; RT-14 section 7 | ARD-2 |
-| TEN-13 | An MIT repo (`README.md:66`) | A fork image that links the LGPL-2.1 Arduino core (RT-13:104) | SRC-4 | Before the first release of a fork image. No decision ID covers it (ND-2). |
+| TEN-13 | An MIT repo (`README.md:69`) | A fork image that links the LGPL-2.1 Arduino core (RT-13:104) | SRC-4 | Before the first release of a fork image. No decision ID covers it (ND-2). |
 | TEN-14 | The decided OLED menu (the RT-10 control scheme) | Stock code owns the OLED and the button | `research/RT-10-button-controls.md:2`; RT-12:171 | PCD-4, with L10N-8 |
 | TEN-15 | A core that draws 5 to 14 mA | A power manager that turns off under about 60 mA | `research/RT-9-battery-options.md:20` | PD-3, after ARD-1 |
 
@@ -415,6 +415,6 @@ A plan for later research. None of it is done.
 | UNK-12 | How the MeshCore phone app is translated, and right-to-left text in the phone apps (section 4). |
 | UNK-13 | Trimmed ICU4X data was not measured, so the choice for more than about 5 languages has no figure (section 4). |
 | UNK-14 | The display board version and chip revision (`research/topics.md:38`). PD-1 and PD-2 wait for it. |
-| UNK-15 | `README.md` and `docs/architecture.md` describe the hub's own receive path. They do not yet show the direction of 2026-12-13. |
+| UNK-15 | Closed 2026-12-13: `README.md` and `docs/architecture.md` each have a note on the direction of 2026-12-13. Their diagrams still show the hub's own receive path. |
 | UNK-16 | Closed 2026-12-13: `research/topics.md` has a row for RT-14. |
 | UNK-17 | Limits of this analysis: its own constraint list was not blind (section 6.1); it did no web research outside RT-14; its verdicts are one reader's. |

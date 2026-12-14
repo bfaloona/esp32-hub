@@ -15,6 +15,21 @@ These markers show where this document is not complete:
 - `TBD (Brandon to fill)`: a decision or a fact that has no source yet.
 - `Needs the core board (POC-1b)`: a fact that only the hardware can give.
 
+## The direction of 2026-12-13
+
+This document shows the code as built: the hub parses MeshCore packets with its own Rust code. The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../research/topics.md)).
+
+The diagrams below do not show a design for that direction, because its main parts are not decided:
+
+| Open question | Decision | Where |
+|---|---|---|
+| Does "client type" mean a MeshCore role, or the stock code base? | ND-1 | [`docs/scope-analysis.md`](scope-analysis.md) |
+| Is the hotspot always on, or is very low power a core offering? | ARD-1 | [`research/RT-14-cortex-m-core-and-rust.md`](../research/RT-14-cortex-m-core-and-rust.md) |
+| One board or two for the mesh node and the hub's code? | PCD-1, ARD-2 | [`research/RT-13-poc-starting-constraints.md`](../research/RT-13-poc-starting-constraints.md), RT-14 |
+| Which language is the hub's own code in? | PCD-3, ARD-3 | RT-13, RT-14 |
+
+RT-13 advises that stock MeshCore code replaces the `meshcore` parser, and that the page designs, the tests and the research stay. The scope analysis gives the order for these decisions.
+
 ## The hardware
 
 The hub has two boards. The core board is always on. The display board is off most of the time, and the core board switches it on.
@@ -201,7 +216,7 @@ Other paths stop a packet:
 | Settings: which ones are essential, and which control changes each one | PLANNED. Decided 2026-12-12: the four settings (hotspot, radio, screen, wake the display board) go through a menu on the OLED, driven by the FUNCTION button. A page may switch the hotspot off after a confirm step that gives the menu steps to bring it back. Today no page on the core board switches a part: `/board` is in the simulator only. Research topic RT-10. |
 | A clock (CF-5) | Needs the core board (POC-1b). The board has no time source; pages show times as "N min ago" from uptime. |
 | Measured current for each part | Needs the core board (POC-1b). All figures are estimates from datasheets. |
-| Storage that survives a restart | TBD (Brandon to fill). The POC-1b goal asks for a message store that survives a restart; it is a pending decision (PD-5 in the roadmap). |
+| Storage that survives a restart | Not in POC-1b (PD-5 in the roadmap, decided 2026-12-13). The store stays in RAM. Storage that survives a restart waits for a later phase. |
 | Offline content format and source (RT-5) | Two tiers from one source folder (SC-1c, owner, 2026-12-13): a text set in core board flash and a larger pack on the display board's SD card. Placeholder text stays until real content exists. Sources and format are open decisions SC-2 to SC-12 in [`research/RT-5-survival-content-integration.md`](../research/RT-5-survival-content-integration.md). |
 | Display board software (RT-3, RT-6, RT-7) | PLANNED. POC-2. |
 
