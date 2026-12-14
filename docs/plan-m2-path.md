@@ -61,12 +61,13 @@ Goal: the pages that run in the simulator show real mesh traffic. The stock comp
 | Field | Content |
 |---|---|
 | Repository | This repo: `crates/hub-sim`. The node source uses the client crate `meshcore-rs` 0.2.0 from `andrewdavidmackenzie/meshcore-rs`. This is not the archived port `cm4ker/meshcore-rs`. First check: which revision of the crate gives the raw packet push. RT-15 read its example `rf_packet_monitor` at commit `ef55714`, which is 143 commits after release 0.2.0. |
-| Start conditions | The stock Wi-Fi companion is on the board and joined to a Wi-Fi network (true on 2026-12-13). The owner accepts that the phone app loses the node while the Mac holds it, because the node's TCP server holds one client (OWN-4, not yet answered). |
+| Start conditions | The stock Wi-Fi companion is on the board and joined to a Wi-Fi network (true on 2026-12-13). The owner accepts that the phone app loses the node while the Mac holds it, because the node's TCP server holds one client (OWN-4, accepted by the owner on 2026-12-14). |
 | Stopping point | A public channel message from the air shows on the simulator's `/messages` page. |
 | Proof | A screenshot of the page, and the terminal line `[store ] kept message from`. `just ci` passes. |
 | Stop rule (proposed) | The client crate does not connect, or it gives no raw packets, after one session. Record the reason and go to MP-2. |
 | A session leaves | Commits in this repo. No live frame in a tracked file (XR-4): the tests use packets that the encoder builds. |
 | Not part of this step | The later steps of EFF-6: channel message frames into the store, and a comparison with an existing web program. |
+| Result, 2026-12-14 | Done. The owner sent a public channel message from a second radio. The simulator stored it and showed it on `/messages`, and the terminal printed `[store ] kept message from`. The proof is a saved copy of the page and the terminal log, not a screenshot. Both stay outside git (XR-4). First check: neither release 0.2.0 nor commit `ef55714` gives the raw packet. The crate gives the decoded header fields and the inner payload, so the node source builds the packet bytes again (`rebuild` in `crates/hub-sim/src/node.rs`). The live run shows this for a short public channel message, heard directly and with one hop. Unit tests cover the transport code and 2-byte path cases. |
 
 ## MP-2: two existing forks on the M2
 
@@ -129,7 +130,7 @@ The closest existing projects, and how each differs from the hub, are in RT-15 s
 
 | ID | Decision | Blocks |
 |---|---|---|
-| OWN-4 | The phone app loses the node while the Mac holds it. | MP-1 |
+| OWN-4 | Answered 2026-12-14: accepted. The phone app loses the node while the Mac holds it. | Nothing now. It blocked MP-1. |
 | OWN-1 | A go for the move of `firmware/` to the esp-hal 1.3.0 version set. | MP-4, condition 1 |
 | OWN-2 | What to send for the observed transmit: an advert or a test message on the public channel. | No step |
 | OWN-3 | Is a USB power meter in hand? | No step |

@@ -64,7 +64,7 @@ The simulator is the hub's real page logic behind a web server on the Mac, with 
 
 #### Live packets from a stock node
 
-The stock MeshCore companion pushes each packet that its radio hears to its client. With `--node`, the simulator is that client: it connects over TCP with the [`meshcore-rs`](https://crates.io/crates/meshcore-rs) client crate and gives each packet to `Hub::on_packet`. The pages then show real mesh traffic. Three points to know:
+The stock MeshCore node pushes each packet that its radio hears to its client. With `--node`, the simulator is that client: it connects over TCP with the [`meshcore-rs`](https://crates.io/crates/meshcore-rs) client crate and gives each packet to `Hub::on_packet`. The pages then show real mesh traffic.
 
 - The node serves one client. A phone app that is connected to the node loses it while the simulator runs.
 - The client crate decodes the packet header into fields and does not give the raw bytes. `node::rebuild` in `crates/hub-sim/src/node.rs` puts the packet back together.
