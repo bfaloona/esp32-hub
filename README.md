@@ -9,7 +9,7 @@ The hub has two boards. The core board (Elecrow ThinkNode M2: ESP32-S3, SX1262 L
 
 This is a proof of concept. The pages run today in a simulator on a Mac. The firmware compiles for the core board and has not run on one yet.
 
-The mesh side follows the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. A client type is a mesh role (companion, repeater, bridge), so a Rust port of MeshCore is allowed. The packet parser in `crates/hub-logic` is older than that direction: it stays for the simulator and the tests, and it does not go on the device. The work on the core board follows four steps: see the [M2 path](docs/plan-m2-path.md). The number of boards and the language of the hub's own code are not decided: see the [scope analysis](docs/scope-analysis.md).
+The mesh side follows the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. A client type is a mesh role (companion, repeater, bridge), so a Rust port of MeshCore is allowed. The packet parser in `crates/hub-logic` is older than that direction: it stays for the simulator and the tests, and its use on the device is on hold. The work on the core board follows four steps: see the [M2 path](docs/plan-m2-path.md). The number of boards and the language of the hub's own code are not decided: see the [scope analysis](docs/scope-analysis.md).
 
 ## Run the simulator
 

@@ -1,6 +1,6 @@
 # Plan: the M2 path
 
-Date: 2026-12-13 (Pacific). The owner chose this path on 2026-12-13. The number of sessions is not known.
+Date: 2026-12-14 (Pacific). The owner chose this path on 2026-12-13. The number of sessions is not known.
 
 The path has four steps on one board, the ThinkNode M2 (the core board). The work happens in several repositories. The detail of each step is in [`research/RT-15-next-step-sketches.md`](../research/RT-15-next-step-sketches.md) ("RT-15" below).
 
@@ -60,7 +60,7 @@ Goal: the pages that run in the simulator show real mesh traffic. The stock comp
 
 | Field | Content |
 |---|---|
-| Repository | This repo: `crates/hub-sim`. The node source uses the client crate `meshcore-rs` 0.2.0 from `andrewdavidmackenzie/meshcore-rs`. This is not the archived port `cm4ker/meshcore-rs`. |
+| Repository | This repo: `crates/hub-sim`. The node source uses the client crate `meshcore-rs` 0.2.0 from `andrewdavidmackenzie/meshcore-rs`. This is not the archived port `cm4ker/meshcore-rs`. First check: which revision of the crate gives the raw packet push. RT-15 read its example `rf_packet_monitor` at commit `ef55714`, which is 143 commits after release 0.2.0. |
 | Start conditions | The stock Wi-Fi companion is on the board and joined to a Wi-Fi network (true on 2026-12-13). The owner accepts that the phone app loses the node while the Mac holds it, because the node's TCP server holds one client (OWN-4, not yet answered). |
 | Stopping point | A public channel message from the air shows on the simulator's `/messages` page. |
 | Proof | A screenshot of the page, and the terminal line `[store ] kept message from`. `just ci` passes. |

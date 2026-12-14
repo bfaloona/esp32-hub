@@ -2,7 +2,7 @@
 
 Status: advice written 2026-12-13. No decision is made. PCD-1 to PCD-6 wait for the owner.
 
-Update, later on 2026-12-13. The text below is not changed. Three points in it are out of date:
+Update 2026-12-14, for the owner's statements of 2026-12-13. The text below is not changed. Three points in it are out of date:
 
 - The owner said that "client type" in the direction means a mesh role (companion, repeater, bridge), not the stock C++ code base. A Rust port of MeshCore is thus allowed. The summary line "The current Rust firmware and its parser do not fit the owner's direction and retire" no longer holds for the firmware. The hub's own parser on the device stays on hold.
 - The summary line "No project found serves pages for visitors from a hotspot on the same board as a MeshCore client" is out of date. Two forks now come close: `Pietwars/DisAHRsterRadio-MeshCore` and `eastmesh/serenity` (COR-6 in [`RT-15-next-step-sketches.md`](RT-15-next-step-sketches.md)).

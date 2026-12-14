@@ -19,7 +19,7 @@ These markers show where this document is not complete:
 
 This document shows the code as built: the hub parses MeshCore packets with its own Rust code. The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../research/topics.md)).
 
-The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/scope-analysis.md`](scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests, and it does not go on the device. The work on the core board follows the four steps in [`docs/plan-m2-path.md`](plan-m2-path.md).
+The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/scope-analysis.md`](scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests, and its use on the device is on hold. The work on the core board follows the four steps in [`docs/plan-m2-path.md`](plan-m2-path.md).
 
 The diagrams below do not show a design for that direction, because its main parts are not decided:
 
