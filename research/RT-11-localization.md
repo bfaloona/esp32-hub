@@ -23,7 +23,7 @@ The three screens are different problems:
 | Screen | Who draws the text | Limit that matters |
 |---|---|---|
 | Phone browser (pages over the hotspot) | The phone. It has the fonts, the shaping and the direction logic. | The page must send correct markup and the correct bytes. Page size limit 24 KB (`crates/hub-logic/src/pages.rs:118`). |
-| OLED on the core board (128 x 64, one color) | The firmware. It needs a bitmap font for each character it shows. | 4 MB flash on the core board (`research/POC-1b-m2-pins-and-radio-preset.md:158`). No font is chosen yet. |
+| OLED on the core board (128 x 64, one color) | The firmware. It needs a bitmap font for each character it shows. | 4 MB flash on the core board (`research/POC-1b-m2-pins-and-radio-preset.md:167`). No font is chosen yet. |
 | Display board (7 inch, 1024 x 600) | The GUI toolkit (RT-6, not chosen). | Font and shaping support of the toolkit. 16 MB flash, 32 MB PSRAM, SD card (`research/RT-6-gui-toolkit.md:18-19`). |
 
 In scope:
@@ -96,10 +96,10 @@ Out of scope: speech, sign language video, machine translation on the device, an
 
 | ID | Finding | Where |
 |---|---|---|
-| F-27 | The OLED draw function is a stub. No font and no text renderer is chosen. The driver chip is an SH1106 at 128 x 64, and `oled_async` is the candidate driver crate. | `firmware/src/bin/main.rs:108-110`; `research/POC-1b-m2-pins-and-radio-preset.md:72`, `:177` |
+| F-27 | The OLED draw function is a stub. No font and no text renderer is chosen. The driver chip is an SH1106 at 128 x 64, and `oled_async` is the candidate driver crate. | `firmware/src/bin/main.rs:108-110`; `research/POC-1b-m2-pins-and-radio-preset.md:81`, `:177` |
 | F-28 | The screen text is 4 English lines of ASCII. The code comment promises "21 characters at most", but the test counts bytes (`line.len()`). The two are equal only for ASCII. | `crates/hub-logic/src/lib.rs:84-103`, `:236-237`, `:273` |
 | F-29 | No mesh text (names or messages) reaches the OLED today. The decided button menu (RT-10) adds more fixed strings to this screen. | `crates/hub-logic/src/lib.rs:94-103`; `research/topics.md:27` |
-| F-30 | The core board has 4 MB of flash and 8 MB of PSRAM. The firmware heap is 73,744 bytes. RT-5 measured the stub firmware (dev profile) at 221,717 bytes of code and 4,820 bytes of data, with no Wi-Fi or radio code in it. A release build is about 127 KB as an image (COR-2). The size of the finished image is not measured (RT-5 gap GAP-4), and the repo sets no partition table. So the room for fonts and translated strings on the core board is not known. | `research/POC-1b-m2-pins-and-radio-preset.md:158`; `firmware/src/bin/main.rs:45`; `research/RT-5-survival-content-integration.md` (section 1.3, GAP-4) |
+| F-30 | The core board has 4 MB of flash and 8 MB of PSRAM. The firmware heap is 73,744 bytes. RT-5 measured the stub firmware (dev profile) at 221,717 bytes of code and 4,820 bytes of data, with no Wi-Fi or radio code in it. A release build is about 127 KB as an image (COR-2). The size of the finished image is not measured (RT-5 gap GAP-4), and the repo sets no partition table. So the room for fonts and translated strings on the core board is not known. | `research/POC-1b-m2-pins-and-radio-preset.md:167`; `firmware/src/bin/main.rs:45`; `research/RT-5-survival-content-integration.md` (section 1.3, GAP-4) |
 
 ### 2.7 The display board
 
