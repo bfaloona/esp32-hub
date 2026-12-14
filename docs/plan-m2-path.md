@@ -83,6 +83,7 @@ Goal: find out if software that exists gives several readers on one M2. Two fork
 | Stop rule | Neither fork's image starts, fits and holds two browsers. The result is then "no available software gives several readers on one M2 today". |
 | A session leaves | The results file. The SH-1 file, so that the stock image with its settings can come back. A draft of each test report (AP-1). |
 | Not known | If a flash from the stock image to a fork keeps the node's settings and key pair. |
+| Result, 2026-12-14 | Done with one fork. The serenity target served the same new public channel message to a phone browser and a Mac browser at one time, from the M2's own network. It kept the stock image's settings, name and contacts. The DisAHRsterRadio target served its page to two devices, but its radio was likely on a German 869 MHz profile and heard nothing. The owner has one phone, so the second browser was a Mac. The screenshots stay outside git (XR-4). The stock image is back on the board. Details: [`research/MP-2-two-forks-on-the-m2.md`](../research/MP-2-two-forks-on-the-m2.md). No test report is sent (AP-1). |
 
 ## MP-3: a Rust MeshCore port on the M2
 
