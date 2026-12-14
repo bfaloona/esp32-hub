@@ -283,7 +283,8 @@ fn close_page(hub: &Hub, mut out: String) -> String {
         out.push_str(if hub.config.fake_traffic {
             "The radio traffic and the battery are fake.</footer>\n"
         } else {
-            "The radio traffic is live, from a MeshCore node. The battery is fake.</footer>\n"
+            "Radio traffic comes only from a MeshCore node, when one is connected. \
+             The battery is fake.</footer>\n"
         });
     }
     out.push_str("</body>\n</html>\n");
@@ -826,7 +827,7 @@ mod tests {
         });
         live.set_battery_percent(Some(87));
         let body = live.handle(&Request::get("/status")).body;
-        assert!(body.contains("The radio traffic is live"));
+        assert!(body.contains("Radio traffic comes only from a MeshCore node"));
         assert_eq!(body.matches(SIMULATED_TAG).count(), 1);
 
         let mut fake = hub();

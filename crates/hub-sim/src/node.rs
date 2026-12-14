@@ -14,20 +14,33 @@ use tokio::sync::broadcast::error::RecvError;
 /// The port of the stock Wi-Fi companion's TCP server.
 pub const DEFAULT_NODE_PORT: u16 = 5000;
 
-/// Split `host` or `host:port` into its two parts.
+/// Split `host` or `host:port` into its two parts. An IPv6 address has colons of its
+/// own: it takes a port only in the form `[address]:port`, and the host comes back in
+/// brackets, as the connect call needs it.
 pub fn parse_address(address: &str) -> Result<(String, u16), String> {
-    let (host, port) = match address.rsplit_once(':') {
-        Some((host, port)) => (
-            host,
-            port.parse()
-                .map_err(|_| format!("--node has a port that is not a number: {port}"))?,
-        ),
-        None => (address, DEFAULT_NODE_PORT),
+    let (host, port) = if let Some((inside, after)) = address
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+    {
+        (format!("[{inside}]"), after.strip_prefix(':'))
+    } else if address.matches(':').count() > 1 {
+        (format!("[{address}]"), None)
+    } else {
+        match address.rsplit_once(':') {
+            Some((host, port)) => (host.to_string(), Some(port)),
+            None => (address.to_string(), None),
+        }
     };
-    if host.is_empty() {
+    let port = match port {
+        Some(port) => port
+            .parse()
+            .map_err(|_| format!("--node has a port that is not a number: {port}"))?,
+        None => DEFAULT_NODE_PORT,
+    };
+    if host.is_empty() || host == "[]" {
         return Err("--node needs a host name or an address".to_string());
     }
-    Ok((host.to_string(), port))
+    Ok((host, port))
 }
 
 /// The packet as it came off the radio, from the fields the client crate decoded.
@@ -73,6 +86,7 @@ pub fn spawn(host: String, port: u16, on_packet: impl Fn(&[u8]) + Send + 'static
 }
 
 const RETRY: Duration = Duration::from_secs(5);
+const CONNECT_LIMIT: Duration = Duration::from_secs(5);
 
 /// How long the node can stay silent before `serve` asks it a question. A node that
 /// loses power or Wi-Fi sends no close, so only an unanswered question shows that it
@@ -80,7 +94,11 @@ const RETRY: Duration = Duration::from_secs(5);
 const QUIET_LIMIT: Duration = Duration::from_secs(30);
 
 async fn listen(host: &str, port: u16, on_packet: &impl Fn(&[u8])) -> meshcore_rs::Result<()> {
-    let node = MeshCore::tcp(host, port).await?;
+    // Without a limit, a node with no power holds each try for the system's TCP
+    // timeout, which is more than a minute.
+    let node = tokio::time::timeout(CONNECT_LIMIT, MeshCore::tcp(host, port))
+        .await
+        .map_err(|_| meshcore_rs::Error::Timeout(format!("a connection to {host}:{port}")))??;
     let result = serve(&node, host, port, on_packet).await;
     // The crate's read task holds the socket until the peer closes it. Close it here,
     // or each failed try leaves one socket open.
@@ -168,6 +186,9 @@ mod tests {
     #[rstest]
     #[case::the_default_port("hub-node.local", "hub-node.local", DEFAULT_NODE_PORT)]
     #[case::a_given_port("192.0.2.7:5001", "192.0.2.7", 5001)]
+    #[case::ipv6("2001:db8::7", "[2001:db8::7]", DEFAULT_NODE_PORT)]
+    #[case::ipv6_in_brackets("[2001:db8::7]", "[2001:db8::7]", DEFAULT_NODE_PORT)]
+    #[case::ipv6_with_a_port("[2001:db8::7]:5001", "[2001:db8::7]", 5001)]
     fn an_address_gives_a_host_and_a_port(
         #[case] address: &str,
         #[case] host: &str,
@@ -179,6 +200,7 @@ mod tests {
     #[rstest]
     #[case::no_host(":5000")]
     #[case::a_port_that_is_not_a_number("hub-node.local:web")]
+    #[case::empty_brackets("[]:5000")]
     fn a_bad_address_is_an_error(#[case] address: &str) {
         assert!(parse_address(address).is_err());
     }
