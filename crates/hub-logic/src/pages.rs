@@ -413,25 +413,14 @@ fn info_page(hub: &Hub, path: &str, file: &str) -> String {
 
 const SIMULATED_TAG: &str = " <span class=\"tag\">simulated</span>";
 
-fn simulated_tag(hub: &Hub) -> &'static str {
-    if hub.config.simulated {
-        SIMULATED_TAG
-    } else {
-        ""
-    }
-}
-
-fn fake_traffic_tag(hub: &Hub) -> &'static str {
-    if hub.config.fake_traffic {
-        SIMULATED_TAG
-    } else {
-        ""
-    }
+/// The label for a value that is fake when `fake` is true.
+fn simulated_tag(fake: bool) -> &'static str {
+    if fake { SIMULATED_TAG } else { "" }
 }
 
 fn battery_text(hub: &Hub) -> String {
     match hub.battery_percent {
-        Some(percent) => format!("{percent}%{}", simulated_tag(hub)),
+        Some(percent) => format!("{percent}%{}", simulated_tag(hub.config.simulated)),
         None => "not measured yet".to_string(),
     }
 }
@@ -466,7 +455,7 @@ fn status(hub: &Hub) -> String {
         last_message_text(hub),
         duration(hub.uptime_s),
         hub.board.mode().name(),
-        sim = fake_traffic_tag(hub),
+        sim = simulated_tag(hub.config.fake_traffic),
     );
     if !hub.store.nodes().is_empty() {
         content.push_str(

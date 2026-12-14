@@ -45,9 +45,11 @@ fn main() {
         }
     };
 
+    // Live packets come from a MeshCore node; without a node the traffic is generated.
+    let live = options.node.is_some();
     let hub = Arc::new(Mutex::new(Hub::new(Config {
         simulated: true,
-        fake_traffic: options.node.is_none(),
+        fake_traffic: !live,
         teaching: !options.quiet,
     })));
 
@@ -59,15 +61,16 @@ fn main() {
         .server_addr()
         .to_ip()
         .map_or(options.port, |address| address.port());
-    print_orientation(port, options.quiet, options.node.is_some());
+    print_orientation(port, options.quiet, live);
 
     let ticker_hub = Arc::clone(&hub);
     let started = Instant::now();
     // Fake traffic beside live packets would put invented messages next to real ones.
-    let mut traffic = options.node.is_none().then(traffic::Traffic::new);
+    let mut traffic = (!live).then(traffic::Traffic::new);
     if let Some((host, port)) = options.node {
-        node::spawn(host, port, Arc::clone(&hub), |hub, packet| {
-            let mut hub = lock(hub);
+        let hub = Arc::clone(&hub);
+        node::spawn(host, port, move |packet| {
+            let mut hub = lock(&hub);
             hub.on_packet(packet);
             print_new(&mut hub);
         });

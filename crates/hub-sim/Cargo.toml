@@ -15,7 +15,7 @@ tiny_http = "0.12"
 # The client for a stock MeshCore companion node, for `--node`. TCP only: the default
 # features add Bluetooth and USB serial.
 meshcore-rs = { version = "0.2.0", default-features = false, features = ["tcp"] }
-tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
 rstest = { workspace = true }
