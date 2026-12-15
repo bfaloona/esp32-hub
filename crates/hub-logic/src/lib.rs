@@ -232,6 +232,16 @@ pub(crate) fn test_hub() -> Hub {
     })
 }
 
+/// A hub as the board runs it, with teaching on.
+#[cfg(test)]
+pub(crate) fn test_board_hub() -> Hub {
+    Hub::new(Config {
+        simulated: false,
+        fake_traffic: false,
+        teaching: true,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

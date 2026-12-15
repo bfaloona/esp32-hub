@@ -16,6 +16,7 @@ fn post_board(hub: &mut Hub, body: &str) -> Response {
         method: Method::Post,
         path: "/board",
         body,
+        host: None,
     })
 }
 

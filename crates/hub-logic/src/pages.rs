@@ -4,6 +4,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 use core::fmt::Write;
+use core::net::Ipv4Addr;
 
 use crate::Hub;
 use crate::board::{self, BATTERY_MAH, Part};
@@ -36,6 +37,9 @@ pub struct Request<'a> {
     pub path: &'a str,
     /// The form body of a POST (`name=value&name=value`). Empty for a GET.
     pub body: &'a str,
+    /// The `Host` header. `None` when the request has none, and in the simulator, which
+    /// serves every host name.
+    pub host: Option<&'a str>,
 }
 
 impl<'a> Request<'a> {
@@ -44,6 +48,7 @@ impl<'a> Request<'a> {
             method: Method::Get,
             path,
             body: "",
+            host: None,
         }
     }
 }
@@ -56,8 +61,66 @@ pub struct Response {
     pub body: String,
 }
 
+/// The paths phones fetch to check for a captive network. On the board, DNS sends every name
+/// to the hub, so these requests arrive here; an answer other than the expected one makes the
+/// phone show its sign-in sheet or notice. Android treats any status from 200 to 399 except
+/// 204 as a captive network (AOSP NetworkStack, `CaptivePortalProbeResult.isPortalCode`).
+const PROBE_PATHS: [&str; 7] = [
+    // Apple
+    "/hotspot-detect.html",
+    "/library/test/success.html",
+    // Android
+    "/generate_204",
+    "/gen_204",
+    // Windows: the probe file, and the page Windows opens in the browser for sign-in
+    "/connecttest.txt",
+    "/ncsi.txt",
+    "/redirect",
+];
+
+/// The board's address on its own hotspot. The firmware's web, DHCP and DNS servers use it.
+pub const HOTSPOT_ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
+
+/// Where the board sends a probe: the start page at [`HOTSPOT_ADDRESS`]. Android opens the
+/// `Location` as the sign-in page only when it is a full URL (AOSP `NetworkMonitor`,
+/// `makeURL`), and the address keeps the phone off the probe's host name. The simulator is not
+/// at that address, so it sends a probe to its own start page.
+const HOTSPOT_START_PAGE: &str = "http://192.168.4.1/";
+
+/// True for a request a phone sends to check for a captive network.
+fn is_probe(request: &Request) -> bool {
+    request.method == Method::Get && PROBE_PATHS.contains(&request.path)
+}
+
+/// True for a request to a name other than the hub's address. On the board, DNS sends every
+/// name to the hub, so the apps on a joined phone reach it with their own hosts and paths.
+fn is_for_another_host(request: &Request) -> bool {
+    request.host.is_some_and(|host| {
+        let name = host.split(':').next().unwrap_or(host);
+        name.parse::<Ipv4Addr>() != Ok(HOTSPOT_ADDRESS)
+    })
+}
+
+/// A redirect to the start page, with no body.
+fn to_start_page(simulated: bool) -> Response {
+    Response {
+        status: 302,
+        content_type: "",
+        location: Some(if simulated { "/" } else { HOTSPOT_START_PAGE }),
+        body: String::new(),
+    }
+}
+
 pub(crate) fn route(hub: &mut Hub, request: &Request) -> Response {
     let simulated = hub.config.simulated;
+    if is_probe(request) {
+        hub.log(Area::Web, format!("probe {} redirected", request.path));
+        return to_start_page(simulated);
+    }
+    // Not logged, and no page is built: a phone's apps can send many of these.
+    if is_for_another_host(request) {
+        return to_start_page(simulated);
+    }
     let response = match (request.method, request.path) {
         (Method::Get, "/style.css") => {
             return Response {
@@ -749,8 +812,88 @@ mod tests {
     use crate::heard::{MAX_NAME_BYTES, MAX_TEXT_BYTES};
     use crate::meshcore::{PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text};
     use crate::store::{MAX_MESSAGES, MAX_NODES};
+    use crate::test_board_hub;
     use crate::test_hub as hub;
+    use alloc::vec::Vec;
     use rstest::rstest;
+
+    #[test]
+    fn the_start_page_names_the_hotspot_address() {
+        assert_eq!(HOTSPOT_START_PAGE, format!("http://{HOTSPOT_ADDRESS}/"));
+    }
+
+    // The paths are written out, not read from PROBE_PATHS, so a path dropped from the list
+    // fails here.
+    #[rstest]
+    fn a_probe_is_redirected_to_the_start_page(
+        #[values(
+            "/hotspot-detect.html",
+            "/library/test/success.html",
+            "/generate_204",
+            "/gen_204",
+            "/connecttest.txt",
+            "/ncsi.txt",
+            "/redirect"
+        )]
+        path: &str,
+    ) {
+        let response = test_board_hub().handle(&Request::get(path));
+        assert_eq!(response.status, 302);
+        assert_eq!(response.location, Some(HOTSPOT_START_PAGE));
+        assert!(response.body.is_empty());
+
+        let response = hub().handle(&Request::get(path));
+        assert_eq!((response.status, response.location), (302, Some("/")));
+    }
+
+    #[rstest]
+    #[case::another_name(Some("example.com"), 302)]
+    #[case::another_address_with_a_port(Some("10.0.0.1:8080"), 302)]
+    #[case::the_hub(Some("192.168.4.1"), 200)]
+    #[case::the_hub_with_a_port(Some("192.168.4.1:80"), 200)]
+    #[case::no_host(None, 200)]
+    fn a_request_for_another_host_goes_to_the_start_page(
+        #[case] host: Option<&str>,
+        #[case] status: u16,
+    ) {
+        let mut hub = test_board_hub();
+        hub.handle(&Request::get("/"));
+        hub.take_new_events();
+        let response = hub.handle(&Request {
+            host,
+            ..Request::get("/messages")
+        });
+        assert_eq!(response.status, status);
+        if status == 302 {
+            assert_eq!(response.location, Some(HOTSPOT_START_PAGE));
+            assert!(response.body.is_empty());
+            assert!(hub.take_new_events().is_empty(), "a redirect is not logged");
+        }
+    }
+
+    #[test]
+    fn a_probe_leaves_one_log_line() {
+        let mut hub = test_board_hub();
+        hub.handle(&Request::get("/"));
+        // The first request also logs the screen's first lines; start after them.
+        hub.take_new_events();
+        hub.handle(&Request::get("/generate_204"));
+        let events = hub.take_new_events();
+        let lines: Vec<&str> = events.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(lines, ["probe /generate_204 redirected"]);
+    }
+
+    #[rstest]
+    #[case::a_normal_page(Request::get("/messages"), 200)]
+    #[case::an_unknown_path(Request::get("/generate_205"), 404)]
+    #[case::a_post_to_a_probe_path(
+        Request { method: Method::Post, path: "/generate_204", body: "", host: None },
+        404
+    )]
+    fn other_requests_are_not_redirected(#[case] request: Request, #[case] status: u16) {
+        let response = test_board_hub().handle(&request);
+        assert_eq!((response.status, response.location), (status, None));
+    }
 
     #[test]
     fn escape_makes_mesh_text_safe_for_html() {

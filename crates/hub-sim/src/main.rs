@@ -128,13 +128,16 @@ fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
         method,
         path,
         body: &body,
+        host: None,
     });
     print_new(&mut hub);
     drop(hub);
 
-    let mut response = Response::from_string(answer.body)
-        .with_status_code(answer.status)
-        .with_header(header("Content-Type", answer.content_type));
+    let mut response = Response::from_string(answer.body).with_status_code(answer.status);
+    // A redirect has no body and no content type, as on the board (`http::response_head`).
+    if !answer.content_type.is_empty() {
+        response = response.with_header(header("Content-Type", answer.content_type));
+    }
     if let Some(location) = answer.location {
         response = response.with_header(header("Location", location));
     }

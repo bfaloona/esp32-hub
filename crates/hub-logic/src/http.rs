@@ -25,6 +25,8 @@ pub struct Head<'a> {
     pub body_start: usize,
     /// The `Content-Length` value, 0 when absent.
     pub body_len: usize,
+    /// The `Host` value, if the head has one.
+    pub host: Option<&'a str>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,6 +76,7 @@ pub fn response_head(
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        302 => "Found",
         303 => "See Other",
         400 => "Bad Request",
         404 => "Not Found",
@@ -112,12 +115,15 @@ pub fn parse_head(bytes: &[u8]) -> Result<Head<'_>, HeadError> {
     let path = target.split('?').next().unwrap_or("/");
 
     let mut body_len = 0;
+    let mut host = None;
     for line in lines {
         let Some((name, value)) = line.split_once(':') else {
             return Err(HeadError::Bad);
         };
         if name.trim().eq_ignore_ascii_case("content-length") {
             body_len = value.trim().parse().map_err(|_| HeadError::Bad)?;
+        } else if name.trim().eq_ignore_ascii_case("host") {
+            host = Some(value.trim());
         }
     }
     if body_len > MAX_BODY_BYTES {
@@ -128,6 +134,7 @@ pub fn parse_head(bytes: &[u8]) -> Result<Head<'_>, HeadError> {
         path,
         body_start: end + 4,
         body_len,
+        host,
     })
 }
 
@@ -143,6 +150,7 @@ mod tests {
         assert_eq!(head.path, "/messages");
         assert_eq!(head.body_start, raw.len());
         assert_eq!(head.body_len, 0);
+        assert_eq!(head.host, Some("10.0.0.1"));
     }
 
     #[test]
