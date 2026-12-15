@@ -1,6 +1,6 @@
 # MP-3: the Rust MeshCore port oxymesh on the M2
 
-Date: 2026-12-14 (Pacific). Results of step MP-3 in [`docs/plan-m2-path.md`](../docs/plan-m2-path.md) (EFF-4, a Rust MeshCore port on the M2, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)). This file covers EFF-4 steps 1 to 4: the board test program, the M2 board file, and the port on the board. The offer of the board file to the port (AP-3) is open.
+Date: 2026-12-14 (Pacific). Results of step MP-3 in [`docs/plan-m2-path.md`](../docs/plan-m2-path.md) (EFF-4, a Rust MeshCore port on the M2, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)). This file covers EFF-4 steps 1 to 4: the board test program, the M2 board file, and the port on the board. The board file went to the port as [pull request 13](https://github.com/tduh42/oxymesh/pull/13) on 2026-12-14.
 
 ## Result
 
@@ -140,6 +140,27 @@ Limits:
 - The app did not add the repeater to its contact list by itself.
 - Open findings of the second review: dropped frames count as sent in the node's counters; the forced preset reaches the port's store on a later save; a short click can read as a long press if the main loop stalls for more than 600 ms.
 - Three commits came after the second review and had no review: the check that the last radio setup worked (part of LOC-3), the move of the two log lines, and the log line for a sent frame. The first of them ran with the transmitter on.
+
+### The clean branch on the M2
+
+Tested on 2026-12-14, from about 9:05 PM to 9:30 PM Pacific: the branch `m2-repeater` at `0f9e4b8`, the one in pull request 13. It has no local US edit, so it transmits on the radio settings it finds in the port's store. The steps put the US preset in the store first, with the transmitter off.
+
+1. Read the full flash twice. The two files differ in one byte of the NVS partition: the stock image ran between the reads.
+2. Erase the port's store partition. Flash the listen-only image of the section above (LOC-1 and LOC-2, with the transmitter off).
+3. On its console, send `set radio 910.525,62.5,7,5` and `set repeat off`, and set a new admin password.
+4. Flash the `rpt-m2` image of the clean branch with no erase. Read the console.
+5. Restore the stock image with `espflash write-bin` at 0x0.
+
+| ID | Result | Proof |
+|---|---|---|
+| M2R-10 | The listen-only image keeps the transmitter off and receives. | Serial lines `radio: 910525 kHz, 62500 Hz, SF 7, CR 5, 22 dBm` and `transmitter: off (listen only)`, then received packets and `listen only: dropped a N byte frame`. |
+| M2R-11 | `set radio` saves the settings. | Console `OK - reboot to apply`. In source, `set radio` saves the node settings (`crates/mc-server/src/console.rs`, `common`; `crates/mc-server/src/persist.rs`, `SavePrefs`). |
+| M2R-12 | The clean branch starts on the stored US preset. | Console after the flash: `get radio` gives `910.5250244,62.5,7,5`, `get repeat` gives `off`, and `ver` gives `v1.18.0-oxymesh`. |
+| M2R-13 | The clean branch answers `powersaving on` as its spec says. | Console `Board not supported`. |
+| M2R-14 | The clean branch sends its start advert. | Console `stats-packets`: `"sent":1`, `"direct_tx":1`, `"flood_tx":0`. No second radio checked this transmit. |
+| M2R-15 | The stock image comes back. | Its heap lines on the serial port, and the node joins Wi-Fi. |
+
+Not tested on the clean branch: the button, the LED, `poweroff`, a login and the room server role. The owner stopped the test before these steps.
 
 ## Before the first oxymesh flash
 
