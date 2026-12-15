@@ -95,7 +95,7 @@ These parts of the image are local edits for a test in the United States, and ar
 
 The port's own default settings are not changed. Its host checks (`scripts/ci.sh` without the fuzz and firmware parts) pass on the branch, and the firmware lints pass with each feature set.
 
-Two code reviews ran before the flash. All four findings are fixed in the branch.
+Two code reviews ran before the flash. The four findings below are fixed in the branch. Three lesser findings of the second review are open (the last list of this section).
 
 | Review | Finding |
 |---|---|
@@ -119,7 +119,7 @@ Two code reviews ran before the flash. All four findings are fixed in the branch
 | ID | Result | Proof |
 |---|---|---|
 | M2R-1 | The port starts on the M2. | Serial line `oxymesh on the M2: repeater`. No reset in the captures. |
-| M2R-2 | The import of OXY-4 works on the M2: the port reads the stock companion's key and name from the C++ file system. | Serial line `import: C++ node, 0 clients, 0 regions`. The console gives the stock node's name. |
+| M2R-2 | The import of OXY-4 works on the M2: the port reads the stock companion's key and name from the C++ file system. | Serial line `import: C++ node, 0 clients, 0 regions`. The console gives the stock node's name. The 32 bytes of the repeater ID in the port's banner occur one time in the stock backup, in the first block of the C++ file system. |
 | M2R-3 | The radio runs on the US preset. | Console `get radio`: `910.5250244,62.5,7,5`. Serial line `radio: 910525 kHz, 62500 Hz, SF 7, CR 5, 22 dBm`. |
 | M2R-4 | The port receives on the M2. | 11 lines `rx: packet N` in the first 40 seconds, RSSI from -96 to -103 dBm; 23 in a later 2 minutes. |
 | M2R-5 | The listen-only image keys no transmitter. | Each received packet is followed by `listen only: dropped a N byte frame` while forwarding is on. Read in source: the one transmit call (`firmware/esp32s3/src/sx126x.rs`, `transmit`) has one caller, behind the switch. |
@@ -138,6 +138,8 @@ Limits:
 - The node's clock starts at the build time. An advert sent before the clock is set carries an old time; no test checked if a receiver drops it.
 - Log lines written just before the console takes UART0 are lost. The board file logs the radio settings after that point.
 - The app did not add the repeater to its contact list by itself.
+- Open findings of the second review: dropped frames count as sent in the node's counters; the forced preset reaches the port's store on a later save; a short click can read as a long press if the main loop stalls for more than 600 ms.
+- Three commits came after the second review and had no review: the check that the last radio setup worked (part of LOC-3), the move of the two log lines, and the log line for a sent frame. The first of them ran with the transmitter on.
 
 ## Before the first oxymesh flash
 
