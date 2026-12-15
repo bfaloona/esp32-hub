@@ -1,5 +1,5 @@
 # RT-3: Rust on the ESP32-P4
-Status: research done 2026-12-12, not tried on the board.
+Status: research done 2026-12-12. Board read 2026-12-15 (section 7): chip revision v1.3, so the esp-hal path does not run on the board in hand.
 
 Question: does Rust work on the ESP32-P4 for display, touch, SD and Wi-Fi through the ESP32-C6? The answer decides the Rust stack for the display board (Elecrow CrowPanel Advanced 7", ESP32-P4).
 
@@ -183,6 +183,8 @@ Sources for CON-4:
 
 ### Recommendation
 
+Superseded for the board in hand: RISK-1 (chip revision below v3.0) happened (section 7). The recommendation below holds only for a board with chip revision v3.0 or later.
+
 Use esp-hal (no_std) + Embassy for the display board in POC-2, and leave Wi-Fi on the display board out of POC-2.
 
 | Reason | Source |
@@ -214,3 +216,52 @@ Needs the display board (POC-2).
 5. If the revision is below v3.0, stop the esp-hal path and build Elecrow's Lesson07 C example as the baseline for the fallback.
 
 Desk work that does not need the board: the V2.0 schematic read for CON-1 to CON-3 is done (2026-12-12, "Schematic check"). Still to read: the DSI PHY supply (on-chip LDO or a board regulator), and whether the board has an external 32 kHz crystal (AR2026-004 row above).
+
+## 7. The board in hand (2026-12-15)
+
+The display board was connected over USB to its CH340K serial chip (UART0) on 2026-12-15. Nothing was written to the ESP32-C6.
+
+### Facts read from the board
+
+| Item | Value | Source |
+|---|---|---|
+| Chip | ESP32-P4, **revision v1.3**, 40 MHz crystal | `espflash board-info` (espflash 4.7.0) |
+| Flash | 16 MB | `espflash board-info` |
+| PSRAM | 32 MB, 200 MHz | factory firmware boot log |
+| Board version | "Hardware=V1.2" | factory firmware boot log. The silkscreen was not read. |
+| Factory firmware | "Demo_for_P4", ESP-IDF v5.5.2, built for chip revisions v0.1 to v1.99; LVGL; EK79007 panel over MIPI-DSI; GT911 touch found (ID "911") | factory firmware boot log |
+| Backlight | The factory firmware logs "ledc: GPIO 31 is not usable, maybe conflict with others". | factory firmware boot log |
+
+CON-4 (board version) result: the board is V1.x with a v1.3 chip, as the schematic check predicted. Espressif plans the end of life of revision v1.3 (PCN202600801, under "Sources for CON-4").
+
+### Effect on section 6
+
+- RISK-1 happened: esp-hal does not run on this chip. The fallback (std path with C components) is the path for this board.
+- First proof steps 1 and 2: done, except the silkscreen. Steps 3 and 4 do not apply. Step 5: done with Elecrow's Lesson09 (LVGL), not Lesson07.
+- Choosing a board with a v3.x chip (likely V2.0) would bring the esp-hal path back. That is decision PD-1, keep or exchange the display board (`docs/roadmap.md`).
+
+### What ran on the board
+
+| Run | Result | Proof |
+|---|---|---|
+| Elecrow V1.0 Lesson09 (LVGL, two buttons), unchanged, built with ESP-IDF v5.5.2 | Boot log clean: LDO, I2C, GT911, LCD and backlight init. The build selects `CONFIG_ESP32P4_SELECTS_REV_LESS_V3`, chip revision min 0.1, max 1.99. | serial boot log |
+| A test screen built on Lesson09's board files: counter buttons, a switch, a backlight slider and a touch pad | 47 touch events in 2 minutes, logged with coordinates: button taps, switch on and off, pad press, drag and release. No errors after init. | serial log, `ui:` lines |
+| Backlight slider (LEDC PWM on GPIO31) | Each change returned `ESP_OK` (41 % to 100 %). Visible dimming not yet confirmed by eye. | serial log |
+
+Both builds log `esp_lcd_panel_swap_xy(50): swap_xy is not supported by this panel`; the factory firmware logs it too, and the screen still runs.
+
+### Answers to open desk questions
+
+- DSI PHY supply: Elecrow's V1.0 Lesson09 powers it from on-chip LDO3 at 2500 mV and also sets LDO4 to 3300 mV (`main/main.c`, `system_init`). The factory log says "MIPI DSI PHY Powered on". This updates step 4 above, which was based on Lesson07.
+- External 32 kHz crystal: still open. It matters only for revision v3.2 (Espressif advisory AR2026-004), not for this chip.
+
+### Toolchain used
+
+ESP-IDF v5.5.2 (the factory firmware's version), RISC-V GCC 14.2.0, `idf.py` with cmake and ninja from Homebrew. `idf.py set-target` resets a project's `sdkconfig` to the defaults and drops Elecrow's settings; build Elecrow projects without it.
+
+### Still open
+
+- The board version on the silkscreen.
+- Backlight dimming and screen drawing, confirmed by eye.
+- The Rust std path (esp-idf-sys with Elecrow's C panel and touch drivers): not tried.
+- The C6 firmware version and its SDIO mode.
