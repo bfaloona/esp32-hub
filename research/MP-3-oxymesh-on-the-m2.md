@@ -1,6 +1,6 @@
 # MP-3: the Rust MeshCore port oxymesh on the M2
 
-Date: 2026-12-14 (Pacific). Results of step MP-3 in [`docs/plan-m2-path.md`](../docs/plan-m2-path.md) (EFF-4, a Rust MeshCore port on the M2, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)). This file covers EFF-4 step 1 and the desk half of step 2. Steps 3 to 6 are open.
+Date: 2026-12-14 (Pacific). Results of step MP-3 in [`docs/plan-m2-path.md`](../docs/plan-m2-path.md) (EFF-4, a Rust MeshCore port on the M2, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)). This file covers EFF-4 steps 1 to 4: the board test program, the M2 board file, and the port on the board. The offer of the board file to the port (AP-3) is open.
 
 ## Result
 
@@ -8,7 +8,7 @@ The port needs no esp-hal version move. The board test program starts on the M2 
 
 The port `tduh42/oxymesh` locks esp-hal 1.2.2, and its CI pins esp toolchain 1.97.0.0. Its M5 repeater builds unchanged on that toolchain on this Mac.
 
-No oxymesh image is flashed yet. The port's default radio settings are the EU preset, so its source needs a patch first (OXY-3).
+oxymesh runs on the M2 as a repeater. It starts, takes the stock node's key and name, receives packets from the local mesh, and a second radio decodes its advert (section "oxymesh on the M2"). The stopping point of MP-3 is met. The port's default radio settings are the EU preset (OXY-3), so the test image forces the US preset with a local edit.
 
 How each claim is marked: a fact from the port's source has a path in the port. **[I]** is an inference of this file.
 
@@ -19,7 +19,7 @@ How each claim is marked: a fact from the port's source has a path in the port. 
 | Board | ThinkNode M2 (ESP32-S3, 4 MB flash, chip revision v0.2), with the stock MeshCore Wi-Fi companion before and after the test. |
 | Backup (XR-7) | The full 4 MB flash, read twice with the same hash, in a file outside git (XR-4). |
 | Test program | The read-only board test program of BRD-11. It prints seven `STEP` lines at start, then one block of readings in each round. It sends no radio command that transmits. Outside git. |
-| Port | `tduh42/oxymesh`, commit `c19a7e0` (2026-11-30), a local clone with no edit. |
+| Port | `tduh42/oxymesh`, commit `c19a7e0` (2026-11-30), a local clone. The toolchain test and the desk findings use it with no edit. The image for the board comes from a local branch on that commit. |
 | Toolchains | `esp` 1.100.0.0 (rustc 1.100.0-nightly, 2026-11-16) and `esp` 1.97.0.0 (rustc 1.97.0-nightly, 2026-07-08). Both came with the same linker package, `xtensa-esp-elf` 16.1.0_20260609. |
 | Flash | `espflash flash --chip esp32s3`, with the bootloader that espflash brings. |
 | Capture | 30 seconds of serial output after a reset, for each image. |
@@ -75,9 +75,74 @@ Not known: the fault that stops TCH-4 after it links. Not tested: esp-hal 1.3.0 
 | OXY-8 | The radio code has the image calibration band for 902 to 928 MHz, and the stored settings have no range check on the frequency. | `firmware/esp32s3/src/sx126x.rs:434-440`, `crates/mc-node/src/persist.rs:180` |
 | OXY-7 | The unchanged M5 repeater `rpt-m5` builds in release mode on esp toolchain 1.97.0.0 on this Mac. | Build output |
 
-OXY-4 changes one line of the plan. The plan says that a Rust image in place of a MeshCore image loses the node's settings and key pair. With oxymesh, a repeater on the M2 would likely take the stock companion's key and radio settings **[I]**. The node would then show as a repeater under the same key. Not tested on the board.
+OXY-4 changes one line of the plan. The plan said that a Rust image in place of a MeshCore image loses the node's settings and key pair. With oxymesh, a repeater on the M2 takes the stock node's key and name, and the node shows as a repeater under the same key (M2R-2, M2R-8). Not shown: that the radio settings come from the import, because the test image forces them.
+
+## oxymesh on the M2
+
+Tested on 2026-12-14, from about 5:35 PM to 6:14 PM Pacific. The stock image was on the board before and after.
+
+### The image
+
+The M2 board file is new and local: a branch of the clone, 10 commits on `c19a7e0`, not pushed. It has the radio (an SX1262 with DIO2 as the RF switch and a 3.3 V TCXO on DIO3), the text console on UART0, the function button and the LED. It has no code for the screen, the battery, the buzzer, light sleep or power off, so the screen stays blank.
+
+These parts of the image are local edits for a test in the United States, and are not for the port:
+
+| ID | Local edit |
+|---|---|
+| LOC-1 | A build feature forces 910.525 MHz, 62.5 kHz, SF 7, CR 5 after the settings load. |
+| LOC-2 | The M2 image never keys the transmitter unless a second build feature is set. Each frame that is due is dropped with a log line. |
+| LOC-3 | With the transmitter on, each frame is checked at the transmit site: the occupied band must lie inside 902 to 928 MHz, and the last radio setup must have worked. A console command can retune the radio after the start, so a check at the start is not enough. |
+
+The port's own default settings are not changed. Its host checks (`scripts/ci.sh` without the fuzz and firmware parts) pass on the branch, and the firmware lints pass with each feature set.
+
+Two code reviews ran before the flash. All four findings are fixed in the branch.
+
+| Review | Finding |
+|---|---|
+| First | A long press did nothing on a board with no code for the screen. |
+| First | A change of the port's defaults broke its host tests. |
+| First | A build without the test feature could transmit on any stored frequency. |
+| Second | A failed radio setup could leave the chip on an earlier frequency while the band check read the new one. |
+
+### Procedure
+
+1. Read a new backup of the full flash, twice (XR-7).
+2. Erase the port's store partition (0x1D0000, length 0xC0000).
+3. Flash the listen-only image with `espflash flash --chip esp32s3 --partition-table` and the port's `partitions.csv`.
+4. Read the start-up lines and the console command `get radio`.
+5. Set a random admin password on the console. Send `set repeat off` on the console. Flash the same listen-only image again with no erase. Count the frames it drops in 2 minutes.
+6. Flash the image with the transmitter on, with no erase. Set the node's clock (`time`). Send a zero-hop advert (`advert.zerohop`).
+7. Restore the stock image with `espflash write-bin` at 0x0.
+
+### Results
+
+| ID | Result | Proof |
+|---|---|---|
+| M2R-1 | The port starts on the M2. | Serial line `oxymesh on the M2: repeater`. No reset in the captures. |
+| M2R-2 | The import of OXY-4 works on the M2: the port reads the stock companion's key and name from the C++ file system. | Serial line `import: C++ node, 0 clients, 0 regions`. The console gives the stock node's name. |
+| M2R-3 | The radio runs on the US preset. | Console `get radio`: `910.5250244,62.5,7,5`. Serial line `radio: 910525 kHz, 62500 Hz, SF 7, CR 5, 22 dBm`. |
+| M2R-4 | The port receives on the M2. | 11 lines `rx: packet N` in the first 40 seconds, RSSI from -96 to -103 dBm; 23 in a later 2 minutes. |
+| M2R-5 | The listen-only image keys no transmitter. | Each received packet is followed by `listen only: dropped a N byte frame` while forwarding is on. Read in source: the one transmit call (`firmware/esp32s3/src/sx126x.rs`, `transmit`) has one caller, behind the switch. |
+| M2R-6 | With forwarding off, the node wants to send one frame in 2 minutes: the start-up advert (115 bytes). | The second listen-only capture. The console gives `advert.interval` 0 and `flood.advert.interval` 47 after the import. |
+| M2R-7 | The settings in the port's store survive a flash with no erase. | `get repeat` gives `off` after the second flash. |
+| M2R-8 | The port transmits on the M2, and a second radio decodes it. | Serial `transmitter: on, 902 to 928 MHz only` and `tx: frame started` after `advert.zerohop` at 6:10 PM. The owner's phone app, through a BLE LoRa device, lists the node under "Discover Contacts" as a repeater, last heard 6:10 PM. The owner's report; no screenshot. |
+| M2R-9 | The stock image comes back. | After `write-bin` of the backup, the serial output has the stock image's heap lines and no oxymesh line, and the node joins Wi-Fi. |
+
+M2R-8 also closes BRD-14 in the pins file for the hardware: the M2's transmit path works. It does not show a transmit by the stock image.
+
+Limits:
+
+- The received packets of M2R-4 are traffic of the local mesh. No message of the owner's was sent during the test, and a repeater does not decode channel messages.
+- GPIO48 stays low, as MeshCore's M2 target leaves it. Receive and transmit both work at that level. GPIO48 high was not tested.
+- Not tested: forwarding with the transmitter on, a login, the button and the LED, a run longer than a few minutes, transmit power, and the port's room server role.
+- The node's clock starts at the build time. An advert sent before the clock is set carries an old time; no test checked if a receiver drops it.
+- Log lines written just before the console takes UART0 are lost. The board file logs the radio settings after that point.
+- The app did not add the repeater to its contact list by itself.
 
 ## Before the first oxymesh flash
+
+This list is the state before the test above. Items 1 and 3 changed: the defaults stay as the port has them, and the forced preset and the transmitter switch are build features (LOC-1 to LOC-3).
+
 
 1. Patch both default settings of OXY-3 in the clone to the US preset. Do not rely on the import of OXY-4 for the frequency.
 2. Read the port's start-up path for each place that sets the radio, as for the forks of MP-2.

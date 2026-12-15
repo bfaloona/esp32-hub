@@ -92,14 +92,14 @@ Goal: run `tduh42/oxymesh` on the M2, then offer the M2 board to that project. T
 | Field | Content |
 |---|---|
 | Repository | A local clone of oxymesh first (XR-1). A public fork when a push is needed (AP-2, XR-6). |
-| Start conditions | SH-1 is done for the image on the board. A Rust image in place of a MeshCore image loses the node's settings and key pair. |
+| Start conditions | SH-1 is done for the image on the board. A Rust image in place of a MeshCore image can lose the node's settings and key pair. oxymesh keeps the key: it imports the stock node's key and name (result of 2026-12-14). Not shown: that the radio settings come from the import. |
 | First step | Build the board test program on esp-hal 1.2.2 and on 1.1.2, and flash each. The program is in `local/m2-probe/` (git-ignored). The result says if the port needs a version move. This step can run before MP-2 ends, when the board is free. |
 | Order | RT-15, EFF-4, steps 1 to 6. |
 | Stopping point | The port's start-up line on the M2's serial port, then one received packet in the log on the US preset. |
 | Proof | The two serial log lines. |
 | Stop rule | The port does not build on the esp-hal 1.3.0 version set after a day, or the port's author declines the board. |
 | A session leaves | Commits in the clone or the fork. The results file in this repo, with the esp-hal versions that start on the M2. The text of the issue (AP-3). |
-| Result so far, 2026-12-14 | The first step is done. The board test program starts on esp-hal 1.2.2, 1.2.3 and 1.1.2 when the esp toolchain is version 1.97.0.0, the version that the port's CI pins. On toolchain 1.100.0.0 the 1.2.3 image does not start, and 1.2.2 does not link. So the port needs no version move, and the stop rule on the 1.3.0 version set does not apply. The port's default radio settings are the EU preset, and at its first start it likely imports the stock node's key and settings (read in source, not tested on the board). The first needs a patch in the clone, and the second needs the owner's decision, before a flash. Details: [`research/MP-3-oxymesh-on-the-m2.md`](../research/MP-3-oxymesh-on-the-m2.md). |
+| Result so far, 2026-12-14 | The first step is done. The board test program starts on esp-hal 1.2.2, 1.2.3 and 1.1.2 when the esp toolchain is version 1.97.0.0, the version that the port's CI pins. On toolchain 1.100.0.0 the 1.2.3 image does not start, and 1.2.2 does not link. So the port needs no version move, and the stop rule on the 1.3.0 version set does not apply. The port's default radio settings are the EU preset, and at its first start it likely imports the stock node's key and settings (read in source, not tested on the board). The first needs a patch in the clone, and the second needs the owner's decision, before a flash. Later on 2026-12-14, the stopping point was met: oxymesh starts on the M2 as a repeater with a new, local M2 board file, imports the stock node's key and name, receives mesh packets on the US preset, and a second radio decodes its advert. The stock image is back on the board. Open: the offer of the board file to the port (AP-2, AP-3). Details: [`research/MP-3-oxymesh-on-the-m2.md`](../research/MP-3-oxymesh-on-the-m2.md). |
 
 ## MP-4: the repo's Rust hub on the M2
 
