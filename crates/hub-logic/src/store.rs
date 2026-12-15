@@ -5,7 +5,7 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::meshcore::{Advert, GroupText, NodeKind};
+use crate::heard::{MessageHeard, NodeHeard, NodeKind};
 
 pub const MAX_MESSAGES: usize = 50;
 pub const MAX_NODES: usize = 32;
@@ -39,7 +39,7 @@ pub struct Store {
 impl Store {
     /// Store a message. Returns false for a copy of a stored message: a flooded packet
     /// reaches the hub once per repeater path.
-    pub fn add_message(&mut self, message: GroupText, hops: u8, uptime_s: u32) -> bool {
+    pub fn add_message(&mut self, message: MessageHeard, hops: u8, uptime_s: u32) -> bool {
         let duplicate = self.messages.iter().any(|m| {
             m.sent_unix == message.sent_unix && m.sender == message.sender && m.text == message.text
         });
@@ -62,7 +62,7 @@ impl Store {
     }
 
     /// Record a node from its advert. Returns true when the node is new.
-    pub fn add_node(&mut self, advert: Advert, uptime_s: u32) -> bool {
+    pub fn add_node(&mut self, advert: NodeHeard, uptime_s: u32) -> bool {
         if let Some(node) = self
             .nodes
             .iter_mut()
@@ -118,8 +118,8 @@ mod tests {
     use super::*;
     use alloc::format;
 
-    fn text(n: u32) -> GroupText {
-        GroupText {
+    fn text(n: u32) -> MessageHeard {
+        MessageHeard {
             sent_unix: n,
             sender: "Wren".into(),
             text: format!("message {n}"),
@@ -135,8 +135,8 @@ mod tests {
         store
     }
 
-    fn advert(key: u8, name: &str) -> Advert {
-        Advert {
+    fn advert(key: u8, name: &str) -> NodeHeard {
+        NodeHeard {
             public_key: [key; 32],
             kind: NodeKind::Repeater,
             name: name.into(),

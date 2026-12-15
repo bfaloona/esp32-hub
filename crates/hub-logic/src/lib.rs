@@ -10,6 +10,7 @@ extern crate alloc;
 
 pub mod board;
 pub mod events;
+pub mod heard;
 pub mod http;
 pub mod meshcore;
 pub mod pages;
@@ -22,7 +23,7 @@ use alloc::vec::Vec;
 
 use board::{Board, Part};
 use events::{Area, Event, EventLog};
-use meshcore::Payload;
+use heard::Heard;
 pub use pages::{Method, Request, Response};
 use store::Store;
 
@@ -122,28 +123,27 @@ impl Hub {
         self.logged_screen = lines;
     }
 
-    /// Hand the hub one packet as it came off the radio.
+    /// Hand the hub one packet as it came off the radio, read with the hub's own parser.
     pub fn on_packet(&mut self, bytes: &[u8]) {
+        let (hops, heard) = meshcore::heard(bytes);
+        self.on_heard(bytes.len(), hops, heard);
+    }
+
+    /// Hand the hub what a parser read from one packet of `size` bytes.
+    pub fn on_heard(&mut self, size: usize, hops: u8, heard: Heard) {
         if !self.board.is_on(Part::Radio) {
             return;
         }
-        self.read_packet(bytes);
+        self.read_heard(size, hops, heard);
         self.log_screen_change();
     }
 
-    fn read_packet(&mut self, bytes: &[u8]) {
-        let size = bytes.len();
-        let packet = match meshcore::parse(bytes, &meshcore::PUBLIC_CHANNEL_KEY) {
-            Ok(packet) => packet,
-            Err(error) => {
-                let why = error.explain();
+    fn read_heard(&mut self, size: usize, hops: u8, heard: Heard) {
+        match heard {
+            Heard::Dropped(why) => {
                 self.log(Area::Radio, format!("heard {size} bytes, dropped: {why}"));
-                return;
             }
-        };
-        let hops = packet.hops;
-        match packet.payload {
-            Payload::GroupText(message) => {
+            Heard::Message(message) => {
                 self.log(
                     Area::Radio,
                     format!(
@@ -166,7 +166,7 @@ impl Hub {
                     );
                 }
             }
-            Payload::Advert(advert) => {
+            Heard::Node(advert) => {
                 let name = clip(&advert.name, 24);
                 let kind = advert.kind.label();
                 self.log(
@@ -178,7 +178,7 @@ impl Hub {
                     self.log(Area::Store, format!("new node {name}, {count} nodes heard"));
                 }
             }
-            Payload::Other(kind) => {
+            Heard::Other(kind) => {
                 self.log(
                     Area::Radio,
                     format!("heard {size} bytes: packet type {kind}, not used by the hub"),

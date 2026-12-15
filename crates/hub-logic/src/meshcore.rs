@@ -3,8 +3,6 @@
 //! Format source: meshcore-dev/MeshCore `docs/packet_format.md` and `docs/payloads.md`.
 //! See `research/RT-4-meshcore-rust-reuse.md` for the commit, the key and the test packets.
 
-use alloc::borrow::Cow;
-use alloc::string::String;
 #[cfg(any(test, feature = "sim"))]
 use alloc::vec::Vec;
 
@@ -13,7 +11,7 @@ use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-use crate::text::{Kind, neutralize};
+use crate::heard::{Heard, MessageHeard, NodeHeard};
 
 /// The key of the MeshCore public channel. It is public by design.
 pub const PUBLIC_CHANNEL_KEY: [u8; 16] = [
@@ -71,29 +69,10 @@ const BLOCK_SIZE: usize = 16;
 const PUBLIC_KEY_SIZE: usize = 32;
 const SIGNATURE_SIZE: usize = 64;
 
-/// The longest node or sender name the hub keeps, in bytes. Upstream holds a name in
-/// `MAX_ADVERT_DATA_SIZE` (32) bytes, `src/MeshCore.h` in meshcore-dev/MeshCore.
-pub const MAX_NAME_BYTES: usize = 32;
-/// The longest message text the hub keeps, in bytes. Upstream's group data is at most
-/// `MAX_GROUP_DATA_LENGTH` (165) bytes, 5 of them timestamp and flags.
-pub const MAX_TEXT_BYTES: usize = 160;
-
-/// Keep at most `max` bytes of `text`, cut on a character boundary, with no spare capacity.
-/// The cap applies after decoding: each invalid byte from the radio becomes 3 bytes.
-fn capped(text: &str, max: usize) -> String {
-    String::from(&text[..text.floor_char_boundary(max)])
-}
-
-/// Text from the radio up to its first zero byte, which ends it. Invalid UTF-8 becomes U+FFFD.
-fn text_before_zero(bytes: &[u8]) -> Cow<'_, str> {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end])
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum Payload {
-    GroupText(GroupText),
-    Advert(Advert),
+    Message(MessageHeard),
+    Node(NodeHeard),
     /// A packet type the hub does not read. The value is the MeshCore payload type.
     Other(u8),
 }
@@ -103,44 +82,6 @@ pub struct Packet {
     /// How many repeaters passed the packet on before the hub heard it.
     pub hops: u8,
     pub payload: Payload,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct GroupText {
-    /// Unix time from the sender's clock. Not verified.
-    pub sent_unix: u32,
-    /// The name the sender typed. Not verified: group messages carry no signature.
-    pub sender: String,
-    pub text: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NodeKind {
-    Chat,
-    Repeater,
-    RoomServer,
-    Sensor,
-    Unknown,
-}
-
-impl NodeKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            NodeKind::Chat => "chat node",
-            NodeKind::Repeater => "repeater",
-            NodeKind::RoomServer => "room server",
-            NodeKind::Sensor => "sensor",
-            NodeKind::Unknown => "unknown type",
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct Advert {
-    pub public_key: [u8; PUBLIC_KEY_SIZE],
-    pub kind: NodeKind,
-    /// Empty when the advert has no name.
-    pub name: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -169,6 +110,21 @@ impl ParseError {
             ParseError::NotPlainText => "it is not a plain text message",
             ParseError::Unsupported => "it uses a packet format the hub does not know",
         }
+    }
+}
+
+/// What the hub heard in one packet, and over how many hops, with the hub's own parser.
+pub fn heard(bytes: &[u8]) -> (u8, Heard) {
+    match parse(bytes, &PUBLIC_CHANNEL_KEY) {
+        Ok(Packet { hops, payload }) => (
+            hops,
+            match payload {
+                Payload::Message(message) => Heard::Message(message),
+                Payload::Node(node) => Heard::Node(node),
+                Payload::Other(kind) => Heard::Other(kind),
+            },
+        ),
+        Err(error) => (0, Heard::Dropped(error.explain())),
     }
 }
 
@@ -203,8 +159,8 @@ pub fn parse(bytes: &[u8], channel_key: &[u8; 16]) -> Result<Packet, ParseError>
     let hops = if route_type <= 1 { path_entries } else { 0 };
 
     let payload = match payload_type {
-        PAYLOAD_TYPE_GROUP_TEXT => Payload::GroupText(parse_group_text(payload, channel_key)?),
-        PAYLOAD_TYPE_ADVERT => Payload::Advert(parse_advert(payload)?),
+        PAYLOAD_TYPE_GROUP_TEXT => Payload::Message(parse_group_text(payload, channel_key)?),
+        PAYLOAD_TYPE_ADVERT => Payload::Node(parse_advert(payload)?),
         other => Payload::Other(other),
     };
     Ok(Packet { hops, payload })
@@ -228,7 +184,7 @@ fn mac(channel_key: &[u8; 16], ciphertext: &[u8]) -> [u8; MAC_SIZE] {
     [digest[0], digest[1]]
 }
 
-fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<GroupText, ParseError> {
+fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<MessageHeard, ParseError> {
     let (&hash, rest) = payload.split_first().ok_or(ParseError::TooShort)?;
     if hash != channel_hash(channel_key) {
         return Err(ParseError::OtherChannel);
@@ -256,38 +212,23 @@ fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<GroupText,
     if flags >> 2 != 0 {
         return Err(ParseError::NotPlainText);
     }
-    let text = text_before_zero(text);
-    let (sender, text) = text.split_once(": ").unwrap_or(("", &text));
-    let sender = neutralize(sender, Kind::Line);
-    let text = neutralize(text, Kind::Message);
-    let (sender, text) = (
-        capped(&sender, MAX_NAME_BYTES),
-        capped(&text, MAX_TEXT_BYTES),
-    );
-    Ok(GroupText {
-        sent_unix: u32::from_le_bytes(timestamp.try_into().expect("4 bytes")),
-        sender,
+    Ok(MessageHeard::from_plain(
+        u32::from_le_bytes(timestamp.try_into().expect("4 bytes")),
         text,
-    })
+    ))
 }
 
 /// Read an advert. The signature is not checked in POC-1, so a node name is a claim, not a fact.
-fn parse_advert(payload: &[u8]) -> Result<Advert, ParseError> {
+fn parse_advert(payload: &[u8]) -> Result<NodeHeard, ParseError> {
     let (public_key, rest) = payload
         .split_at_checked(PUBLIC_KEY_SIZE)
         .ok_or(ParseError::TooShort)?;
     let app_data = rest.get(4 + SIGNATURE_SIZE..).ok_or(ParseError::TooShort)?;
 
-    let mut name = String::new();
-    let mut kind = NodeKind::Unknown;
+    let mut kind = 0;
+    let mut name = None;
     if let Some((&flags, mut rest)) = app_data.split_first() {
-        kind = match flags & 0x0f {
-            1 => NodeKind::Chat,
-            2 => NodeKind::Repeater,
-            3 => NodeKind::RoomServer,
-            4 => NodeKind::Sensor,
-            _ => NodeKind::Unknown,
-        };
+        kind = flags & 0x0f;
         // Optional fields before the name: location (8 bytes), two reserved fields (2 bytes each).
         for (flag, size) in [(0x10, 8), (0x20, 2), (0x40, 2)] {
             if flags & flag != 0 {
@@ -295,17 +236,14 @@ fn parse_advert(payload: &[u8]) -> Result<Advert, ParseError> {
             }
         }
         if flags & 0x80 != 0 {
-            name = capped(
-                &neutralize(&text_before_zero(rest), Kind::Line),
-                MAX_NAME_BYTES,
-            );
+            name = Some(rest);
         }
     }
-    Ok(Advert {
-        public_key: public_key.try_into().expect("32 bytes"),
+    Ok(NodeHeard::new(
+        public_key.try_into().expect("32 bytes"),
         kind,
         name,
-    })
+    ))
 }
 
 /// Build a group text packet. Only the simulator and the tests use this: the hub has no
@@ -365,6 +303,8 @@ pub fn encode_advert(public_key: &[u8; 32], sent_unix: u32, kind: u8, name: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::heard::{MAX_NAME_BYTES, MAX_TEXT_BYTES, NodeKind};
+    use alloc::string::String;
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
@@ -382,7 +322,7 @@ mod tests {
     fn parses_a_real_public_channel_message() {
         let packet = parse(&hex(REAL_GROUP_TEXT), &PUBLIC_CHANNEL_KEY).unwrap();
         assert_eq!(packet.hops, 0);
-        let Payload::GroupText(message) = packet.payload else {
+        let Payload::Message(message) = packet.payload else {
             panic!("not a group text");
         };
         assert_eq!(message.sent_unix, 1_758_484_279);
@@ -400,7 +340,7 @@ mod tests {
         packet.extend_from_slice(&[0; 8]);
         packet.extend_from_slice("Cedar Relay".as_bytes());
 
-        let Payload::Advert(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
+        let Payload::Node(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
             panic!("not an advert");
         };
         assert_eq!(advert.public_key, [0xab; 32]);
@@ -466,12 +406,11 @@ mod tests {
         );
     }
 
-    fn group_text_of(plain_text: &[u8]) -> GroupText {
+    fn group_text_of(plain_text: &[u8]) -> MessageHeard {
         let mut plain = alloc::vec![1, 0, 0, 0, 0];
         plain.extend_from_slice(plain_text);
         let packet = seal_group_payload(&PUBLIC_CHANNEL_KEY, &plain, &[]);
-        let Payload::GroupText(message) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload
-        else {
+        let Payload::Message(message) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
             panic!("not a group text");
         };
         message
@@ -537,7 +476,7 @@ mod tests {
     fn advert_name(name_bytes: &[u8]) -> String {
         let mut packet = encode_advert(&[1; 32], 1, 1, "");
         packet.extend_from_slice(name_bytes);
-        let Payload::Advert(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
+        let Payload::Node(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
             panic!("not an advert");
         };
         advert.name
@@ -560,7 +499,7 @@ mod tests {
             parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap(),
             Packet {
                 hops: 2,
-                payload: Payload::GroupText(GroupText {
+                payload: Payload::Message(MessageHeard {
                     sent_unix: 42,
                     sender: "Juniper".into(),
                     text: "Radio check".into(),

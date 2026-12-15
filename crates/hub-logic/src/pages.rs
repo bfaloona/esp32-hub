@@ -746,9 +746,8 @@ fn switch_part(hub: &mut Hub, body: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meshcore::{
-        MAX_NAME_BYTES, MAX_TEXT_BYTES, PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text,
-    };
+    use crate::heard::{MAX_NAME_BYTES, MAX_TEXT_BYTES};
+    use crate::meshcore::{PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text};
     use crate::store::{MAX_MESSAGES, MAX_NODES};
     use crate::test_hub as hub;
     use rstest::rstest;
