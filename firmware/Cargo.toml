@@ -21,6 +21,7 @@ teaching = []
 
 [dependencies]
 hub-logic = { path = "../crates/hub-logic" }
+hub-mcair = { path = "../crates/hub-mcair" }
 
 # Version set from esp-generate 2.0.0 (2026-12-12).
 # Exactly 1.2.2: an esp-hal 1.2.3 image did not start on the ThinkNode M2 (research/MP-3).

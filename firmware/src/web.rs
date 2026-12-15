@@ -4,25 +4,22 @@
 //! Built on the esp-radio access point example at tag `esp-radio-v1.0.0-beta.1`
 //! (esp-rs/esp-hal, `examples/wifi/embassy_access_point`, MIT or Apache-2.0).
 
-use core::cell::RefCell;
 use core::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 
 use embassy_executor::Spawner;
 use embassy_net::tcp::TcpSocket;
 use embassy_net::{IpListenEndpoint, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
-use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer};
 use embedded_io_async::Write;
 use esp_hal::peripherals::WIFI;
 use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
 use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController};
+use hub_logic::Request;
 use hub_logic::http::{HeadError, MAX_BODY_BYTES, MAX_HEAD_BYTES, parse_head};
-use hub_logic::{Hub, Request};
+
+use crate::SharedHub;
 use log::{info, warn};
 use static_cell::StaticCell;
-
-pub type SharedHub = Mutex<CriticalSectionRawMutex, RefCell<Option<Hub>>>;
 
 /// The network name. Open, no password (PD-8 in docs/roadmap.md keeps that the default).
 const SSID: &str = "esp32-hub";

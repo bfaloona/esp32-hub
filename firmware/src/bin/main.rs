@@ -3,8 +3,8 @@
 //! This file holds hardware code only. Everything the hub decides is in `hub-logic`, the
 //! same crate the Mac simulator runs.
 //!
-//! State: the board opens its own hotspot and serves the hub's pages. The radio, the
-//! screen and the battery are still stubs.
+//! State: the board listens on the radio, opens its own hotspot and serves the hub's pages.
+//! The screen and the battery are still stubs.
 
 #![no_std]
 #![no_main]
@@ -21,9 +21,13 @@ use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
 use esp_hal::rng::Rng;
+use esp_hal::spi::Mode;
+use esp_hal::spi::master::{Config as SpiConfig, Spi};
+use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
-use hub_firmware::web::{self, SharedHub};
+use hub_firmware::{SharedHub, radio, web};
 use hub_logic::events::Area;
 use hub_logic::{Config, Hub};
 use log::info;
@@ -61,7 +65,7 @@ async fn main(spawner: Spawner) -> ! {
     HUB.lock(|cell| cell.replace(Some(hub)));
 
     info!(
-        "Hub core board firmware: hotspot and pages; radio, screen and battery not yet connected"
+        "Hub core board firmware: radio (receive only), hotspot and pages; no screen or battery yet"
     );
     for area in Area::ALL {
         info!("  {:<7} {}", area.label(), area.explain());
@@ -70,6 +74,29 @@ async fn main(spawner: Spawner) -> ! {
     let rng = Rng::new();
     let seed = u64::from(rng.random()) << 32 | u64::from(rng.random());
     web::start(&spawner, peripherals.WIFI, seed, &HUB);
+
+    // MeshCore's M2 target makes GPIO48 an output and never writes it, so it stays low.
+    // Keep it so: the board's use of the pin is not known (research/POC-1b, PROB-2).
+    let out = OutputConfig::default();
+    let _gpio48 = Output::new(peripherals.GPIO48, Level::Low, out);
+    let spi = Spi::new(
+        peripherals.SPI2,
+        SpiConfig::default()
+            .with_frequency(Rate::from_mhz(8))
+            .with_mode(Mode::_0),
+    )
+    .expect("SPI starts")
+    .with_sck(peripherals.GPIO12)
+    .with_mosi(peripherals.GPIO11)
+    .with_miso(peripherals.GPIO13);
+    let pins = radio::Pins {
+        spi,
+        nss: Output::new(peripherals.GPIO10, Level::High, out),
+        reset: Output::new(peripherals.GPIO21, Level::High, out),
+        busy: Input::new(peripherals.GPIO14, InputConfig::default()),
+        dio1: Input::new(peripherals.GPIO3, InputConfig::default()),
+    };
+    spawner.spawn(radio::listen(pins, &HUB).expect("task slot"));
     log_heap();
 
     let started = Instant::now();
@@ -81,9 +108,6 @@ async fn main(spawner: Spawner) -> ! {
             let mut cell = cell.borrow_mut();
             let hub = cell.as_mut()?;
             hub.tick(uptime_s);
-            if let Some(packet) = radio_receive() {
-                hub.on_packet(packet);
-            }
             hub.set_battery_percent(battery);
             draw_screen(hub);
             Some(hub.take_new_events())
@@ -107,11 +131,6 @@ fn log_heap() {
         esp_alloc::HEAP.free(),
         esp_alloc::HEAP.used()
     );
-}
-
-/// Receive LoRa packets from the SX1262. Stub: the radio is the next step.
-fn radio_receive() -> Option<&'static [u8]> {
-    None
 }
 
 /// Read the battery level. Stub: needs the board's battery sense pin and divider ratio.
