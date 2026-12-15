@@ -108,7 +108,7 @@ Goal: a phone on the M2's own hotspot opens `/messages` and reads a public chann
 | Field | Content |
 |---|---|
 | Repository | This repo: `firmware/` and `crates/hub-logic`. |
-| Start conditions | (1) `firmware/` is on the esp-hal 1.3.0 version set (SH-8, AP-4): esp-hal 1.3.0, esp-println 0.19.0, esp-backtrace 0.21.0, esp-bootloader-esp-idf 0.7.0, esp-rtos 0.5.0 and esp-alloc 0.12.0. Wi-Fi for that set is `esp-radio` 1.0.0-rc.0, a release candidate. (2) The store takes "message heard" and "node heard" values, not the parser's types (SH-7). (3) A port's protocol crate passes a test on the Mac against the hub's test packets (TST-4 in the brief `research/RT-12-meshcore-path-decision-brief.md`). (4) The crate is chosen. The candidates are `ember-meshcore`, `mc-air` of oxymesh and `meshcore-wire` of FerrixCore. All are MIT, and none is on crates.io. |
+| Start conditions | (1) Met 2026-12-14: `firmware/` builds on esp-hal 1.2.2 with the esp toolchain 1.97.0.0 (OWN-1), and the unchanged firmware started on the M2. Wi-Fi for this set is `esp-radio` 1.0.0-beta.1. (2) The store takes "message heard" and "node heard" values, not the parser's types (SH-7). (3) A port's protocol crate passes a test on the Mac against the hub's test packets (TST-4 in the brief `research/RT-12-meshcore-path-decision-brief.md`). (4) The crate is chosen. The candidates are `ember-meshcore`, `mc-air` of oxymesh and `meshcore-wire` of FerrixCore. All are MIT, and none is on crates.io. |
 | Desk work that can start early | Conditions 2 and 3 need no board. Condition 1 needs the board only for its last proof. |
 | Order | RT-15, EFF-1 with EFF-2: SH-8, radio receive, the hotspot, the captive portal. |
 | Stopping point | The goal above. |
@@ -133,6 +133,6 @@ The closest existing projects, and how each differs from the hub, are in RT-15 s
 | ID | Decision | Blocks |
 |---|---|---|
 | OWN-4 | Answered 2026-12-14: accepted. The phone app loses the node while the Mac holds it. | Nothing now. It blocked MP-1. |
-| OWN-1 | A go for the move of `firmware/` to the esp-hal 1.3.0 version set. | MP-4, condition 1 |
+| OWN-1 | Decided 2026-12-14: no move. `firmware/` stays on esp-hal 1.2.2 and builds with the esp toolchain 1.97.0.0, the set that oxymesh runs on the M2. The unchanged firmware started on the M2 with it. | Nothing now. It blocked MP-4, condition 1. |
 | OWN-2 | What to send for the observed transmit: an advert or a test message on the public channel. | No step |
 | OWN-3 | Is a USB power meter in hand? | No step |

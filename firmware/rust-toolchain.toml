@@ -1,2 +1,4 @@
 [toolchain]
-channel = "esp"
+# espup toolchain 1.97.0.0 (CI links it under this name). On 1.100.0.0 esp-hal 1.2.x
+# images did not start or link on the ThinkNode M2 (research/MP-3).
+channel = "esp-1.97"

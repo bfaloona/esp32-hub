@@ -26,11 +26,11 @@ jobs:
       # The fuzz project picks nightly Rust; `just ci` checks that it builds.
       - run: rustup toolchain install nightly --profile minimal
       # The firmware needs Espressif's Rust fork for the Xtensa processor.
-      # The version matches the one the firmware was last built with on a Mac.
+      # 1.97.0.0: esp-hal 1.2.x images built with 1.100.0.0 did not start on the ThinkNode M2.
       - uses: esp-rs/xtensa-toolchain@ec6d36527049a7f4fb2cb0c1a644668c1bb8a2a4 # v1.7.0
         with:
           buildtargets: esp32s3
-          version: 1.100.0.0
+          version: 1.97.0.0
           ldproxy: false
           # The folders pick their own toolchain from their rust-toolchain.toml files.
           default: false
@@ -38,6 +38,8 @@ jobs:
           # espup asks the GitHub API for the release. Without a token it shares the
           # runner's address limit, which run 49056594407 hit. The token is read-only.
           GITHUB_TOKEN: ${{ github.token }}
+      # firmware/rust-toolchain.toml names the toolchain esp-1.97, as installed on a Mac next to esp.
+      - run: rustup toolchain link esp-1.97 "$(rustc +esp --print sysroot)"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |

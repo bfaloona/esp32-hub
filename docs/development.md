@@ -13,14 +13,14 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 
 1. Install Rust with [rustup](https://rustup.rs).
 2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
-3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3 --toolchain-version 1.100.0.0`, the version CI uses. This installs the `esp` toolchain and writes `~/export-esp.sh`.
+3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3 --toolchain-version 1.97.0.0 --name esp-1.97 --export-file ~/export-esp-1.97.sh`, the version CI uses. This installs the `esp-1.97` toolchain that `firmware/rust-toolchain.toml` names. Firmware built with version 1.100.0.0 did not start on the ThinkNode M2.
 4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
 5. Install [just](https://just.systems), the command runner for the tasks of this repo, and [cargo-nextest](https://nexte.st), the test runner: `brew install just cargo-nextest`.
 6. For the coverage report, run `brew install cargo-llvm-cov`.
 
 Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine, and without step 4 it skips the fuzz build.
 
-The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp.sh` first. The firmware turns the teaching output (event lines and `/debug`) on only with `--features teaching`, for example `cargo run --release --features teaching`.
+The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp-1.97.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp-1.97.sh` first. The firmware turns the teaching output (event lines and `/debug`) on only with `--features teaching`, for example `cargo run --release --features teaching`.
 
 ## The three Cargo projects
 

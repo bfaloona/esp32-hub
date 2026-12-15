@@ -62,8 +62,9 @@ firmware:
     set -eu
     printf '\n== %s\n' "Firmware build for the ESP32-S3"
     # espup writes a file that puts the Xtensa compiler on PATH. The xtensa-toolchain action names
-    # that file in ESPUP_EXPORT_FILE; a local install writes ~/export-esp.sh.
-    esp_exports="${ESPUP_EXPORT_FILE:-$HOME/export-esp.sh}"
+    # that file in ESPUP_EXPORT_FILE. A local install of version 1.97.0.0 under the name esp-1.97
+    # (see firmware/rust-toolchain.toml) writes ~/export-esp-1.97.sh.
+    esp_exports="${ESPUP_EXPORT_FILE:-$HOME/export-esp-1.97.sh}"
     if rustup toolchain list | grep -q '^esp' && [ -f "$esp_exports" ]; then
         . "$esp_exports"
         # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
