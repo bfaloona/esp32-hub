@@ -47,10 +47,10 @@ sim-build:
 no-std:
     #!/bin/sh
     set -eu
-    printf '\n== %s\n' "Logic crate builds without std"
+    printf '\n== %s\n' "Logic and adapter crates build without std"
     # Host tests cannot prove no_std: the test build links std. A bare-metal target can.
     if rustup target list --installed | grep -q '^thumbv7em-none-eabi$'; then
-        cargo check -p hub-logic --target thumbv7em-none-eabi --quiet
+        cargo check -p hub-logic -p hub-mcair --target thumbv7em-none-eabi --quiet
     else
         echo "SKIPPED: run 'rustup toolchain install' to add the thumbv7em-none-eabi target."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1

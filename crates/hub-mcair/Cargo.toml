@@ -1,0 +1,19 @@
+[package]
+name = "hub-mcair"
+description = "Reads MeshCore packets with mc-air, the protocol crate of the Rust port oxymesh, into the hub's values."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hub-logic = { path = "../hub-logic" }
+# oxymesh is MIT and not on crates.io. Pinned to an upstream main commit (2026-12-14).
+mc-air = { git = "https://github.com/tduh42/oxymesh", rev = "c19a7e035dde34ed87547daf267f69452762fb10" }
+
+[dev-dependencies]
+hub-logic = { path = "../hub-logic", features = ["sim"] }
+rstest = { workspace = true }
