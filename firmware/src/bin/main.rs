@@ -70,8 +70,7 @@ async fn main(spawner: Spawner) -> ! {
     }
 
     // The RNG gives true random numbers only while an entropy source runs. Wi-Fi is not up
-    // yet, so the ADC source runs while the seed is read; the battery reading can have
-    // ADC1 back afterwards.
+    // yet, so the ADC source runs while the seed is read, then gives ADC1 back.
     let seed = {
         let _entropy = TrngSource::new(peripherals.RNG.reborrow(), peripherals.ADC1.reborrow());
         let rng = Rng::new();
