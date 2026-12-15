@@ -119,7 +119,7 @@ impl Power {
     pub fn log_state(&self, name: &str) {
         log::info!(
             target: "power",
-            "state={name} cpu_mhz={} brightness={} parts={:?} {}",
+            "state={name} cpu_mhz_running={} brightness={} parts={:?} {}",
             cpu_mhz(),
             if self.screen_live() { self.brightness } else { 0 },
             self.parts,
@@ -219,12 +219,22 @@ impl Power {
         log::info!(target: "power", "dsi up in {} ms", (now_us() - t0) / 1000);
     }
 
-    /// Let the CPU drop to 40 MHz when no driver holds a lock (needs CONFIG_PM_ENABLE).
+    /// Let the CPU drop to 40 MHz while idle (needs CONFIG_PM_ENABLE). A running
+    /// task holds the RTOS lock, so any log line reads 360 MHz; the drop shows in
+    /// the `pm:` config line and in the lock list, where no driver lock is held.
     pub fn dfs(&mut self, on: bool) {
         let max = 360;
         let cfg = esp_pm_config_t { max_freq_mhz: max, min_freq_mhz: if on { 40 } else { max }, light_sleep_enable: false };
         let err = unsafe { esp_pm_configure((&cfg as *const esp_pm_config_t).cast()) };
         self.parts.dfs = on && err == ESP_OK;
+        if on {
+            // Lists every PM lock and whether it is held: a held lock keeps the CPU at 360 MHz.
+            unsafe {
+                let out = fdopen(1, c"w".as_ptr());
+                esp_pm_dump_locks(out.cast());
+                fflush(out);
+            }
+        }
         log::info!(target: "power", "dfs {}: {} cpu_mhz={}", if on { "on" } else { "off" }, err_name(err), cpu_mhz());
     }
 

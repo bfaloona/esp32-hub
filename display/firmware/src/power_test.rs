@@ -32,7 +32,7 @@ fn step_name(step: u32) -> &'static str {
         3 => "plus touch asleep",
         4 => "plus C6 off",
         5 => "plus DSI chain down (LDO3 off)",
-        6 => "plus DFS (CPU 40 MHz)",
+        6 => "plus DFS (CPU 40 MHz while idle)",
         7 => "light sleep, DSI kept",
         8 => "light sleep, DSI down",
         9 => "deep sleep",

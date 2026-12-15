@@ -26,3 +26,8 @@ CONFIG_HTTPD_MAX_REQ_HDR_LEN=512
 # ESP-IDF's own C code at -Og, as in the measured build. LVGL is built
 # separately by lightvgl-sys (see Cargo.toml).
 CONFIG_COMPILER_OPTIMIZATION_DEBUG=y
+# Power management, for CPU frequency scaling while the screen is off (RT-17, display board power).
+# The DSI drivers hold a CPU_FREQ_MAX lock while the panel exists, so the
+# UI runs at 360 MHz as before. The boot auto-scroll measured the same with
+# and without it (21.0 and 21.2 fps, render 45.6 and 45.3 ms per frame).
+CONFIG_PM_ENABLE=y
