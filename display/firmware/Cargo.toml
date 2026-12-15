@@ -11,6 +11,10 @@ publish = false
 name = "hub-display"
 harness = false
 
+[features]
+# A test that steps through the power states on a timer (src/power_test.rs).
+power-test = []
+
 [dependencies]
 esp-idf-svc = { version = "0.54", features = ["critical-section"] }
 log = "0.4"

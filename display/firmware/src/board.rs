@@ -154,6 +154,10 @@ impl Touch {
         }
     }
 
+    pub fn raw(&self) -> esp_lcd_touch_handle_t {
+        self.handle
+    }
+
     pub fn last_point(&self) -> embedded_graphics::prelude::Point {
         embedded_graphics::prelude::Point::new(self.last.0 as i32, self.last.1 as i32)
     }
@@ -204,6 +208,17 @@ pub fn dsi_up(flush_done: FlushDone) -> Dsi {
     let (bus, io, panel) = panel(flush_done);
     PANEL.store(panel, Ordering::Release);
     Dsi { phy_ldo, bus, io, panel }
+}
+
+/// Delete the panel, the command channel and the bus, then release the PHY's LDO.
+pub fn dsi_down(dsi: Dsi) {
+    PANEL.store(ptr::null_mut(), Ordering::Release);
+    unsafe {
+        ok("panel del", esp_lcd_panel_del(dsi.panel));
+        ok("dbi io del", esp_lcd_panel_io_del(dsi.io));
+        ok("dsi bus del", esp_lcd_del_dsi_bus(dsi.bus));
+        ok("ldo release", esp_ldo_release_channel(dsi.phy_ldo));
+    }
 }
 
 fn panel(flush_done: FlushDone) -> (esp_lcd_dsi_bus_handle_t, esp_lcd_panel_io_handle_t, esp_lcd_panel_handle_t) {

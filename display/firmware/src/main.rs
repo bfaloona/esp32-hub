@@ -5,6 +5,10 @@
 //! esp_lvgl_port.
 
 mod board;
+mod link;
+mod power;
+#[cfg(feature = "power-test")]
+mod power_test;
 mod ui;
 
 use core::ptr;
@@ -27,6 +31,13 @@ const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
     None => 100,
 };
 const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
+
+/// The command link from the core board: UART1 on header J2 (TXD1 GPIO47,
+/// RXD1 GPIO48, 3.3 V levels; V1.2 schematic).
+const LINK_UART: uart_port_t = 1;
+const LINK_TX_GPIO: i32 = 47;
+const LINK_RX_GPIO: i32 = 48;
+const LINK_BAUD: i32 = 115_200;
 
 const fn parse_usize(s: &str) -> usize {
     let b = s.as_bytes();
@@ -70,6 +81,77 @@ fn set_backlight(percent: u32) -> &'static str {
     board::Backlight.set_percent(percent)
 }
 
+fn link_init() {
+    let cfg = uart_config_t {
+        baud_rate: LINK_BAUD,
+        data_bits: uart_word_length_t_UART_DATA_8_BITS,
+        parity: uart_parity_t_UART_PARITY_DISABLE,
+        stop_bits: uart_stop_bits_t_UART_STOP_BITS_1,
+        flow_ctrl: uart_hw_flowcontrol_t_UART_HW_FLOWCTRL_DISABLE,
+        ..Default::default()
+    };
+    unsafe {
+        board::ok("link uart", uart_driver_install(LINK_UART, 256, 0, 0, ptr::null_mut(), 0));
+        board::ok("link uart cfg", uart_param_config(LINK_UART, &cfg));
+        board::ok("link uart pins", uart_set_pin(LINK_UART, LINK_TX_GPIO, LINK_RX_GPIO, -1, -1));
+        // Nothing may be connected: keep RX from floating.
+        gpio_pullup_en(LINK_RX_GPIO);
+        // Three rising edges on RX wake the chip from light sleep.
+        uart_set_wakeup_threshold(LINK_UART, 3);
+    }
+}
+
+fn link_health() -> link::Health {
+    unsafe {
+        link::Health {
+            uptime_s: (now_us() / 1_000_000) as u32,
+            psram_free_kb: (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024) as u32,
+            internal_free_kb: (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024) as u32,
+        }
+    }
+}
+
+/// Reply to one line and carry out its action. The reply goes out first, so the
+/// core board hears `OK SLEEP` before the board sleeps. Returns the reply text.
+fn handle_link_line(
+    result: Result<link::Command, link::LinkError>,
+    state: &mut link::LinkState,
+    power: &mut power::Power,
+) -> String {
+    let action = result.map_or(link::Action::None, |cmd| state.apply(cmd));
+    let reply = link::reply(result, state, link_health());
+    unsafe { uart_write_bytes(LINK_UART, reply.as_bytes().as_ptr().cast(), reply.as_bytes().len()) };
+    log::info!(target: "link", "{:?} -> {:?}, action {action:?}", result, reply.as_str().trim_end());
+    match action {
+        link::Action::None => {}
+        link::Action::ScreenOn => power.restore("link screen on", now_us()),
+        link::Action::ScreenOff => {
+            power.panel_sleep();
+            power.touch_sleep();
+        }
+        link::Action::SetBrightness(p) => power.set_brightness(p.into()),
+        link::Action::Sleep(link::SleepKind::Light) => {
+            unsafe { uart_wait_tx_done(LINK_UART, 100) };
+            power.light_sleep(None, true);
+        }
+        link::Action::Sleep(link::SleepKind::Deep) => {
+            unsafe { uart_wait_tx_done(LINK_UART, 100) };
+            power.deep_sleep(0, 0)
+        }
+    }
+    reply.as_str().to_string()
+}
+
+fn link_poll(reader: &mut link::LineReader, state: &mut link::LinkState, power: &mut power::Power) {
+    let mut buf = [0u8; 64];
+    let n = unsafe { uart_read_bytes(LINK_UART, buf.as_mut_ptr().cast(), buf.len() as u32, 0) };
+    for b in &buf[..n.max(0) as usize] {
+        if let Some(result) = reader.push(*b) {
+            handle_link_line(result, state, power);
+        }
+    }
+}
+
 /// Maps the font blob that `espflash write-bin` put in the unused ota_1 partition.
 fn font_blob() -> Option<ui::FontBlob> {
     unsafe {
@@ -104,6 +186,8 @@ fn font_blob() -> Option<ui::FontBlob> {
 fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    let boot_us = now_us();
+    let deep_wake = power::boot_report();
 
     let board = board::init();
     log::info!(target: "ui", "board up: panel, touch, backlight");
@@ -140,6 +224,7 @@ fn main() {
         FLUSH_US.fetch_add((now_us() - t0) as u32, Ordering::Relaxed);
     });
 
+    let mut power = power::Power::new(board.dsi, board.flush_done, board.touch.raw(), board.backlight);
     let mut touch = board.touch;
     let _touch_dev = InputDevice::<Pointer>::new(move || {
         let (state, data) = match touch.read() {
@@ -158,12 +243,31 @@ fn main() {
     board.backlight.set_percent(100);
     log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
     log::info!(target: "ui", "touch demo ready (Rust, LVGL 9.5 via lv_bevy_ecs)");
+    if let Some((_, wake_at_us)) = deep_wake {
+        power::report_deep_wake(wake_at_us, boot_us);
+    }
+    power.log_state("full");
+
+    link_init();
+    let mut link_reader = link::LineReader::default();
+    let mut link_state = link::LinkState::default();
+    #[cfg(feature = "power-test")]
+    let mut test = power_test::PowerTest::new(now_us(), deep_wake.map(|(step, _)| step));
 
     loop {
-        let ms = match lv_timer_handler() {
-            NextTimerPeriod::Ready => 1,
-            NextTimerPeriod::AfterMs(ms) => ms.get().min(10),
-            NextTimerPeriod::Never => 10,
+        link_poll(&mut link_reader, &mut link_state, &mut power);
+        #[cfg(feature = "power-test")]
+        test.tick(now_us(), &mut power, &mut link_state);
+        // While the panel is off, LVGL does not run: there is nothing to show,
+        // and a flush to a sleeping panel would only wait.
+        let ms = if !power.screen_live() {
+            50
+        } else {
+            match lv_timer_handler() {
+                NextTimerPeriod::Ready => 1,
+                NextTimerPeriod::AfterMs(ms) => ms.get().min(10),
+                NextTimerPeriod::Never => 10,
+            }
         };
         std::thread::sleep(std::time::Duration::from_millis(ms as u64));
     }
