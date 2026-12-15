@@ -17,6 +17,8 @@
 
 extern crate alloc;
 
+use core::sync::atomic::Ordering;
+
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
@@ -27,7 +29,7 @@ use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
-use hub_firmware::{SharedHub, radio, web};
+use hub_firmware::{SharedHub, dns, radio, web};
 use hub_logic::events::Area;
 use hub_logic::{Config, Hub};
 use log::info;
@@ -128,9 +130,10 @@ async fn main(spawner: Spawner) -> ! {
 
 fn log_heap() {
     info!(
-        "[power ] heap free {} bytes, used {} bytes",
+        "[power ] heap free {} bytes, used {} bytes; DNS answers {}",
         esp_alloc::HEAP.free(),
-        esp_alloc::HEAP.used()
+        esp_alloc::HEAP.used(),
+        dns::ANSWERS.load(Ordering::Relaxed)
     );
 }
 

@@ -31,6 +31,9 @@ esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp-radio",
 esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "wifi", "unstable", "log-04"] }
 embassy-net = { version = "0.9.0", features = ["medium-ethernet", "proto-ipv4", "tcp", "udp"] }
 embassy-sync = "0.8.0"
+# The captive-portal DNS answer. No `io`: the hub runs its own receive loop, which skips DNS
+# responses (the crate answers those too) and counts answers.
+edge-captive = { version = "0.8.1", default-features = false }
 edge-dhcp = "0.8.0"
 edge-nal = "0.7.0"
 edge-nal-embassy = "0.9.0"

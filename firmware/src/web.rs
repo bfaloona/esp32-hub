@@ -23,11 +23,14 @@ use static_cell::StaticCell;
 
 /// The network name. Open, no password (PD-8 in docs/roadmap.md keeps that the default).
 const SSID: &str = "esp32-hub";
-const ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
+/// The hub's address on its own network: web server, DHCP server and DNS server.
+pub(crate) const ADDRESS: Ipv4Addr = hub_logic::pages::HOTSPOT_ADDRESS;
 /// Two phones can load a page at the same time; a third waits for a free task.
 const WEB_TASKS: usize = 2;
 /// The longest a phone may take to send one request.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
+/// The longest the board waits for a phone to take the end of a response.
+const FLUSH_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Open the hotspot and start the network, DHCP and web tasks.
 pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static SharedHub) {
@@ -46,7 +49,7 @@ pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static Sh
         gateway: Some(ADDRESS),
         dns_servers: Default::default(),
     });
-    // One socket per web task, one for DHCP, one spare.
+    // One socket per web task, one for DHCP, one for DNS.
     static RESOURCES: StaticCell<StackResources<{ WEB_TASKS + 2 }>> = StaticCell::new();
     let (stack, runner) = embassy_net::new(
         Interface::access_point(),
@@ -58,6 +61,7 @@ pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static Sh
     spawner.spawn(watch_phones(controller).expect("task slot"));
     spawner.spawn(run_net(runner).expect("task slot"));
     spawner.spawn(run_dhcp(stack).expect("task slot"));
+    spawner.spawn(crate::dns::run(stack).expect("task slot"));
     for _ in 0..WEB_TASKS {
         spawner.spawn(serve(stack, hub).expect("task slot"));
     }
@@ -92,6 +96,10 @@ async fn run_dhcp(stack: Stack<'static>) {
 
     let mut buf = [0u8; 1500];
     let mut gateway = [Ipv4Addr::UNSPECIFIED];
+    // The hub is the phones' DNS server: its answers send their captive-network checks to
+    // the web server. Option 114 (RFC 8910) is left out: it must name an HTTPS API (RFC 8908).
+    let mut options = ServerOptions::new(ADDRESS, Some(&mut gateway));
+    options.dns = &[ADDRESS];
     let buffers = UdpBuffers::<1, 1024, 1024, 10>::new();
     let udp = Udp::new(stack, &buffers);
     let mut socket = udp
@@ -104,7 +112,7 @@ async fn run_dhcp(stack: Stack<'static>) {
     loop {
         if let Err(e) = io::server::run(
             &mut Server::<_, 16>::new_with_et(ADDRESS),
-            &ServerOptions::new(ADDRESS, Some(&mut gateway)),
+            &options,
             &mut socket,
             &mut buf,
         )
@@ -139,13 +147,15 @@ async fn serve(stack: Stack<'static>, hub: &'static SharedHub) {
         // A deadline for the whole request: a client that sends a byte now and then cannot
         // hold a task.
         match with_timeout(REQUEST_DEADLINE, answer(&mut socket, &mut request, hub)).await {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                // A client that stops reading would hold the task in `flush` for good.
+                let _ = with_timeout(FLUSH_DEADLINE, socket.flush()).await;
+                socket.close();
+                Timer::after(Duration::from_millis(50)).await;
+            }
             Ok(Err(e)) => warn!("[web   ] connection error: {e:?}"),
             Err(_) => warn!("[web   ] a request took too long and was dropped"),
         }
-        let _ = socket.flush().await;
-        socket.close();
-        Timer::after(Duration::from_millis(50)).await;
         socket.abort();
     }
 }
@@ -190,6 +200,7 @@ async fn answer(
             method: head.method,
             path: head.path,
             body,
+            host: head.host,
         })
     });
     let Some(response) = response else {
