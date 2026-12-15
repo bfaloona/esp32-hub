@@ -1,5 +1,5 @@
 # RT-3: Rust on the ESP32-P4
-Status: research done 2026-12-12. Board read 2026-12-15 (section 7): chip revision v1.3, so the esp-hal path does not run on the board in hand.
+Status: research done 2026-12-12. Board read 2026-12-15 (section 7): chip revision v1.3, so the esp-hal path does not run on the board in hand. The Rust `std` path ran on the board on 2026-12-15 (section 7).
 
 Question: does Rust work on the ESP32-P4 for display, touch, SD and Wi-Fi through the ESP32-C6? The answer decides the Rust stack for the display board (Elecrow CrowPanel Advanced 7", ESP32-P4).
 
@@ -247,6 +247,8 @@ CON-4 (board version) result: the board is V1.x with a v1.3 chip, as the schemat
 | Elecrow V1.0 Lesson09 (LVGL, two buttons), unchanged, built with ESP-IDF v5.5.2 | Boot log clean: LDO, I2C, GT911, LCD and backlight init. The build selects `CONFIG_ESP32P4_SELECTS_REV_LESS_V3`, chip revision min 0.1, max 1.99. | serial boot log |
 | A test screen built on Lesson09's board files: counter buttons, a switch, a backlight slider and a touch pad | 47 touch events in 2 minutes, logged with coordinates: button taps, switch on and off, pad press, drag and release. No errors after init. | serial log, `ui:` lines |
 | Backlight slider (LEDC PWM on GPIO31) | Each change returned `ESP_OK` (41 % to 100 %), and the screen dimmed. | serial log; the owner saw the screen dim |
+| The same test screen in Rust `std` on ESP-IDF v5.5.2, calling Elecrow's C board files, `esp_lvgl_port` and LVGL 8.4 | Buttons, switch, backlight and touch pad work. | serial log; the owner tested each control |
+| The same test screen in Rust `std` on ESP-IDF v5.5.2 with LVGL 9.5 through `lv_bevy_ecs`. Board init in Rust (LDO, I2C, GT911, MIPI-DSI, backlight); Espressif's EK79007 and GT911 components in C. | Buttons, switch, backlight and touch pad work. RT-6 proofs P-1 to P-5 ran on this build. | serial log; the owner tested each control; RT-6 "POC-2 proof results" |
 
 Both builds log `esp_lcd_panel_swap_xy(50): swap_xy is not supported by this panel`; the factory firmware logs it too, and the screen still runs.
 
@@ -262,5 +264,6 @@ ESP-IDF v5.5.2 (the factory firmware's version), RISC-V GCC 14.2.0, `idf.py` wit
 ### Still open
 
 - The board version on the silkscreen.
-- The Rust std path (esp-idf-sys with Elecrow's C panel and touch drivers): not tried.
+- The Rust `std` path: done 2026-12-15 ("What ran on the board", last two rows). The owner chose the `lv_bevy_ecs` build for PD-2 (display board stack and GUI toolkit).
+- Why ESP-IDF reports an I2C driver conflict at boot on the `lv_bevy_ecs` build (RT-6, "Costs of build A").
 - The C6 firmware version and its SDIO mode.

@@ -1,5 +1,5 @@
 # RT-6: GUI toolkit for the display board
-Status: research done 2026-12-12, decision open.
+Status: research done 2026-12-12. Decided 2026-12-15 from runs on the board: LVGL 9.5 through `lv_bevy_ecs` (see "POC-2 proof results").
 
 ## Question
 
@@ -121,6 +121,44 @@ If RT-3 finds that only `no_std` (esp-hal) works on the P4, LVGL with `oxivgl` (
 | P-5 | Memory use with the DSI frame and the toolkit buffers | PSRAM and internal RAM use logged at idle and during scroll |
 
 The Slint license question (GPLv3 firmware or a commercial license) is a decision for the owner before any Slint proof.
+
+## POC-2 proof results (2026-12-15)
+
+The owner decided PD-2 (display board stack and GUI toolkit) on 2026-12-15 from these runs: LVGL 9.5 through `lv_bevy_ecs`, in Rust with `std` on ESP-IDF v5.5.2. Slint and `oxivgl` were not tried on the board. Build A's code is in `display/`.
+
+Two builds ran the same test screen (buttons, a switch, a backlight slider, a touch pad, a long-text page and a scripts page) on the board in hand (V1.2, chip revision v1.3):
+
+| Build | Stack |
+|---|---|
+| A | Rust `std` on ESP-IDF v5.5.2. LVGL 9.5 through `lv_bevy_ecs` 0.12.0 (`lightvgl-sys` 9.5.5). Board init in Rust. Espressif's EK79007 panel and GT911 touch components in C. Draw buffer: 100 lines in internal RAM (200 KB), partial rendering. |
+| B | Rust `std` on ESP-IDF v5.5.2, calling Elecrow's C board files, `esp_lvgl_port` 2.6.0 and LVGL 8.4.0. Elecrow's buffer setup: two full-screen buffers in PSRAM. |
+
+| ID | Result |
+|---|---|
+| P-1 | Ran on build A, with the text built into the firmware, not read from the SD card. Noto fonts through Tiny TTF at 28 px, from a 2.8 MB font file in the `ota_1` partition. Correct on the board: English, accented Latin, Cyrillic, Chinese, emoji (one color), Hebrew, Arabic with joined letters, and a line that mixes Latin, Hebrew and digits. Devanagari shows the virama instead of a conjunct. Thai has no font and shows boxes. The U+202E override character has no effect. |
+| P-2 | Ran on both builds, with 196 KB of wrapped text in 100 paragraphs. Build A: the text follows a drag, and the owner saw no tear. A first version paused about 1 s at the start of each drag. Likely cause: the theme's pressed and scrolled styles on the text box made LVGL refresh the style of every paragraph. A text box without theme styles fixed it. Build B: under 2 frames a second (P-3). |
+| P-3 | Ran without the PPA option only. Table below. |
+| P-4 | Pass. The Mac simulator runs build A's UI file unchanged (LVGL 9.5, the same LVGL config and fonts, an SDL window). The simulator screenshots and the board photos of the three pages match. |
+| P-5 | Ran on build A. Internal RAM free: 546 KB after board init, 498 KB after the UI is built, 279 KB after the scroll test. PSRAM free: about 31 MB. |
+
+P-3: a 5-second automatic scroll of the 196 KB text, 6 px every 10 ms.
+
+| Build | Draw buffer | Frames a second | Render time, average | Render time, longest |
+|---|---|---|---|---|
+| A | 100 lines, internal RAM | 21.2 | 45.3 ms | 49.3 ms |
+| A | 60 lines, PSRAM | 10.8 | 89.4 ms | Not logged |
+| B | Two full screens, PSRAM | 1.4 to 1.8 | 556 to 715 ms | 4.3 to 4.5 s |
+
+On build A, software text drawing takes most of each frame. The DMA2D copy to the panel took 228 ms of the 5 s. On build B the cause of the slow frames was not found. Layout after each scroll step took 0 ms, so the time goes to drawing. The two builds use different buffer setups, so the table compares the two stacks as built, not LVGL 8 against LVGL 9.
+
+Costs of build A:
+
+- `lv_bevy_ecs` is a 0.x crate, and each release can break the API.
+- The draw buffer takes 200 KB of internal RAM. A 60-line buffer in PSRAM gave half the frame rate.
+- The font file fills the `ota_1` partition, so that partition is not free for an update image.
+- ESP-IDF stopped at boot with an I2C driver conflict message, although the image holds no legacy I2C driver. `CONFIG_I2C_SKIP_LEGACY_CONFLICT_CHECK=y` turns the check off.
+- Long text needs a text box without theme styles (P-2).
+- The LVGL C build inside the Rust build needs a compiler sysroot path and `-fno-pic`.
 
 ## Sources
 
