@@ -37,6 +37,19 @@ pub enum Command {
     Wake,
 }
 
+impl Command {
+    fn word(self) -> &'static str {
+        match self {
+            Command::Ping => "PING",
+            Command::Status => "STATUS",
+            Command::Screen(_) => "SCREEN",
+            Command::Bright(_) => "BRIGHT",
+            Command::Sleep(_) => "SLEEP",
+            Command::Wake => "WAKE",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkError {
     Unknown,
@@ -45,7 +58,7 @@ pub enum LinkError {
 }
 
 impl LinkError {
-    pub fn word(self) -> &'static str {
+    fn word(self) -> &'static str {
         match self {
             LinkError::Unknown => "unknown",
             LinkError::Arg => "arg",
@@ -55,7 +68,7 @@ impl LinkError {
 }
 
 pub fn parse(line: &[u8]) -> Result<Command, LinkError> {
-    let line = trim(line);
+    let line = line.trim_ascii();
     if line.len() > MAX_LINE {
         return Err(LinkError::Long);
     }
@@ -66,42 +79,21 @@ pub fn parse(line: &[u8]) -> Result<Command, LinkError> {
         return Err(LinkError::Arg);
     }
     let is = |w: &[u8], s: &str| w.eq_ignore_ascii_case(s.as_bytes());
-    let cmd = match verb {
-        v if is(v, "PING") => Command::Ping,
-        v if is(v, "STATUS") => Command::Status,
-        v if is(v, "WAKE") => Command::Wake,
-        v if is(v, "SCREEN") => match arg {
-            Some(a) if is(a, "ON") => Command::Screen(true),
-            Some(a) if is(a, "OFF") => Command::Screen(false),
-            _ => return Err(LinkError::Arg),
-        },
-        v if is(v, "BRIGHT") => match arg.and_then(parse_percent) {
-            Some(p) => Command::Bright(p),
-            None => return Err(LinkError::Arg),
-        },
-        v if is(v, "SLEEP") => match arg {
-            Some(a) if is(a, "LIGHT") => Command::Sleep(SleepKind::Light),
-            Some(a) if is(a, "DEEP") => Command::Sleep(SleepKind::Deep),
-            _ => return Err(LinkError::Arg),
-        },
-        _ => return Err(LinkError::Unknown),
+    let verbs = ["PING", "STATUS", "WAKE", "SCREEN", "BRIGHT", "SLEEP"];
+    let Some(verb) = verbs.into_iter().find(|v| is(verb, v)) else {
+        return Err(LinkError::Unknown);
     };
-    // Only SCREEN, BRIGHT and SLEEP take an argument.
-    let takes_arg = matches!(cmd, Command::Screen(_) | Command::Bright(_) | Command::Sleep(_));
-    if arg.is_some() != takes_arg {
-        return Err(LinkError::Arg);
+    match (verb, arg) {
+        ("PING", None) => Ok(Command::Ping),
+        ("STATUS", None) => Ok(Command::Status),
+        ("WAKE", None) => Ok(Command::Wake),
+        ("SCREEN", Some(a)) if is(a, "ON") => Ok(Command::Screen(true)),
+        ("SCREEN", Some(a)) if is(a, "OFF") => Ok(Command::Screen(false)),
+        ("BRIGHT", Some(a)) => parse_percent(a).map(Command::Bright).ok_or(LinkError::Arg),
+        ("SLEEP", Some(a)) if is(a, "LIGHT") => Ok(Command::Sleep(SleepKind::Light)),
+        ("SLEEP", Some(a)) if is(a, "DEEP") => Ok(Command::Sleep(SleepKind::Deep)),
+        _ => Err(LinkError::Arg),
     }
-    Ok(cmd)
-}
-
-fn trim(mut s: &[u8]) -> &[u8] {
-    while let [b' ' | b'\r', rest @ ..] = s {
-        s = rest;
-    }
-    while let [rest @ .., b' ' | b'\r'] = s {
-        s = rest;
-    }
-    s
 }
 
 fn parse_percent(s: &[u8]) -> Option<u8> {
@@ -112,89 +104,32 @@ fn parse_percent(s: &[u8]) -> Option<u8> {
     (1..=100).contains(&n).then_some(n as u8)
 }
 
-/// What the display board does for a command. The firmware carries it out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
-    None,
-    ScreenOn,
-    ScreenOff,
-    SetBrightness(u8),
-    Sleep(SleepKind),
-}
-
-/// The state the core board can ask about. The firmware owns the hardware;
-/// this records what the link last set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LinkState {
+/// What the STATUS reply reports. The firmware owns the hardware and fills it in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Status {
     pub screen_on: bool,
-    pub brightness: u8,
+    pub brightness: u32,
+    pub uptime_s: u32,
+    pub internal_free_kb: u32,
+    pub psram_free_kb: u32,
 }
 
-impl Default for LinkState {
-    fn default() -> Self {
-        LinkState { screen_on: true, brightness: 100 }
-    }
-}
-
-impl LinkState {
-    /// Update the state for a command and say what the hardware must do.
-    pub fn apply(&mut self, cmd: Command) -> Action {
-        match cmd {
-            Command::Ping | Command::Status => Action::None,
-            Command::Screen(on) => self.set_screen(on),
-            Command::Wake => self.set_screen(true),
-            Command::Bright(p) => {
-                self.brightness = p;
-                if self.screen_on { Action::SetBrightness(p) } else { Action::None }
-            }
-            Command::Sleep(kind) => {
-                self.screen_on = false;
-                Action::Sleep(kind)
-            }
-        }
-    }
-
-    fn set_screen(&mut self, on: bool) -> Action {
-        if on == self.screen_on {
-            return Action::None;
-        }
-        self.screen_on = on;
-        if on { Action::ScreenOn } else { Action::ScreenOff }
-    }
-}
-
-/// A small fixed buffer that reply lines are written into.
+/// A fixed buffer that one reply line is written into.
 pub struct Reply {
     buf: [u8; 96],
     len: usize,
 }
 
-impl Reply {
-    fn new() -> Self {
-        Reply { buf: [0; 96], len: 0 }
-    }
-
-    fn push(&mut self, s: &str) {
+impl core::fmt::Write for Reply {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
         let n = s.len().min(self.buf.len() - self.len);
         self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
         self.len += n;
+        Ok(())
     }
+}
 
-    fn push_u32(&mut self, mut v: u32) {
-        let mut digits = [0u8; 10];
-        let mut i = digits.len();
-        loop {
-            i -= 1;
-            digits[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        // Digits are ASCII, so this cannot fail.
-        self.push(core::str::from_utf8(&digits[i..]).unwrap_or("?"));
-    }
-
+impl Reply {
     /// The reply, with its `\n`.
     pub fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len]
@@ -205,47 +140,27 @@ impl Reply {
     }
 }
 
-/// Figures for the STATUS reply that only the firmware knows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Health {
-    pub uptime_s: u32,
-    pub psram_free_kb: u32,
-    pub internal_free_kb: u32,
-}
-
-/// The reply line for one parsed line.
-pub fn reply(result: Result<Command, LinkError>, state: &LinkState, health: Health) -> Reply {
-    let mut r = Reply::new();
-    match result {
-        Err(e) => {
-            r.push("ERR ");
-            r.push(e.word());
-        }
+/// The reply line for one parsed line. `status` is called only for STATUS.
+pub fn reply(result: Result<Command, LinkError>, status: impl FnOnce() -> Status) -> Reply {
+    use core::fmt::Write;
+    let mut r = Reply { buf: [0; 96], len: 0 };
+    let _ = match result {
+        Err(e) => write!(r, "ERR {}", e.word()),
         Ok(Command::Status) => {
-            r.push("STATUS screen=");
-            r.push(if state.screen_on { "on" } else { "off" });
-            r.push(" bright=");
-            r.push_u32(state.brightness.into());
-            r.push(" up=");
-            r.push_u32(health.uptime_s);
-            r.push(" int_kb=");
-            r.push_u32(health.internal_free_kb);
-            r.push(" psram_kb=");
-            r.push_u32(health.psram_free_kb);
+            let s = status();
+            write!(
+                r,
+                "STATUS screen={} bright={} up={} int_kb={} psram_kb={}",
+                if s.screen_on { "on" } else { "off" },
+                s.brightness,
+                s.uptime_s,
+                s.internal_free_kb,
+                s.psram_free_kb
+            )
         }
-        Ok(cmd) => {
-            r.push("OK ");
-            r.push(match cmd {
-                Command::Ping => "PING",
-                Command::Screen(_) => "SCREEN",
-                Command::Bright(_) => "BRIGHT",
-                Command::Sleep(_) => "SLEEP",
-                Command::Wake => "WAKE",
-                Command::Status => unreachable!(),
-            });
-        }
-    }
-    r.push("\n");
+        Ok(cmd) => write!(r, "OK {}", cmd.word()),
+    };
+    let _ = r.write_str("\n");
     r
 }
 
@@ -278,7 +193,7 @@ impl LineReader {
         let line = &self.buf[..self.len];
         let out = if self.overflow {
             Some(Err(LinkError::Long))
-        } else if trim(line).is_empty() {
+        } else if line.trim_ascii().is_empty() {
             None
         } else {
             Some(parse(line))
@@ -323,36 +238,19 @@ mod tests {
     }
 
     #[test]
-    fn state_changes_and_actions() {
-        let mut s = LinkState::default();
-        assert_eq!(s.apply(Command::Screen(true)), Action::None, "already on");
-        assert_eq!(s.apply(Command::Bright(40)), Action::SetBrightness(40));
-        assert_eq!(s.apply(Command::Screen(false)), Action::ScreenOff);
-        assert!(!s.screen_on);
-        assert_eq!(s.apply(Command::Bright(70)), Action::None, "kept for the next screen on");
-        assert_eq!(s.brightness, 70);
-        assert_eq!(s.apply(Command::Screen(false)), Action::None, "already off");
-        assert_eq!(s.apply(Command::Wake), Action::ScreenOn);
-        assert_eq!(s.apply(Command::Sleep(SleepKind::Light)), Action::Sleep(SleepKind::Light));
-        assert!(!s.screen_on);
-        assert_eq!(s.apply(Command::Screen(true)), Action::ScreenOn);
-        assert_eq!(s.apply(Command::Status), Action::None);
-        assert_eq!(s.apply(Command::Ping), Action::None);
-    }
-
-    #[test]
     fn replies() {
-        let s = LinkState { screen_on: false, brightness: 7 };
-        let h = Health { uptime_s: 12, psram_free_kb: 30000, internal_free_kb: 400 };
-        assert_eq!(reply(Ok(Command::Ping), &s, h).as_str(), "OK PING\n");
-        assert_eq!(reply(Ok(Command::Bright(7)), &s, h).as_str(), "OK BRIGHT\n");
-        assert_eq!(reply(Err(LinkError::Arg), &s, h).as_str(), "ERR arg\n");
+        let s = Status { screen_on: false, brightness: 7, uptime_s: 12, internal_free_kb: 400, psram_free_kb: 30000 };
+        let never = || -> Status { panic!("status read for a reply that does not need it") };
+        assert_eq!(reply(Ok(Command::Ping), never).as_str(), "OK PING\n");
+        assert_eq!(reply(Ok(Command::Bright(7)), never).as_str(), "OK BRIGHT\n");
+        assert_eq!(reply(Ok(Command::Sleep(SleepKind::Deep)), never).as_str(), "OK SLEEP\n");
+        assert_eq!(reply(Err(LinkError::Arg), never).as_str(), "ERR arg\n");
         assert_eq!(
-            reply(Ok(Command::Status), &s, h).as_str(),
+            reply(Ok(Command::Status), || s).as_str(),
             "STATUS screen=off bright=7 up=12 int_kb=400 psram_kb=30000\n"
         );
-        let big = Health { uptime_s: u32::MAX, psram_free_kb: u32::MAX, internal_free_kb: u32::MAX };
-        let r = reply(Ok(Command::Status), &LinkState::default(), big);
+        let big = Status { screen_on: true, brightness: 100, uptime_s: u32::MAX, internal_free_kb: u32::MAX, psram_free_kb: u32::MAX };
+        let r = reply(Ok(Command::Status), || big);
         assert!(r.as_str().ends_with('\n') && r.as_bytes().len() <= 96);
     }
 

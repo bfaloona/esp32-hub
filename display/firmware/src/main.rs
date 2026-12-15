@@ -101,53 +101,53 @@ fn link_init() {
     }
 }
 
-fn link_health() -> link::Health {
+fn link_status(power: &power::Power) -> link::Status {
     unsafe {
-        link::Health {
+        link::Status {
+            screen_on: power.screen_live(),
+            brightness: power.brightness(),
             uptime_s: (now_us() / 1_000_000) as u32,
-            psram_free_kb: (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024) as u32,
             internal_free_kb: (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024) as u32,
+            psram_free_kb: (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024) as u32,
         }
     }
 }
 
-/// Reply to one line and carry out its action. The reply goes out first, so the
-/// core board hears `OK SLEEP` before the board sleeps. Returns the reply text.
-fn handle_link_line(
-    result: Result<link::Command, link::LinkError>,
-    state: &mut link::LinkState,
-    power: &mut power::Power,
-) -> String {
-    let action = result.map_or(link::Action::None, |cmd| state.apply(cmd));
-    let reply = link::reply(result, state, link_health());
+/// Reply to one line and carry it out. The reply goes out first, so the core
+/// board hears `OK SLEEP` before the board sleeps. `Power` owns the screen
+/// state; each of its calls does nothing when the part is already in that state.
+fn handle_link_line(result: Result<link::Command, link::LinkError>, power: &mut power::Power) -> link::Reply {
+    use link::{Command, SleepKind};
+    let reply = link::reply(result, || link_status(power));
     unsafe { uart_write_bytes(LINK_UART, reply.as_bytes().as_ptr().cast(), reply.as_bytes().len()) };
-    log::info!(target: "link", "{:?} -> {:?}, action {action:?}", result, reply.as_str().trim_end());
-    match action {
-        link::Action::None => {}
-        link::Action::ScreenOn => power.restore("link screen on", now_us()),
-        link::Action::ScreenOff => {
+    log::info!(target: "link", "{:?} -> {:?}", result, reply.as_str().trim_end());
+    match result {
+        Ok(Command::Screen(true) | Command::Wake) if !power.screen_live() => power.restore("link screen on", now_us()),
+        Ok(Command::Screen(false)) => {
             power.panel_sleep();
             power.touch_sleep();
         }
-        link::Action::SetBrightness(p) => power.set_brightness(p.into()),
-        link::Action::Sleep(link::SleepKind::Light) => {
+        Ok(Command::Bright(p)) => power.set_brightness(p.into()),
+        Ok(Command::Sleep(kind)) => {
             unsafe { uart_wait_tx_done(LINK_UART, 100) };
-            power.light_sleep(None, true);
+            match kind {
+                SleepKind::Light => {
+                    power.light_sleep(None, true);
+                }
+                SleepKind::Deep => power.deep_sleep(0, 0),
+            }
         }
-        link::Action::Sleep(link::SleepKind::Deep) => {
-            unsafe { uart_wait_tx_done(LINK_UART, 100) };
-            power.deep_sleep(0, 0)
-        }
+        _ => {}
     }
-    reply.as_str().to_string()
+    reply
 }
 
-fn link_poll(reader: &mut link::LineReader, state: &mut link::LinkState, power: &mut power::Power) {
+fn link_poll(reader: &mut link::LineReader, power: &mut power::Power) {
     let mut buf = [0u8; 64];
     let n = unsafe { uart_read_bytes(LINK_UART, buf.as_mut_ptr().cast(), buf.len() as u32, 0) };
     for b in &buf[..n.max(0) as usize] {
         if let Some(result) = reader.push(*b) {
-            handle_link_line(result, state, power);
+            handle_link_line(result, power);
         }
     }
 }
@@ -250,14 +250,13 @@ fn main() {
 
     link_init();
     let mut link_reader = link::LineReader::default();
-    let mut link_state = link::LinkState::default();
     #[cfg(feature = "power-test")]
     let mut test = power_test::PowerTest::new(now_us(), deep_wake.map(|(step, _)| step));
 
     loop {
-        link_poll(&mut link_reader, &mut link_state, &mut power);
+        link_poll(&mut link_reader, &mut power);
         #[cfg(feature = "power-test")]
-        test.tick(now_us(), &mut power, &mut link_state);
+        test.tick(now_us(), &mut power);
         // While the panel is off, LVGL does not run: there is nothing to show,
         // and a flush to a sleeping panel would only wait.
         let ms = if !power.screen_live() {

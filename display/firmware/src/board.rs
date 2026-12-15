@@ -28,10 +28,14 @@ pub fn panel_handle() -> esp_lcd_panel_handle_t {
     PANEL.load(Ordering::Acquire)
 }
 
+/// The ESP-IDF name of an error code, for log lines.
+pub(crate) fn err_name(err: esp_err_t) -> &'static str {
+    unsafe { CStr::from_ptr(esp_err_to_name(err)) }.to_str().unwrap_or("?")
+}
+
 pub(crate) fn ok(what: &str, err: esp_err_t) {
     if err != ESP_OK {
-        let name = unsafe { CStr::from_ptr(esp_err_to_name(err)) };
-        panic!("{what} failed: {}", name.to_str().unwrap_or("?"));
+        panic!("{what} failed: {}", err_name(err));
     }
 }
 
@@ -97,7 +101,7 @@ impl Backlight {
                 e
             }
         };
-        unsafe { CStr::from_ptr(esp_err_to_name(err)) }.to_str().unwrap_or("?")
+        err_name(err)
     }
 }
 

@@ -8,7 +8,7 @@
 //! wake and ends the test. Set `P4_POWER_TEST_FROM=N` at build time to start
 //! at step N, for example after a hang.
 
-use crate::link::{LineReader, LinkState};
+use crate::link::LineReader;
 use crate::power::Power;
 
 const HOLD_S: i64 = 6;
@@ -17,7 +17,7 @@ const SHOW_S: i64 = 4;
 /// about 12.6 s after start), whose frame rate is the CONFIG_PM_ENABLE check.
 const FIRST_SHOW_S: i64 = 12;
 const SLEEP_S: u32 = 5;
-pub const DEEP_STEP: u32 = 9;
+const DEEP_STEP: u32 = 9;
 
 const FIRST_STEP: u32 = match option_env!("P4_POWER_TEST_FROM") {
     Some(s) => crate::parse_usize(s) as u32,
@@ -54,88 +54,83 @@ pub struct PowerTest {
     phase: Phase,
 }
 
+fn show_until(step: u32, now: i64, secs: i64) -> Phase {
+    if step > DEEP_STEP { Phase::Done } else { Phase::Show { until: now + secs * 1_000_000 } }
+}
+
 impl PowerTest {
     /// `after_deep` is the step that went into deep sleep, if this boot is its wake.
     pub fn new(now: i64, after_deep: Option<u32>) -> Self {
-        let step = match after_deep {
-            Some(s) => s + 1,
-            None => FIRST_STEP,
-        };
+        let step = after_deep.map_or(FIRST_STEP, |s| s + 1);
         log::info!(target: "power", "test: start at step {step} ({})", step_name(step));
-        let phase = if step > DEEP_STEP { Phase::Done } else { Phase::Show { until: now + FIRST_SHOW_S * 1_000_000 } };
-        PowerTest { step, phase }
+        PowerTest { step, phase: show_until(step, now, FIRST_SHOW_S) }
     }
 
-    pub fn tick(&mut self, now: i64, power: &mut Power, state: &mut LinkState) {
+    pub fn tick(&mut self, now: i64, power: &mut Power) {
         match self.phase {
-            Phase::Done => {}
-            Phase::Show { until } if now >= until => self.enter(now, power, state),
+            Phase::Show { until } if now >= until => self.enter(now, power),
             Phase::Hold { until } if now >= until => {
                 power.log_state(&format!("step {} hold end", self.step));
-                if self.step == 1 {
-                    power.set_brightness(100);
-                } else {
-                    power.restore(step_name(self.step), crate::now_us());
-                }
-                power.log_state("full");
-                self.next(crate::now_us());
+                self.finish(power, crate::now_us());
             }
             _ => {}
         }
     }
 
-    fn next(&mut self, now: i64) {
+    /// Bring everything back, log the time to a drawn screen, go to the next step.
+    fn finish(&mut self, power: &mut Power, woke_at_us: i64) {
+        power.restore(step_name(self.step), woke_at_us);
+        power.log_state("full");
         self.step += 1;
-        self.phase = if self.step > DEEP_STEP { Phase::Done } else { Phase::Show { until: now + SHOW_S * 1_000_000 } };
+        self.phase = show_until(self.step, crate::now_us(), SHOW_S);
         if matches!(self.phase, Phase::Done) {
             log::info!(target: "power", "test: done");
         }
     }
 
-    fn enter(&mut self, now: i64, power: &mut Power, state: &mut LinkState) {
+    fn enter(&mut self, now: i64, power: &mut Power) {
         let step = self.step;
         log::info!(target: "power", "test: step {step} ({})", step_name(step));
         match step {
             0 => {
-                self_test_link(power, state);
-                self.next(crate::now_us());
-                return;
+                self_test_link(power);
+                self.finish(power, crate::now_us());
             }
-            1 => power.set_brightness(10),
-            2 => power.panel_sleep(),
-            3 => {
-                power.panel_sleep();
-                power.touch_sleep();
+            7 | 8 => {
+                let woke = power.light_sleep(Some(SLEEP_S), step == 7);
+                self.finish(power, woke);
             }
-            4 | 5 | 6 => {
-                power.panel_sleep();
-                power.touch_sleep();
-                power.c6_off();
+            DEEP_STEP => power.deep_sleep(SLEEP_S, step),
+            _ => {
+                // Steps 1 to 6: each one switches off one more part.
+                if step == 1 {
+                    power.dim(10);
+                }
+                if step >= 2 {
+                    power.panel_sleep();
+                }
+                if step >= 3 {
+                    power.touch_sleep();
+                }
+                if step >= 4 {
+                    power.c6_off();
+                }
                 if step >= 5 {
                     power.dsi_down();
                 }
                 if step == 6 {
                     power.dfs(true);
                 }
+                power.log_state(step_name(step));
+                self.phase = Phase::Hold { until: now + HOLD_S * 1_000_000 };
             }
-            7 | 8 => {
-                let woke = power.light_sleep(Some(SLEEP_S), step == 7);
-                power.restore(step_name(step), woke);
-                power.log_state("full");
-                self.next(crate::now_us());
-                return;
-            }
-            DEEP_STEP => power.deep_sleep(SLEEP_S, step),
-            _ => {}
         }
-        power.log_state(step_name(step));
-        self.phase = Phase::Hold { until: now + HOLD_S * 1_000_000 };
     }
 }
 
 /// Feed command lines through the same reader and handler the UART uses, and
 /// check each reply. A mismatch is logged as a failure.
-fn self_test_link(power: &mut Power, state: &mut LinkState) {
+fn self_test_link(power: &mut Power) {
     let script: &[(&[u8], &str)] = &[
         (b"PING\n", "OK PING"),
         (b"BRIGHT 40\r\n", "OK BRIGHT"),
@@ -152,7 +147,8 @@ fn self_test_link(power: &mut Power, state: &mut LinkState) {
     for (input, want) in script {
         for b in *input {
             if let Some(result) = reader.push(*b) {
-                let got = crate::handle_link_line(result, state, power);
+                let reply = crate::handle_link_line(result, power);
+                let got = reply.as_str();
                 let ok = got.starts_with(want);
                 failures += usize::from(!ok);
                 log::info!(

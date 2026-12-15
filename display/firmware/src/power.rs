@@ -16,7 +16,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use esp_idf_svc::sys::*;
 use lv_bevy_ecs::sys as lv;
 
-use crate::board::{self, Backlight, Dsi, FlushDone};
+use crate::board::{self, err_name, Backlight, Dsi, FlushDone};
+use crate::now_us;
 
 const C6_ENABLE_GPIO: i32 = 32;
 /// The wake line from the core board: GPIO9, an LP GPIO on header J11 (pin 5),
@@ -36,8 +37,8 @@ const SLEEP_IN_WAIT_MS: u32 = 5;
 #[repr(C)]
 struct DeepSleepRecord {
     magic: u32,
-    /// The step that slept, for the test sequence.
-    step: u32,
+    /// A caller's tag, handed back by `boot_report` (the power test's step).
+    tag: u32,
     /// Wall time (RTC-backed) at which the wake timer fires, in microseconds.
     wake_at_us: u64,
 }
@@ -45,22 +46,14 @@ struct DeepSleepRecord {
 const RECORD_MAGIC: u32 = 0x5045_5752; // "PEWR"
 
 #[unsafe(link_section = ".rtc.data")]
-static mut RECORD: DeepSleepRecord = DeepSleepRecord { magic: 0, step: 0, wake_at_us: 0 };
+static mut RECORD: DeepSleepRecord = DeepSleepRecord { magic: 0, tag: 0, wake_at_us: 0 };
 
 fn wall_us() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_micros() as u64
 }
 
-fn now_us() -> i64 {
-    unsafe { esp_timer_get_time() }
-}
-
 fn delay_ms(ms: u32) {
     std::thread::sleep(Duration::from_millis(ms.into()));
-}
-
-fn err_name(err: esp_err_t) -> &'static str {
-    unsafe { core::ffi::CStr::from_ptr(esp_err_to_name(err)) }.to_str().unwrap_or("?")
 }
 
 pub fn cpu_mhz() -> u32 {
@@ -80,13 +73,12 @@ fn wake_cause_name(cause: esp_sleep_source_t) -> &'static str {
     }
 }
 
-/// Which parts are off.
+/// Which parts are off. Whether the DSI chain is down is `Power::dsi`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
     pub panel_asleep: bool,
     pub touch_asleep: bool,
     pub c6_off: bool,
-    pub dsi_down: bool,
     pub dfs: bool,
 }
 
@@ -106,7 +98,12 @@ impl Power {
 
     /// True while the panel shows the UI, so LVGL may run.
     pub fn screen_live(&self) -> bool {
-        !self.parts.panel_asleep && !self.parts.dsi_down
+        self.dsi.is_some() && !self.parts.panel_asleep
+    }
+
+    /// The brightness the screen has when it is on, kept while it is off.
+    pub fn brightness(&self) -> u32 {
+        self.brightness
     }
 
     pub fn set_brightness(&mut self, percent: u32) {
@@ -116,13 +113,22 @@ impl Power {
         }
     }
 
+    /// Change the backlight only, leaving the kept brightness alone.
+    #[cfg(feature = "power-test")]
+    pub fn dim(&mut self, percent: u32) {
+        if self.screen_live() {
+            self.backlight.set_percent(percent);
+        }
+    }
+
     pub fn log_state(&self, name: &str) {
         log::info!(
             target: "power",
-            "state={name} cpu_mhz_running={} brightness={} parts={:?} {}",
+            "state={name} cpu_mhz_running={} screen_live={} parts={:?} dsi_down={} {}",
             cpu_mhz(),
-            if self.screen_live() { self.brightness } else { 0 },
+            self.screen_live(),
             self.parts,
+            self.dsi.is_none(),
             crate::mem_report()
         );
     }
@@ -137,7 +143,7 @@ impl Power {
     /// Backlight off (GPIO31 low also disables the MT9201 LED driver), then the
     /// panel to display off and sleep in. The DSI video stream keeps running.
     pub fn panel_sleep(&mut self) {
-        if self.parts.panel_asleep || self.parts.dsi_down {
+        if !self.screen_live() {
             return;
         }
         self.backlight.set_percent(0);
@@ -204,7 +210,7 @@ impl Power {
         self.panel_sleep();
         let Some(d) = self.dsi.take() else { return };
         board::dsi_down(d);
-        self.parts.dsi_down = true;
+        // A rebuilt panel starts awake (its init sends sleep out and display on).
         self.parts.panel_asleep = false;
         log::info!(target: "power", "dsi down: panel, bus and LDO3 released");
     }
@@ -215,7 +221,6 @@ impl Power {
         }
         let t0 = now_us();
         self.dsi = Some(board::dsi_up(self.flush_done));
-        self.parts.dsi_down = false;
         log::info!(target: "power", "dsi up in {} ms", (now_us() - t0) / 1000);
     }
 
@@ -230,7 +235,7 @@ impl Power {
         if on {
             // Lists every PM lock and whether it is held: a held lock keeps the CPU at 360 MHz.
             unsafe {
-                let out = fdopen(1, c"w".as_ptr());
+                let out = (*__getreent())._stdout;
                 esp_pm_dump_locks(out.cast());
                 fflush(out);
             }
@@ -285,23 +290,10 @@ impl Power {
         }
         self.log_state(if keep_dsi { "light-sleep-entry (dsi kept)" } else { "light-sleep-entry (dsi down)" });
         flush_console();
-        let mut t0 = now_us();
-        let mut err = unsafe { esp_light_sleep_start() };
-        // A refused sleep (a wake source already active) returns at once. Drop
-        // one source at a time and log which one blocked it.
-        for (name, source) in [
-            ("uart1", esp_sleep_source_t_ESP_SLEEP_WAKEUP_UART1),
-            ("gpio", esp_sleep_source_t_ESP_SLEEP_WAKEUP_GPIO),
-        ] {
-            if err != ESP_ERR_INVALID_STATE {
-                break;
-            }
-            log::warn!(target: "power", "light sleep refused; retry without {name}");
-            flush_console();
-            unsafe { esp_sleep_disable_wakeup_source(source) };
-            t0 = now_us();
-            err = unsafe { esp_light_sleep_start() };
-        }
+        let t0 = now_us();
+        // ESP_ERR_INVALID_STATE here means a wake source was already active
+        // (an unconfigured GPIO9 read low): the chip returns at once, awake.
+        let err = unsafe { esp_light_sleep_start() };
         let woke = now_us();
         unsafe {
             gpio_wakeup_disable(WAKE_GPIO);
@@ -319,8 +311,8 @@ impl Power {
     }
 
     /// Deep sleep with a timer wake (if `secs` > 0) and the wake line. Does not
-    /// return: the wake is a reset, and `boot_report` picks up the record.
-    pub fn deep_sleep(&mut self, secs: u32, step: u32) -> ! {
+    /// return: the wake is a reset, and `boot_report` hands back `tag`.
+    pub fn deep_sleep(&mut self, secs: u32, tag: u32) -> ! {
         self.panel_sleep();
         self.touch_sleep();
         self.c6_off();
@@ -335,7 +327,7 @@ impl Power {
             }
             let rec = &raw mut RECORD;
             (*rec).magic = RECORD_MAGIC;
-            (*rec).step = step;
+            (*rec).tag = tag;
             (*rec).wake_at_us = if secs > 0 { wall_us() + u64::from(secs) * 1_000_000 } else { 0 };
         }
         self.log_state("deep-sleep-entry");
@@ -345,7 +337,7 @@ impl Power {
 }
 
 /// At boot: log the wake source, and if a deep sleep record is present, return
-/// it (the step that slept, and the RTC wall time the timer fired).
+/// it (the caller's tag, and the RTC wall time the timer fired).
 pub fn boot_report() -> Option<(u32, u64)> {
     let cause = unsafe { esp_sleep_get_wakeup_cause() };
     let reason = unsafe { esp_reset_reason() };
@@ -353,12 +345,9 @@ pub fn boot_report() -> Option<(u32, u64)> {
     unsafe {
         gpio_hold_dis(C6_ENABLE_GPIO);
         let rec = &raw mut RECORD;
-        if (*rec).magic != RECORD_MAGIC || reason != esp_reset_reason_t_ESP_RST_DEEPSLEEP {
-            (*rec).magic = 0;
-            return None;
-        }
+        let valid = (*rec).magic == RECORD_MAGIC && reason == esp_reset_reason_t_ESP_RST_DEEPSLEEP;
         (*rec).magic = 0;
-        Some(((*rec).step, (*rec).wake_at_us))
+        valid.then(|| ((*rec).tag, (*rec).wake_at_us))
     }
 }
 
