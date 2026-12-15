@@ -1,8 +1,12 @@
-//! The request head of HTTP/1.x, read from the bytes a phone sends.
+//! HTTP/1.x for the firmware's web server: the request head a phone sends, and the response
+//! head the hub sends back.
 //!
-//! The firmware has no HTTP library. This parser reads only what the router needs: the
+//! The firmware has no HTTP library. The parser reads only what the router needs: the
 //! method, the path without its query string, and the body length. The simulator uses
-//! `tiny_http` and does not call it.
+//! `tiny_http` and calls neither.
+
+use alloc::format;
+use alloc::string::String;
 
 use crate::pages::Method;
 
@@ -33,6 +37,50 @@ pub enum HeadError {
     Method,
     /// Anything else that is not a request the hub answers. Answer 400.
     Bad,
+}
+
+impl HeadError {
+    /// The status to answer with. A head that never ends is too large: the buffer is full.
+    pub fn status(&self) -> u16 {
+        match self {
+            HeadError::Incomplete | HeadError::TooLarge => 413,
+            HeadError::Method => 405,
+            HeadError::Bad => 400,
+        }
+    }
+}
+
+/// The response head: status line, headers, blank line. Each connection answers one
+/// request, then closes. `content_type` is empty for a response with no body.
+pub fn response_head(
+    status: u16,
+    content_type: &str,
+    location: Option<&str>,
+    body_len: usize,
+) -> String {
+    let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
+    if !content_type.is_empty() {
+        head.push_str(&format!("Content-Type: {content_type}\r\n"));
+    }
+    if let Some(location) = location {
+        head.push_str(&format!("Location: {location}\r\n"));
+    }
+    head.push_str(&format!(
+        "Content-Length: {body_len}\r\nConnection: close\r\n\r\n"
+    ));
+    head
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        303 => "See Other",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Content Too Large",
+        _ => "Service Unavailable",
+    }
 }
 
 /// Read the request head from the start of `bytes`.
@@ -103,6 +151,23 @@ mod tests {
         assert_eq!(head.method, Method::Post);
         assert_eq!(&raw[head.body_start..], b"name=hi");
         assert_eq!(head.body_len, 7);
+    }
+
+    #[test]
+    fn a_response_head() {
+        assert_eq!(
+            response_head(200, "text/html", None, 5),
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5\r\nConnection: close\r\n\r\n"
+        );
+        assert_eq!(
+            response_head(303, "", Some("/messages"), 0),
+            "HTTP/1.1 303 See Other\r\nLocation: /messages\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        assert_eq!(HeadError::Method.status(), 405);
+        assert!(
+            response_head(HeadError::TooLarge.status(), "", None, 0)
+                .starts_with("HTTP/1.1 413 Content Too Large\r\n")
+        );
     }
 
     #[test]

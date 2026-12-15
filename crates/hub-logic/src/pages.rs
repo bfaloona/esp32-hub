@@ -8,7 +8,7 @@ use core::fmt::Write;
 use crate::Hub;
 use crate::board::{self, BATTERY_MAH, Part};
 use crate::events::Area;
-use crate::meshcore::US_RADIO_SETTINGS;
+use crate::meshcore::us_radio_settings;
 
 const STYLE: &str = include_str!("style.css");
 const HTML: &str = "text/html; charset=utf-8";
@@ -608,7 +608,7 @@ fn debug(hub: &Hub) -> String {
          the real board will be set to these.</p>\n\
          <table>\n<tr><th>Setting</th><th>Value</th><th>Source</th></tr>\n",
     );
-    for setting in &US_RADIO_SETTINGS {
+    for setting in us_radio_settings() {
         let _ = writeln!(
             content,
             "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",

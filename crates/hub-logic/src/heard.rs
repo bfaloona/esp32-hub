@@ -26,8 +26,8 @@ pub enum Heard {
     Node(NodeHeard),
     /// A packet type the hub does not read. The value is the MeshCore payload type.
     Other(u8),
-    /// A packet the hub could not read, and why, in words for the event log.
-    Dropped(&'static str),
+    /// A packet the hub could not read, and why.
+    Dropped(DropReason),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -103,6 +103,35 @@ impl NodeHeard {
             public_key,
             kind,
             name,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DropReason {
+    /// The packet ends before a field that must be there.
+    TooShort,
+    /// A group text for a channel other than the public channel.
+    OtherChannel,
+    /// The check code does not match: wrong key or damaged packet.
+    BadMac,
+    /// The encrypted part is not a whole number of cipher blocks.
+    BadLength,
+    /// A group message that is not plain text.
+    NotPlainText,
+    /// A payload version or path hash size the hub does not know.
+    Unsupported,
+}
+
+impl DropReason {
+    pub fn explain(&self) -> &'static str {
+        match self {
+            DropReason::TooShort => "the packet is cut short",
+            DropReason::OtherChannel => "it is for a channel the hub has no key for",
+            DropReason::BadMac => "its check code does not match the public channel key",
+            DropReason::BadLength => "its encrypted part has the wrong length",
+            DropReason::NotPlainText => "it is not a plain text message",
+            DropReason::Unsupported => "it uses a packet format the hub does not know",
         }
     }
 }

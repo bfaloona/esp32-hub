@@ -3,6 +3,8 @@
 //! Format source: meshcore-dev/MeshCore `docs/packet_format.md` and `docs/payloads.md`.
 //! See `research/RT-4-meshcore-rust-reuse.md` for the commit, the key and the test packets.
 
+use alloc::format;
+use alloc::string::String;
 #[cfg(any(test, feature = "sim"))]
 use alloc::vec::Vec;
 
@@ -11,56 +13,90 @@ use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-use crate::heard::{Heard, MessageHeard, NodeHeard};
+use crate::heard::{DropReason, Heard, MessageHeard, NodeHeard};
 
 /// The key of the MeshCore public channel. It is public by design.
 pub const PUBLIC_CHANNEL_KEY: [u8; 16] = [
     0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72,
 ];
 
-/// One radio setting with where the value came from. The hub shows these on /debug.
+/// LoRa settings as the radio takes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RadioPreset {
+    pub freq_hz: u32,
+    pub bw_hz: u32,
+    pub spreading_factor: u8,
+    /// The coding rate 4/n, as n (5 to 8).
+    pub coding_rate: u8,
+    pub sync_word: u8,
+    pub preamble_symbols: u16,
+}
+
+/// The MeshCore radio settings in use in the US. The firmware sets the radio to these, and
+/// /debug shows them.
+pub const US_PRESET: RadioPreset = RadioPreset {
+    freq_hz: 910_525_000,
+    bw_hz: 62_500,
+    spreading_factor: 7,
+    coding_rate: 5,
+    // The private LoRa sync word.
+    sync_word: 0x12,
+    // `preambleLengthForSF`: 32 symbols up to SF 8, 16 above.
+    preamble_symbols: 32,
+};
+
+const PRESET_SOURCE: &str = "MeshCore app preset \"USA\", api.meshcore.nz, read 2026-12-12";
+const SYNC_WORD_SOURCE: &str = "MeshCore source, CustomSX1262.h";
+const PREAMBLE_SOURCE: &str = "MeshCore source, RadioLibWrappers.h, companion-v1.19.0";
+
+/// One radio setting of [`US_PRESET`] in words, with where the value came from.
 pub struct RadioSetting {
     pub name: &'static str,
-    pub value: &'static str,
+    pub value: String,
     pub source: &'static str,
 }
 
-const PRESET_SOURCE: &str = "MeshCore app preset \"USA\", api.meshcore.nz, read 2026-12-12";
-const UPSTREAM_SOURCE: &str = "MeshCore source, CustomSX1262.h";
-
-/// MeshCore radio settings in use in the US. POC-1b must check the preset again.
-pub const US_RADIO_SETTINGS: [RadioSetting; 6] = [
-    RadioSetting {
-        name: "Frequency",
-        value: "910.525 MHz",
-        source: PRESET_SOURCE,
-    },
-    RadioSetting {
-        name: "Spreading factor",
-        value: "7",
-        source: PRESET_SOURCE,
-    },
-    RadioSetting {
-        name: "Bandwidth",
-        value: "62.5 kHz",
-        source: PRESET_SOURCE,
-    },
-    RadioSetting {
-        name: "Coding rate",
-        value: "4/5",
-        source: PRESET_SOURCE,
-    },
-    RadioSetting {
-        name: "Sync word",
-        value: "0x12 (private)",
-        source: UPSTREAM_SOURCE,
-    },
-    RadioSetting {
-        name: "Preamble",
-        value: "16 symbols",
-        source: UPSTREAM_SOURCE,
-    },
-];
+/// [`US_PRESET`] in words, for /debug.
+pub fn us_radio_settings() -> [RadioSetting; 6] {
+    let p = US_PRESET;
+    let setting = |name, value, source| RadioSetting {
+        name,
+        value,
+        source,
+    };
+    [
+        setting(
+            "Frequency",
+            format!(
+                "{}.{:03} MHz",
+                p.freq_hz / 1_000_000,
+                p.freq_hz % 1_000_000 / 1000
+            ),
+            PRESET_SOURCE,
+        ),
+        setting(
+            "Spreading factor",
+            format!("{}", p.spreading_factor),
+            PRESET_SOURCE,
+        ),
+        setting(
+            "Bandwidth",
+            format!("{}.{} kHz", p.bw_hz / 1000, p.bw_hz % 1000 / 100),
+            PRESET_SOURCE,
+        ),
+        setting("Coding rate", format!("4/{}", p.coding_rate), PRESET_SOURCE),
+        setting(
+            "Sync word",
+            format!("{:#04x} (private)", p.sync_word),
+            SYNC_WORD_SOURCE,
+        ),
+        setting(
+            "Preamble",
+            format!("{} symbols", p.preamble_symbols),
+            PREAMBLE_SOURCE,
+        ),
+    ]
+}
 
 const PAYLOAD_TYPE_ADVERT: u8 = 0x04;
 const PAYLOAD_TYPE_GROUP_TEXT: u8 = 0x05;
@@ -70,98 +106,54 @@ const PUBLIC_KEY_SIZE: usize = 32;
 const SIGNATURE_SIZE: usize = 64;
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Payload {
-    Message(MessageHeard),
-    Node(NodeHeard),
-    /// A packet type the hub does not read. The value is the MeshCore payload type.
-    Other(u8),
-}
-
-#[derive(Debug, PartialEq, Eq)]
 pub struct Packet {
     /// How many repeaters passed the packet on before the hub heard it.
     pub hops: u8,
-    pub payload: Payload,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum ParseError {
-    /// The packet ends before a field that must be there.
-    TooShort,
-    /// A group text for a channel other than the public channel.
-    OtherChannel,
-    /// The check code does not match: wrong key or damaged packet.
-    BadMac,
-    /// The encrypted part is not a whole number of cipher blocks.
-    BadLength,
-    /// A group message that is not plain text.
-    NotPlainText,
-    /// A payload version or path hash size the hub does not know.
-    Unsupported,
-}
-
-impl ParseError {
-    pub fn explain(&self) -> &'static str {
-        match self {
-            ParseError::TooShort => "the packet is cut short",
-            ParseError::OtherChannel => "it is for a channel the hub has no key for",
-            ParseError::BadMac => "its check code does not match the public channel key",
-            ParseError::BadLength => "its encrypted part has the wrong length",
-            ParseError::NotPlainText => "it is not a plain text message",
-            ParseError::Unsupported => "it uses a packet format the hub does not know",
-        }
-    }
+    pub payload: Heard,
 }
 
 /// What the hub heard in one packet, and over how many hops, with the hub's own parser.
 pub fn heard(bytes: &[u8]) -> (u8, Heard) {
     match parse(bytes, &PUBLIC_CHANNEL_KEY) {
-        Ok(Packet { hops, payload }) => (
-            hops,
-            match payload {
-                Payload::Message(message) => Heard::Message(message),
-                Payload::Node(node) => Heard::Node(node),
-                Payload::Other(kind) => Heard::Other(kind),
-            },
-        ),
-        Err(error) => (0, Heard::Dropped(error.explain())),
+        Ok(packet) => (packet.hops, packet.payload),
+        Err(reason) => (0, Heard::Dropped(reason)),
     }
 }
 
 /// Read one packet as it comes off the radio.
-pub fn parse(bytes: &[u8], channel_key: &[u8; 16]) -> Result<Packet, ParseError> {
-    let (&header, rest) = bytes.split_first().ok_or(ParseError::TooShort)?;
+pub fn parse(bytes: &[u8], channel_key: &[u8; 16]) -> Result<Packet, DropReason> {
+    let (&header, rest) = bytes.split_first().ok_or(DropReason::TooShort)?;
     let route_type = header & 0x03;
     let payload_type = (header >> 2) & 0x0f;
     // Only payload version 0 is defined. A later version has a different layout.
     if header >> 6 != 0 {
-        return Err(ParseError::Unsupported);
+        return Err(DropReason::Unsupported);
     }
 
     // Route types 0 and 3 carry 4 bytes of transport codes before the path.
     let rest = if route_type == 0 || route_type == 3 {
-        rest.get(4..).ok_or(ParseError::TooShort)?
+        rest.get(4..).ok_or(DropReason::TooShort)?
     } else {
         rest
     };
 
-    let (&path_len, rest) = rest.split_first().ok_or(ParseError::TooShort)?;
+    let (&path_len, rest) = rest.split_first().ok_or(DropReason::TooShort)?;
     let path_entries = path_len & 0x3f;
     let hash_size = usize::from(path_len >> 6) + 1;
     if hash_size == 4 {
-        return Err(ParseError::Unsupported);
+        return Err(DropReason::Unsupported);
     }
     let payload = rest
         .get(usize::from(path_entries) * hash_size..)
-        .ok_or(ParseError::TooShort)?;
+        .ok_or(DropReason::TooShort)?;
     // On a flood route (types 0 and 1) the path lists the repeaters passed so far. On a
     // direct route it lists the way still to go, which says nothing about hops.
     let hops = if route_type <= 1 { path_entries } else { 0 };
 
     let payload = match payload_type {
-        PAYLOAD_TYPE_GROUP_TEXT => Payload::Message(parse_group_text(payload, channel_key)?),
-        PAYLOAD_TYPE_ADVERT => Payload::Node(parse_advert(payload)?),
-        other => Payload::Other(other),
+        PAYLOAD_TYPE_GROUP_TEXT => Heard::Message(parse_group_text(payload, channel_key)?),
+        PAYLOAD_TYPE_ADVERT => Heard::Node(parse_advert(payload)?),
+        other => Heard::Other(other),
     };
     Ok(Packet { hops, payload })
 }
@@ -184,19 +176,19 @@ fn mac(channel_key: &[u8; 16], ciphertext: &[u8]) -> [u8; MAC_SIZE] {
     [digest[0], digest[1]]
 }
 
-fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<MessageHeard, ParseError> {
-    let (&hash, rest) = payload.split_first().ok_or(ParseError::TooShort)?;
+fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<MessageHeard, DropReason> {
+    let (&hash, rest) = payload.split_first().ok_or(DropReason::TooShort)?;
     if hash != channel_hash(channel_key) {
-        return Err(ParseError::OtherChannel);
+        return Err(DropReason::OtherChannel);
     }
     let (packet_mac, ciphertext) = rest
         .split_at_checked(MAC_SIZE)
-        .ok_or(ParseError::TooShort)?;
+        .ok_or(DropReason::TooShort)?;
     if ciphertext.is_empty() || ciphertext.len() % BLOCK_SIZE != 0 {
-        return Err(ParseError::BadLength);
+        return Err(DropReason::BadLength);
     }
     if packet_mac != mac(channel_key, ciphertext) {
-        return Err(ParseError::BadMac);
+        return Err(DropReason::BadMac);
     }
 
     // AES-128 in ECB mode: each 16-byte block is decrypted on its own.
@@ -207,10 +199,10 @@ fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<MessageHea
     }
 
     // Plaintext: timestamp (4 bytes, little endian), flags (1 byte), text, zero padding.
-    let (timestamp, rest) = plain.split_at_checked(4).ok_or(ParseError::TooShort)?;
-    let (&flags, text) = rest.split_first().ok_or(ParseError::TooShort)?;
+    let (timestamp, rest) = plain.split_at_checked(4).ok_or(DropReason::TooShort)?;
+    let (&flags, text) = rest.split_first().ok_or(DropReason::TooShort)?;
     if flags >> 2 != 0 {
-        return Err(ParseError::NotPlainText);
+        return Err(DropReason::NotPlainText);
     }
     Ok(MessageHeard::from_plain(
         u32::from_le_bytes(timestamp.try_into().expect("4 bytes")),
@@ -219,11 +211,11 @@ fn parse_group_text(payload: &[u8], channel_key: &[u8; 16]) -> Result<MessageHea
 }
 
 /// Read an advert. The signature is not checked in POC-1, so a node name is a claim, not a fact.
-fn parse_advert(payload: &[u8]) -> Result<NodeHeard, ParseError> {
+fn parse_advert(payload: &[u8]) -> Result<NodeHeard, DropReason> {
     let (public_key, rest) = payload
         .split_at_checked(PUBLIC_KEY_SIZE)
-        .ok_or(ParseError::TooShort)?;
-    let app_data = rest.get(4 + SIGNATURE_SIZE..).ok_or(ParseError::TooShort)?;
+        .ok_or(DropReason::TooShort)?;
+    let app_data = rest.get(4 + SIGNATURE_SIZE..).ok_or(DropReason::TooShort)?;
 
     let mut kind = 0;
     let mut name = None;
@@ -232,7 +224,7 @@ fn parse_advert(payload: &[u8]) -> Result<NodeHeard, ParseError> {
         // Optional fields before the name: location (8 bytes), two reserved fields (2 bytes each).
         for (flag, size) in [(0x10, 8), (0x20, 2), (0x40, 2)] {
             if flags & flag != 0 {
-                rest = rest.get(size..).ok_or(ParseError::TooShort)?;
+                rest = rest.get(size..).ok_or(DropReason::TooShort)?;
             }
         }
         if flags & 0x80 != 0 {
@@ -319,10 +311,26 @@ mod tests {
         "150011C3C1354D619BAE9590E4D177DB7EEAF982F5BDCF78005D75157D9535FA90178F785D";
 
     #[test]
+    fn the_us_preset_in_words() {
+        let values: Vec<String> = us_radio_settings().into_iter().map(|s| s.value).collect();
+        assert_eq!(
+            values,
+            [
+                "910.525 MHz",
+                "7",
+                "62.5 kHz",
+                "4/5",
+                "0x12 (private)",
+                "32 symbols"
+            ]
+        );
+    }
+
+    #[test]
     fn parses_a_real_public_channel_message() {
         let packet = parse(&hex(REAL_GROUP_TEXT), &PUBLIC_CHANNEL_KEY).unwrap();
         assert_eq!(packet.hops, 0);
-        let Payload::Message(message) = packet.payload else {
+        let Heard::Message(message) = packet.payload else {
             panic!("not a group text");
         };
         assert_eq!(message.sent_unix, 1_758_484_279);
@@ -340,7 +348,7 @@ mod tests {
         packet.extend_from_slice(&[0; 8]);
         packet.extend_from_slice("Cedar Relay".as_bytes());
 
-        let Payload::Node(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
+        let Heard::Node(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
             panic!("not an advert");
         };
         assert_eq!(advert.public_key, [0xab; 32]);
@@ -354,7 +362,7 @@ mod tests {
         *damaged.last_mut().unwrap() ^= 1;
         assert_eq!(
             parse(&damaged, &PUBLIC_CHANNEL_KEY),
-            Err(ParseError::BadMac)
+            Err(DropReason::BadMac)
         );
     }
 
@@ -364,7 +372,7 @@ mod tests {
         let foreign = encode_group_text(&other_key, 1, "Wren", "hello", &[]);
         assert_eq!(
             parse(&foreign, &PUBLIC_CHANNEL_KEY),
-            Err(ParseError::OtherChannel)
+            Err(DropReason::OtherChannel)
         );
     }
 
@@ -402,7 +410,7 @@ mod tests {
         later_version[0] |= 0x40;
         assert_eq!(
             parse(&later_version, &PUBLIC_CHANNEL_KEY),
-            Err(ParseError::Unsupported)
+            Err(DropReason::Unsupported)
         );
     }
 
@@ -410,7 +418,7 @@ mod tests {
         let mut plain = alloc::vec![1, 0, 0, 0, 0];
         plain.extend_from_slice(plain_text);
         let packet = seal_group_payload(&PUBLIC_CHANNEL_KEY, &plain, &[]);
-        let Payload::Message(message) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
+        let Heard::Message(message) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
             panic!("not a group text");
         };
         message
@@ -476,7 +484,7 @@ mod tests {
     fn advert_name(name_bytes: &[u8]) -> String {
         let mut packet = encode_advert(&[1; 32], 1, 1, "");
         packet.extend_from_slice(name_bytes);
-        let Payload::Node(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
+        let Heard::Node(advert) = parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap().payload else {
             panic!("not an advert");
         };
         advert.name
@@ -499,7 +507,7 @@ mod tests {
             parse(&packet, &PUBLIC_CHANNEL_KEY).unwrap(),
             Packet {
                 hops: 2,
-                payload: Payload::Message(MessageHeard {
+                payload: Heard::Message(MessageHeard {
                     sent_unix: 42,
                     sender: "Juniper".into(),
                     text: "Radio check".into(),

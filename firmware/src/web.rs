@@ -15,7 +15,7 @@ use esp_hal::peripherals::WIFI;
 use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
 use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController};
 use hub_logic::Request;
-use hub_logic::http::{HeadError, MAX_BODY_BYTES, MAX_HEAD_BYTES, parse_head};
+use hub_logic::http::{HeadError, MAX_BODY_BYTES, MAX_HEAD_BYTES, parse_head, response_head};
 
 use crate::SharedHub;
 use log::{info, warn};
@@ -117,7 +117,8 @@ async fn run_dhcp(stack: Stack<'static>) {
 /// Answer one request per connection, then close it.
 #[embassy_executor::task(pool_size = WEB_TASKS)]
 async fn serve(stack: Stack<'static>, hub: &'static SharedHub) {
-    let mut rx = [0u8; 1536];
+    // `answer` copies a request out at once, so the receive ring can be small.
+    let mut rx = [0u8; 512];
     let mut tx = [0u8; 1536];
     let mut request = [0u8; MAX_HEAD_BYTES + MAX_BODY_BYTES];
     loop {
@@ -148,82 +149,57 @@ async fn answer(
     buf: &mut [u8],
     hub: &SharedHub,
 ) -> Result<(), embassy_net::tcp::Error> {
+    // Read until the head ends, then until the body is in.
     let mut len = 0;
-    let head = loop {
+    let total = loop {
         let n = socket.read(&mut buf[len..]).await?;
         if n == 0 {
             return Ok(());
         }
         len += n;
         match parse_head(&buf[..len]) {
-            Err(HeadError::Incomplete) if len < buf.len() => continue,
-            Err(HeadError::Incomplete) | Err(HeadError::TooLarge) => {
-                return status_only(socket, "413 Content Too Large").await;
-            }
-            Err(HeadError::Method) => return status_only(socket, "405 Method Not Allowed").await,
-            Err(HeadError::Bad) => return status_only(socket, "400 Bad Request").await,
-            Ok(head) => break (head.method, head.body_start, head.body_len),
+            Ok(head) => break head.body_start + head.body_len,
+            Err(HeadError::Incomplete) => {}
+            Err(error) => return status_only(socket, error.status()).await,
         }
     };
-    let (method, body_start, body_len) = head;
-    while len < body_start + body_len {
-        let n = socket.read(&mut buf[len..body_start + body_len]).await?;
+    while len < total {
+        let n = socket.read(&mut buf[len..total]).await?;
         if n == 0 {
             return Ok(());
         }
         len += n;
     }
-    // Parse again on the full buffer: the first parse borrowed it while it was still filling.
+    // The head parsed above; this parse borrows the whole buffer for the path and the body.
     let Ok(head) = parse_head(&buf[..len]) else {
         return Ok(());
     };
-    let body = core::str::from_utf8(&buf[body_start..body_start + body_len]).unwrap_or("");
-    let response = hub.lock(|cell| {
-        cell.borrow_mut().as_mut().map(|hub| {
-            hub.handle(&Request {
-                method,
-                path: head.path,
-                body,
-            })
+    let body = core::str::from_utf8(&buf[head.body_start..total]).unwrap_or("");
+    let response = hub.lock().await.as_mut().map(|hub| {
+        hub.handle(&Request {
+            method: head.method,
+            path: head.path,
+            body,
         })
     });
     let Some(response) = response else {
-        return status_only(socket, "503 Service Unavailable").await;
+        return status_only(socket, 503).await;
     };
-
-    let mut header = alloc::format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
+    let head = response_head(
         response.status,
-        reason(response.status),
         response.content_type,
-        response.body.len()
+        response.location,
+        response.body.len(),
     );
-    if let Some(location) = response.location {
-        header.push_str("Location: ");
-        header.push_str(location);
-        header.push_str("\r\n");
-    }
-    header.push_str("\r\n");
-    socket.write_all(header.as_bytes()).await?;
+    socket.write_all(head.as_bytes()).await?;
     socket.write_all(response.body.as_bytes()).await
 }
 
 async fn status_only(
     socket: &mut TcpSocket<'_>,
-    status: &str,
+    status: u16,
 ) -> Result<(), embassy_net::tcp::Error> {
-    let header =
-        alloc::format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    socket.write_all(header.as_bytes()).await
-}
-
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        303 => "See Other",
-        400 => "Bad Request",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        _ => "",
-    }
+    socket
+        .write_all(response_head(status, "", None, 0).as_bytes())
+        .await
 }

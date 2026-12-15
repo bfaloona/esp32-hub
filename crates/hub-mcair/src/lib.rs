@@ -7,14 +7,11 @@
 
 #![no_std]
 
-use hub_logic::heard::{Heard, MessageHeard, NodeHeard};
-use hub_logic::meshcore::ParseError;
+use hub_logic::heard::{DropReason, Heard, MessageHeard, NodeHeard};
 use mc_air::crypto::open;
+use mc_air::packet::PAYLOAD_MAX;
 use mc_air::payload::GroupTxtPlain;
 use mc_air::{AppData, ChannelSecret, Error, Packet, Payload, PayloadType};
-
-/// The largest decrypted group payload: a whole packet is at most 255 bytes.
-const MAX_PLAIN: usize = 256;
 
 /// What the hub heard in one packet, and over how many hops.
 pub fn heard(bytes: &[u8]) -> (u8, Heard) {
@@ -54,27 +51,27 @@ pub fn heard(bytes: &[u8]) -> (u8, Heard) {
 fn group_text(channel: u8, sealed: &[u8]) -> Heard {
     let public = ChannelSecret::PUBLIC;
     if channel != public.hash() {
-        return Heard::Dropped(ParseError::OtherChannel.explain());
+        return Heard::Dropped(DropReason::OtherChannel);
     }
-    let mut buf = [0u8; MAX_PLAIN];
+    // The plaintext is no longer than the sealed payload.
+    let mut buf = [0u8; PAYLOAD_MAX];
     let plain = match open(&public.0, sealed, &mut buf) {
         Ok(plain) => plain,
         Err(error) => return dropped(error),
     };
     match GroupTxtPlain::parse(plain) {
         Ok(message) => Heard::Message(MessageHeard::from_plain(message.ts, message.text)),
-        Err(Error::Unsupported) => Heard::Dropped(ParseError::NotPlainText.explain()),
+        Err(Error::Unsupported) => Heard::Dropped(DropReason::NotPlainText),
         Err(error) => dropped(error),
     }
 }
 
-/// The hub's words for why a packet was dropped.
+/// mc-air's error as the hub's reason for dropping the packet.
 fn dropped(error: Error) -> Heard {
-    let reason = match error {
-        Error::Truncated | Error::PathMismatch => ParseError::TooShort,
-        Error::CipherLen => ParseError::BadLength,
-        Error::Mac => ParseError::BadMac,
-        _ => ParseError::Unsupported,
-    };
-    Heard::Dropped(reason.explain())
+    Heard::Dropped(match error {
+        Error::Truncated | Error::PathMismatch => DropReason::TooShort,
+        Error::CipherLen => DropReason::BadLength,
+        Error::Mac => DropReason::BadMac,
+        _ => DropReason::Unsupported,
+    })
 }

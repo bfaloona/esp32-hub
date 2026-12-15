@@ -140,7 +140,8 @@ impl Hub {
 
     fn read_heard(&mut self, size: usize, hops: u8, heard: Heard) {
         match heard {
-            Heard::Dropped(why) => {
+            Heard::Dropped(reason) => {
+                let why = reason.explain();
                 self.log(Area::Radio, format!("heard {size} bytes, dropped: {why}"));
             }
             Heard::Message(message) => {

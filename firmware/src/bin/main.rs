@@ -35,9 +35,7 @@ use log::info;
 // The app descriptor the ESP-IDF bootloader requires.
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// The hub, shared by the main loop and the web tasks. Each holds the lock only for one
-/// call into the hub, never across an await.
-static HUB: SharedHub = embassy_sync::blocking_mutex::Mutex::new(core::cell::RefCell::new(None));
+static HUB: SharedHub = SharedHub::new(None);
 
 #[allow(
     clippy::large_stack_frames,
@@ -62,7 +60,7 @@ async fn main(spawner: Spawner) -> ! {
         fake_traffic: false,
         teaching: cfg!(feature = "teaching"),
     });
-    HUB.lock(|cell| cell.replace(Some(hub)));
+    *HUB.lock().await = Some(hub);
 
     info!(
         "Hub core board firmware: radio (receive only), hotspot and pages; no screen or battery yet"
@@ -104,13 +102,11 @@ async fn main(spawner: Spawner) -> ! {
     loop {
         let uptime_s = started.elapsed().as_secs() as u32;
         let battery = battery_percent();
-        let events = HUB.lock(|cell| {
-            let mut cell = cell.borrow_mut();
-            let hub = cell.as_mut()?;
+        let events = HUB.lock().await.as_mut().map(|hub| {
             hub.tick(uptime_s);
             hub.set_battery_percent(battery);
             draw_screen(hub);
-            Some(hub.take_new_events())
+            hub.take_new_events()
         });
 
         // The same event lines the simulator prints in its terminal.

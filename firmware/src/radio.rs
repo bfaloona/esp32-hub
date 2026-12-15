@@ -7,21 +7,20 @@ use esp_hal::gpio::{Input, Output};
 use esp_hal::spi::master::Spi;
 use log::{error, info, warn};
 
+use hub_logic::meshcore::US_PRESET;
+
 use crate::SharedHub;
 use crate::sx126x::{LoRaConfig, Sx126x, irq};
 
-/// The US preset of the MeshCore app: 910.525 MHz, 62.5 kHz, SF 7, CR 4/5
-/// (`hub_logic::meshcore::US_RADIO_SETTINGS`, with its source).
-const US_PRESET: LoRaConfig = LoRaConfig {
-    freq_hz: 910_525_000,
-    sf: 7,
-    bw_hz: 62_500,
-    // 1 is 4/5.
-    cr: 1,
-    // MeshCore's preamble: 32 symbols up to SF 8 (oxymesh `lora_of`, `run/radio.rs`).
-    preamble: 32,
-    // The private LoRa sync word that MeshCore uses.
-    sync_word: 0x12,
+/// The hub's US preset (`hub_logic::meshcore::US_PRESET`) as the driver takes it.
+const US: LoRaConfig = LoRaConfig {
+    freq_hz: US_PRESET.freq_hz,
+    sf: US_PRESET.spreading_factor,
+    bw_hz: US_PRESET.bw_hz,
+    // The driver counts 4/5 as 1.
+    cr: US_PRESET.coding_rate - 4,
+    preamble: US_PRESET.preamble_symbols,
+    sync_word: US_PRESET.sync_word,
     // MeshCore turns boosted receive gain on for the SX1262.
     rx_boosted: true,
 };
@@ -43,17 +42,17 @@ pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
     let mut sx = Sx126x::new(pins.spi, pins.nss, pins.reset, pins.busy, pins.dio1);
     let start = sx
         .init(TCXO_MILLIVOLTS, true)
-        .and_then(|()| sx.configure(&US_PRESET))
-        .and_then(|()| sx.start_rx(US_PRESET.preamble));
+        .and_then(|()| sx.configure(&US))
+        .and_then(|()| sx.start_rx(US.preamble));
     if let Err(e) = start {
         error!("[radio ] the SX1262 did not start: {e:?}");
         return;
     }
     info!(
         "[radio ] listening on {} kHz, SF {}, {} Hz",
-        US_PRESET.freq_hz / 1000,
-        US_PRESET.sf,
-        US_PRESET.bw_hz
+        US.freq_hz / 1000,
+        US.sf,
+        US.bw_hz
     );
 
     let mut buf = [0u8; 255];
@@ -80,11 +79,9 @@ pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
                         packet.snr_qdb / 4
                     );
                     let (hops, heard) = hub_mcair::heard(&buf[..len]);
-                    hub.lock(|cell| {
-                        if let Some(hub) = cell.borrow_mut().as_mut() {
-                            hub.on_heard(len, hops, heard);
-                        }
-                    });
+                    if let Some(hub) = hub.lock().await.as_mut() {
+                        hub.on_heard(len, hops, heard);
+                    }
                 }
                 Err(e) => warn!("[radio ] packet read failed: {e:?}"),
             }
