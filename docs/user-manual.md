@@ -2,7 +2,7 @@
 
 The hub is a small box that shares a few pages with phones nearby, with no internet and no app. You join its Wi-Fi, open a browser, and read.
 
-> **The hub is a proof of concept.** The pages in this manual run today in a simulator on a Mac, and the screenshots come from it. The hub has not run on the core board yet. Sections marked **Needs the core board (POC-1b)** will be written when it has. Sections marked **TBD (Brandon to fill)** wait on a decision.
+> **The hub is a proof of concept.** The pages in this manual run today in a simulator on a Mac, and the screenshots come from it. The hub runs on the core board, the ThinkNode M2, but most of this manual is not yet tested there. Sections marked **Needs the core board (POC-1b)** will be written when it is. Sections marked **TBD (Brandon to fill)** wait on a decision.
 
 ## What you need
 
@@ -18,8 +18,8 @@ A phone, tablet or laptop with Wi-Fi and a web browser.
 |---|---|
 | The network name | Needs the core board (POC-1b) |
 | Whether the network has a password | TBD (Brandon to fill) |
-| The hub's address in a browser | Needs the core board (POC-1b) |
-| The start page opening by itself after you join | Needs the core board (POC-1b) |
+| The hub's address in a browser | `http://192.168.4.1` |
+| The start page opening by itself after you join | Seen on an Android phone. Not yet tried on an iPhone. |
 | How many phones can join at once | Needs the core board (POC-1b) |
 
 Your phone may warn you that this network has no internet. That is expected, so stay connected.

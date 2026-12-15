@@ -68,7 +68,7 @@ flowchart TB
 |---|---|---|
 | Processor | BUILT | The firmware runs on the ESP32-S3 of the ThinkNode M2. |
 | LoRa radio | BUILT | `firmware/src/radio.rs`, with the SX1262 driver from oxymesh in `firmware/src/sx126x.rs`. The hub only receives; the driver has no transmit function. |
-| Wi-Fi hotspot | BUILT, no captive portal | `firmware/src/web.rs`: an open network, DHCP, and the pages on port 80. |
+| Wi-Fi hotspot | BUILT, with a captive portal | `firmware/src/web.rs`: an open network, DHCP that names the hub as the DNS server, and the pages on port 80. `firmware/src/dns.rs` answers every name with 192.168.4.1. The phones' check addresses and any other host name get a redirect to the start page, `/` (`crates/hub-logic/src/pages.rs`). |
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
 | Pin numbers for each part | Needs the core board (POC-1b) | Desk research gives each pin with a confidence level: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
