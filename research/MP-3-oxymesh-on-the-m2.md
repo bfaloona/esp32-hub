@@ -71,7 +71,8 @@ Not known: the fault that stops TCH-4 after it links. Not tested: esp-hal 1.3.0 
 | OXY-3 | A new install starts the radio on 869.618 MHz, 62.5 kHz, SF 8, CR 5, at 22 dBm. That is the EU preset, not the US preset (910.525 MHz, 62.5 kHz, SF 7, CR 5). | `crates/mc-node/src/node.rs:211` and `:264` |
 | OXY-4 | At the first start, the port reads the C++ firmware's file system at 0x290000 and imports the node's key and its settings from `/prefs.json`. It never writes that file system. The M2's stock image has its file system at the same address. | `docs/decisions/0006-partitions-and-migration.md`, `firmware/esp32s3/src/run/server.rs:170`, `crates/mc-spiffs/src/repeater.rs:166` |
 | OXY-5 | If the import finds a key but no settings file, the port keeps the default radio settings of OXY-3. If the import fails, the port makes a new key and keeps the same defaults. | `crates/mc-spiffs/src/repeater.rs:166`, `firmware/esp32s3/src/run/server.rs:178` |
-| OXY-6 | The repeater transmits without a command. With the default settings it sends a local advert every 2 minutes and a flood advert every 47 hours, and a button sends one too. No advert at the start was found. | `crates/mc-server/src/server.rs:119-120` and `:361-400`, `firmware/esp32s3/src/bin/server/m5.rs:412` |
+| OXY-6 | The repeater transmits without a command. It sends one advert 16 seconds after the start. With the default settings it then sends a local advert every 2 minutes and a flood advert every 47 hours, and a button sends one too. A repeater also forwards packets and answers logins and requests. | `crates/mc-server/src/server.rs:84`, `:119-120` and `:333-400`, `firmware/esp32s3/src/bin/server/m5.rs:412` |
+| OXY-8 | The radio code has the image calibration band for 902 to 928 MHz, and the stored settings have no range check on the frequency. | `firmware/esp32s3/src/sx126x.rs:434-440`, `crates/mc-node/src/persist.rs:180` |
 | OXY-7 | The unchanged M5 repeater `rpt-m5` builds in release mode on esp toolchain 1.97.0.0 on this Mac. | Build output |
 
 OXY-4 changes one line of the plan. The plan says that a Rust image in place of a MeshCore image loses the node's settings and key pair. With oxymesh, a repeater on the M2 would likely take the stock companion's key and radio settings **[I]**. The node would then show as a repeater under the same key. Not tested on the board.
@@ -80,5 +81,7 @@ OXY-4 changes one line of the plan. The plan says that a Rust image in place of 
 
 1. Patch both default settings of OXY-3 in the clone to the US preset. Do not rely on the import of OXY-4 for the frequency.
 2. Read the port's start-up path for each place that sets the radio, as for the forks of MP-2.
-3. Decide with the owner whether the repeater takes the stock node's key (OXY-4). Decide with the owner whether the repeater forwards packets on the local mesh during the test.
-4. Write the M2 board file (EFF-4 step 3).
+3. Make the first image listen only: the frequency forced to the US preset after the settings load, and each frame that is due dropped before the transmitter. Both are local edits in the clone, done on 2026-12-14.
+4. Erase the port's own store partition, since unknown bytes there stop the start (`firmware/esp32s3/src/flashstore.rs:182`).
+5. Decide with the owner whether the repeater takes the stock node's key (OXY-4). Decide with the owner whether the repeater forwards packets on the local mesh during the test.
+6. Write the M2 board file (EFF-4 step 3). A first version builds in the clone (radio, console, one button, the LED), and is not flashed.
