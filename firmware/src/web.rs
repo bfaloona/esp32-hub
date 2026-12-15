@@ -49,8 +49,10 @@ pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static Sh
         gateway: Some(ADDRESS),
         dns_servers: Default::default(),
     });
-    // One socket per web task, one for DHCP, one for DNS.
-    static RESOURCES: StaticCell<StackResources<{ WEB_TASKS + 2 }>> = StaticCell::new();
+    // One socket per web task, one for DHCP, one for DNS, and one more: with only those, the
+    // board panicked at start ("adding a socket to a full SocketSet", 2026-12-15). What takes
+    // the extra socket is not traced yet.
+    static RESOURCES: StaticCell<StackResources<{ WEB_TASKS + 3 }>> = StaticCell::new();
     let (stack, runner) = embassy_net::new(
         Interface::access_point(),
         net,
