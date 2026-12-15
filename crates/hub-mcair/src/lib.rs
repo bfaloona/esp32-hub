@@ -33,15 +33,14 @@ pub fn heard(bytes: &[u8]) -> (u8, Heard) {
             channel,
             sealed,
         }) => group_text(channel, sealed),
-        Ok(Payload::Advert(advert)) => {
-            // An advert with no data has no type and no name.
-            let app = AppData::decode(advert.app_data).ok();
-            Heard::Node(NodeHeard::new(
-                *advert.pub_key,
-                app.map_or(0, |app| app.kind),
-                app.and_then(|app| app.name),
-            ))
+        // An advert with no data has no type and no name.
+        Ok(Payload::Advert(advert)) if advert.app_data.is_empty() => {
+            Heard::Node(NodeHeard::new(*advert.pub_key, 0, None))
         }
+        Ok(Payload::Advert(advert)) => match AppData::decode(advert.app_data) {
+            Ok(app) => Heard::Node(NodeHeard::new(*advert.pub_key, app.kind, app.name)),
+            Err(error) => dropped(error),
+        },
         Ok(_) => Heard::Other(ptype.value()),
         Err(error) => dropped(error),
     };

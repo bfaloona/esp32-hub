@@ -104,6 +104,7 @@ const MAC_SIZE: usize = 2;
 const BLOCK_SIZE: usize = 16;
 const PUBLIC_KEY_SIZE: usize = 32;
 const SIGNATURE_SIZE: usize = 64;
+const MAX_ADVERT_DATA_BYTES: usize = 32;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Packet {
@@ -216,6 +217,8 @@ fn parse_advert(payload: &[u8]) -> Result<NodeHeard, DropReason> {
         .split_at_checked(PUBLIC_KEY_SIZE)
         .ok_or(DropReason::TooShort)?;
     let app_data = rest.get(4 + SIGNATURE_SIZE..).ok_or(DropReason::TooShort)?;
+    // MeshCore reads at most MAX_ADVERT_DATA_SIZE (32) bytes of advert data (`src/Mesh.cpp`).
+    let app_data = &app_data[..app_data.len().min(MAX_ADVERT_DATA_BYTES)];
 
     let mut kind = 0;
     let mut name = None;

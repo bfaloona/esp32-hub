@@ -22,7 +22,7 @@ use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
-use esp_hal::rng::Rng;
+use esp_hal::rng::{Rng, TrngSource};
 use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
@@ -46,7 +46,7 @@ async fn main(spawner: Spawner) -> ! {
     esp_println::logger::init_logger_from_env();
 
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
-    let peripherals = esp_hal::init(config);
+    let mut peripherals = esp_hal::init(config);
 
     // Wi-Fi needs about 64 KiB of heap; the pages are heap strings of up to 24 KiB each.
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);
@@ -69,8 +69,14 @@ async fn main(spawner: Spawner) -> ! {
         info!("  {:<7} {}", area.label(), area.explain());
     }
 
-    let rng = Rng::new();
-    let seed = u64::from(rng.random()) << 32 | u64::from(rng.random());
+    // The RNG gives true random numbers only while an entropy source runs. Wi-Fi is not up
+    // yet, so the ADC source runs while the seed is read; the battery reading can have
+    // ADC1 back afterwards.
+    let seed = {
+        let _entropy = TrngSource::new(peripherals.RNG.reborrow(), peripherals.ADC1.reborrow());
+        let rng = Rng::new();
+        u64::from(rng.random()) << 32 | u64::from(rng.random())
+    };
     web::start(&spawner, peripherals.WIFI, seed, &HUB);
 
     // MeshCore's M2 target makes GPIO48 an output and never writes it, so it stays low.

@@ -57,10 +57,9 @@ pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
 
     let mut buf = [0u8; 255];
     loop {
-        // DIO1 can already be high when a packet arrived while the last one was handled.
-        if !sx.dio1() {
-            sx.wait_dio1().await;
-        }
+        // Wait on the level, not an edge: DIO1 stays high until its flags are cleared, so a
+        // packet that arrived while the last one was handled is not missed.
+        sx.irq_pin().wait_for_high().await;
         let flags = match sx.irq_status() {
             Ok(flags) => flags,
             Err(e) => {
@@ -69,6 +68,10 @@ pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
                 continue;
             }
         };
+        // Clear only the flags read here: a packet that completes meanwhile raises its own.
+        if let Err(e) = sx.clear_irq_mask(flags) {
+            warn!("[radio ] IRQ clear failed: {e:?}");
+        }
         if flags & irq::RX_DONE != 0 && flags & irq::CRC_ERR == 0 {
             match sx.read_packet(&mut buf, false) {
                 Ok(packet) => {
@@ -87,9 +90,6 @@ pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
             }
         } else if flags & irq::CRC_ERR != 0 {
             info!("[radio ] a damaged packet (CRC error) was dropped");
-        }
-        if let Err(e) = sx.clear_irq() {
-            warn!("[radio ] IRQ clear failed: {e:?}");
         }
     }
 }

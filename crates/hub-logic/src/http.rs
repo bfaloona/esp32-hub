@@ -92,7 +92,8 @@ pub fn parse_head(bytes: &[u8]) -> Result<Head<'_>, HeadError> {
             HeadError::Incomplete
         });
     };
-    if end > MAX_HEAD_BYTES {
+    // The head counts with its blank line, so head and body fit MAX_HEAD_BYTES + MAX_BODY_BYTES.
+    if end + 4 > MAX_HEAD_BYTES {
         return Err(HeadError::TooLarge);
     }
     let head = core::str::from_utf8(&bytes[..end]).map_err(|_| HeadError::Bad)?;
@@ -167,6 +168,23 @@ mod tests {
         assert!(
             response_head(HeadError::TooLarge.status(), "", None, 0)
                 .starts_with("HTTP/1.1 413 Content Too Large\r\n")
+        );
+    }
+
+    #[test]
+    fn a_head_and_body_fit_the_firmware_buffer() {
+        // The blank line ends 2 bytes past the limit, with the largest body.
+        let mut raw = alloc::vec::Vec::from(&b"POST / HTTP/1.1\r\nContent-Length: 1024\r\nX: "[..]);
+        raw.resize(MAX_HEAD_BYTES - 2, b'a');
+        raw.extend_from_slice(b"\r\n\r\n");
+        assert_eq!(parse_head(&raw), Err(HeadError::TooLarge));
+        // The longest head accepted, plus its body, fills the buffer exactly.
+        raw.truncate(MAX_HEAD_BYTES - 4);
+        raw.extend_from_slice(b"\r\n\r\n");
+        let head = parse_head(&raw).unwrap();
+        assert_eq!(
+            head.body_start + head.body_len,
+            MAX_HEAD_BYTES + MAX_BODY_BYTES
         );
     }
 

@@ -9,7 +9,7 @@ use core::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use embassy_executor::Spawner;
 use embassy_net::tcp::TcpSocket;
 use embassy_net::{IpListenEndpoint, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Timer, with_timeout};
 use embedded_io_async::Write;
 use esp_hal::peripherals::WIFI;
 use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
@@ -26,6 +26,8 @@ const SSID: &str = "esp32-hub";
 const ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 /// Two phones can load a page at the same time; a third waits for a free task.
 const WEB_TASKS: usize = 2;
+/// The longest a phone may take to send one request.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 
 /// Open the hotspot and start the network, DHCP and web tasks.
 pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static SharedHub) {
@@ -134,8 +136,12 @@ async fn serve(stack: Stack<'static>, hub: &'static SharedHub) {
         {
             continue;
         }
-        if let Err(e) = answer(&mut socket, &mut request, hub).await {
-            warn!("[web   ] connection error: {e:?}");
+        // A deadline for the whole request: a client that sends a byte now and then cannot
+        // hold a task.
+        match with_timeout(REQUEST_DEADLINE, answer(&mut socket, &mut request, hub)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => warn!("[web   ] connection error: {e:?}"),
+            Err(_) => warn!("[web   ] a request took too long and was dropped"),
         }
         let _ = socket.flush().await;
         socket.close();
@@ -163,6 +169,10 @@ async fn answer(
             Err(error) => return status_only(socket, error.status()).await,
         }
     };
+    // parse_head bounds the head and the body, so `total` fits the buffer; check anyway.
+    if total > buf.len() {
+        return status_only(socket, 413).await;
+    }
     while len < total {
         let n = socket.read(&mut buf[len..total]).await?;
         if n == 0 {

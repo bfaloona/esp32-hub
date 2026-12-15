@@ -36,6 +36,21 @@ fn plain(text: &[u8], flags: u8) -> Vec<u8> {
     seal_group_payload(&PUBLIC_CHANNEL_KEY, &plain, &[])
 }
 
+/// An advert with the given app data (flags, then the optional fields).
+fn advert_with(app: &[u8]) -> Vec<u8> {
+    let mut bytes = encode_advert(&[0x37; 32], 1_765_000_000, 1, "x");
+    // encode_advert ends with the flags byte and the one-byte name.
+    bytes.truncate(bytes.len() - 2);
+    bytes.extend_from_slice(app);
+    bytes
+}
+
+fn long_name() -> Vec<u8> {
+    let mut app = vec![0x81];
+    app.extend_from_slice(&[b'n'; 40]);
+    app
+}
+
 #[rstest]
 // A real capture from the README of michaelhart/meshcore-decoder (MIT), not this crate's encoder.
 #[case::a_real_capture(hex(
@@ -54,6 +69,11 @@ fn plain(text: &[u8], flags: u8) -> Vec<u8> {
 #[case::a_chat_node(encode_advert(&[0x34; 32], 1_765_000_000, 1, "Juniper"))]
 #[case::an_unknown_type(encode_advert(&[0x35; 32], 1_765_000_000, 9, "Odd"))]
 #[case::a_name_with_markup(encode_advert(&[0x36; 32], 1_765_000_000, 1, "<i>x</i>"))]
+// MeshCore reads at most 32 bytes of advert data, so both cut this name to 31 bytes.
+#[case::a_name_past_32_bytes(advert_with(&long_name()))]
+#[case::no_advert_data(advert_with(&[]))]
+// The location flag is set but only 3 of its 8 bytes are there.
+#[case::a_cut_location(advert_with(&[0x91, 1, 2, 3]))]
 fn same_values(#[case] bytes: Vec<u8>) {
     let (ours, theirs) = both(&bytes);
     assert_eq!(ours, theirs);
@@ -88,4 +108,11 @@ fn a_packet_type_the_hub_does_not_read() {
     let (ours, theirs) = both(&bytes);
     assert_eq!(ours, theirs);
     assert_eq!(ours.1, Heard::Other(3));
+}
+
+#[test]
+fn a_cut_advert_is_dropped_by_both() {
+    let (ours, theirs) = both(&advert_with(&[0x91, 1, 2, 3]));
+    assert!(matches!(ours.1, Heard::Dropped(_)), "{ours:?}");
+    assert!(matches!(theirs.1, Heard::Dropped(_)), "{theirs:?}");
 }
