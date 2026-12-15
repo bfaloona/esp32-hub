@@ -49,9 +49,10 @@ pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static Sh
         gateway: Some(ADDRESS),
         dns_servers: Default::default(),
     });
-    // One socket per web task, one for DHCP, one for DNS, and one more: with only those, the
-    // board panicked at start ("adding a socket to a full SocketSet", 2026-12-15). What takes
-    // the extra socket is not traced yet.
+    // One socket per web task, one for DHCP, one for DNS, and one for embassy-net's own DNS
+    // client: edge-nal-embassy's default features turn on embassy-net's `dns` feature, which
+    // adds that socket at start. Without it counted the board panicked ("adding a socket to a
+    // full SocketSet"). No spare.
     static RESOURCES: StaticCell<StackResources<{ WEB_TASKS + 3 }>> = StaticCell::new();
     let (stack, runner) = embassy_net::new(
         Interface::access_point(),

@@ -62,9 +62,9 @@ pub struct Response {
 }
 
 /// The paths phones fetch to check for a captive network. On the board, DNS sends every name
-/// to the hub, so these requests arrive here; an answer other than the expected one makes the
-/// phone show its sign-in sheet or notice. Android treats any status from 200 to 399 except
-/// 204 as a captive network (AOSP NetworkStack, `CaptivePortalProbeResult.isPortalCode`).
+/// to the hub, so these requests arrive here. Android treats any status from 200 to 399 except
+/// 204 as a captive network (AOSP NetworkStack, `CaptivePortalProbeResult.isPortalCode`). The
+/// Apple and Windows paths are in the list, but their reaction to the redirect is not tested.
 const PROBE_PATHS: [&str; 7] = [
     // Apple
     "/hotspot-detect.html",

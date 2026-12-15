@@ -1,6 +1,6 @@
 //! The captive-portal DNS: every name a phone looks up resolves to the hub, so the phone's
-//! check for a captive network reaches the hub's web server and the phone shows its sign-in
-//! sheet with the hub's start page.
+//! check for a captive network reaches the hub's web server, which redirects it to the start
+//! page (`hub_logic::pages`).
 //!
 //! `edge_captive::reply` builds each answer: an A question gets the hub's address, any other
 //! type gets no records, and a packet that is not DNS gets no answer.
