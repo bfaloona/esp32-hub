@@ -2,7 +2,8 @@
 resolver = "3"
 members = ["crates/hub-logic", "crates/hub-mcair", "crates/hub-sim"]
 # The firmware needs the esp toolchain and an Xtensa target, so it is its own project.
-exclude = ["firmware"]
+# The display board crates have their own toolchains and C builds (display/README.md).
+exclude = ["firmware", "display"]
 
 [workspace.package]
 edition = "2024"

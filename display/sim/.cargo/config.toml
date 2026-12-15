@@ -1,0 +1,5 @@
+[env]
+# The board build's lv_conf.h, so the simulator renders with the same LVGL settings.
+DEP_LV_CONFIG_PATH = { relative = true, value = "../firmware" }
+# Homebrew's SDL2 (sdl2-compat) for the window feature.
+LIBRARY_PATH = "/opt/homebrew/lib"

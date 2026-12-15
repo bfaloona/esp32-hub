@@ -1,2 +1,6 @@
 target/
 .DS_Store
+# Display board font downloads and the packed font file (display/README.md, "Fonts").
+display/fonts/download/
+display/fonts/subset/
+display/fonts/fonts.bin

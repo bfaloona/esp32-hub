@@ -43,6 +43,7 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
 | `firmware` | The core board firmware. Hardware code only; it calls the same logic crate. The radio listens only. The screen and the battery reading are stubs. |
 | `crates/hub-mcair` | Reads MeshCore packets on the board with `mc-air`, the protocol crate of the Rust port oxymesh, into the hub's values. |
+| `display` | The display board firmware (Rust on ESP-IDF, LVGL 9.5 through `lv_bevy_ecs`) and its Mac simulator. A test screen for now. See [display/README.md](display/README.md). |
 
 ## Documents
 

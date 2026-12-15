@@ -1,0 +1,21 @@
+[build]
+target = "riscv32imafc-esp-espidf"
+
+[target.riscv32imafc-esp-espidf]
+linker = "ldproxy"
+rustflags = ["--cfg", "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32p4"
+# Use the ESP-IDF checkout and tools that ../scripts/build.sh activates.
+ESP_IDF_TOOLS_INSTALL_DIR = "fromenv"
+ESP_IDF_PATH_ISSUES = "warn"
+# lightvgl-sys: our lv_conf.h, and C flags for the P4 core.
+DEP_LV_CONFIG_PATH = { relative = true, value = "." }
+CROSS_COMPILE = "riscv32-esp-elf"
+# -fno-pic: cc builds PIC by default, and the ESP-IDF linker script discards .got.plt.
+LV_COMPILE_ARGS = "-march=rv32imafc -mabi=ilp32f -fno-pic"
+# ESP_IDF_SDKCONFIG_DEFAULTS and LV_SYSROOT hold absolute paths, so ../scripts/build.sh sets them.

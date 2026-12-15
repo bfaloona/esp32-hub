@@ -1,0 +1,22 @@
+[package]
+name = "hub-display-sim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Own workspace: keeps this crate out of the esp32-hub Cargo workspace.
+[workspace]
+
+[features]
+default = ["window"]
+# An interactive SDL window. Without it the binary only writes screenshots.
+window = ["embedded-graphics-simulator/with-sdl"]
+
+[dependencies]
+embedded-graphics = "0.8"
+embedded-graphics-simulator = { version = "0.8", default-features = false }
+log = "0.4"
+lv_bevy_ecs = { version = "0.12.0", default-features = false, features = ["rust-alloc"] }
+
+[profile.dev.package.lightvgl-sys]
+opt-level = 2

@@ -1,0 +1,205 @@
+//! Mac simulator for the display board UI (RT-6 proof P-4). It runs the same
+//! `ui.rs` as the board build, on LVGL 9.5 through lv_bevy_ecs, at 1024x600.
+//!
+//! Usage:
+//!   hub-display-sim                 open a window; the mouse is the finger
+//!   hub-display-sim --shots DIR     write one PNG per page to DIR and exit
+//!   hub-display-sim --drag-test     time a scripted drag on the Read page
+//! Fonts for the Scripts page come from `display/fonts/fonts.bin` (see ../README.md).
+
+#[path = "../../firmware/src/ui.rs"]
+mod ui;
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use embedded_graphics::{draw_target::DrawTarget, pixelcolor::Rgb565, prelude::*};
+use embedded_graphics_simulator::{OutputSettingsBuilder, SimulatorDisplay};
+use std::cell::Cell;
+
+use lv_bevy_ecs::input::{BufferStatus, InputDevice, InputEvent, InputState, Pointer};
+use lv_bevy_ecs::{
+    display::{Display, DrawBuffer},
+    functions::*,
+    support::LvRgb565,
+};
+
+const HOR_RES: usize = 1024;
+const VER_RES: usize = 600;
+
+static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+fn now_us() -> i64 {
+    START.get_or_init(Instant::now).elapsed().as_micros() as i64
+}
+
+fn set_backlight(_percent: u32) -> &'static str {
+    "simulated"
+}
+
+fn mem_report() -> String {
+    "not measured in the simulator".into()
+}
+
+fn flush_report() -> String {
+    String::new()
+}
+
+/// The latest mouse state, read by LVGL's pointer callback.
+#[derive(Default, Clone)]
+pub struct Input(Rc<Cell<(bool, Point)>>);
+
+impl Input {
+    pub fn register(&self) -> InputDevice<Pointer> {
+        let state = self.0.clone();
+        InputDevice::<Pointer>::new(move || {
+            let (down, p) = state.get();
+            InputEvent {
+                status: BufferStatus::Once,
+                state: if down { InputState::Pressed } else { InputState::Released },
+                data: p,
+            }
+        })
+    }
+}
+
+struct StderrLogger;
+
+impl log::Log for StderrLogger {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Info
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            eprintln!("{} {}: {}", r.level(), r.target(), r.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
+fn fonts() -> Option<ui::FontBlob> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/fonts.bin");
+    let bytes = std::fs::read(path).ok()?;
+    ui::FontBlob::parse(Box::leak(bytes.into_boxed_slice()))
+}
+
+/// Runs LVGL timers for `ms` of wall time.
+fn run_for(ms: u64) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
+        lv_timer_handler();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn main() {
+    log::set_logger(&StderrLogger).unwrap();
+    log::set_max_level(log::LevelFilter::Info);
+    let args: Vec<String> = std::env::args().collect();
+    let shots = args.iter().position(|a| a == "--shots").map(|i| PathBuf::from(&args[i + 1]));
+
+    lv_init();
+    lv_tick_set_cb(|| (now_us() / 1000) as u32);
+
+    let sim = Rc::new(RefCell::new(SimulatorDisplay::<Rgb565>::new(Size::new(
+        HOR_RES as u32,
+        VER_RES as u32,
+    ))));
+    let mut display = Display::new(HOR_RES, VER_RES);
+    let sim_flush = sim.clone();
+    display.register(DrawBuffer::<LvRgb565>::new(HOR_RES, 100), move |refresh| {
+        sim_flush
+            .borrow_mut()
+            .fill_contiguous(&refresh.rectangle, refresh.colors.iter().map(|px| (*px).into()))
+            .unwrap();
+    });
+
+    let input = Input::default();
+    let _touch = input.register();
+
+    let platform = ui::Platform { now_us, set_backlight, mem_report, flush_report };
+    ui::build(platform, fonts(), "esp32-hub (Rust, lv_bevy_ecs, simulator)");
+
+    if args.iter().any(|a| a == "--drag-test") {
+        drag_test(&input);
+        return;
+    }
+
+    if let Some(dir) = shots {
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = OutputSettingsBuilder::new().scale(1).build();
+        for (i, name) in ui::PAGE_NAMES.iter().enumerate() {
+            ui::show_page(i);
+            if *name == "Read" {
+                ui::scroll_read(1500);
+            }
+            run_for(400);
+            let path = dir.join(format!("sim-{}-{}.png", i + 1, name.to_lowercase()));
+            sim.borrow().to_rgb_output_image(&settings).save_png(&path).unwrap();
+            println!("wrote {}", path.display());
+        }
+        return;
+    }
+
+    #[cfg(feature = "window")]
+    window::run(sim, input);
+    #[cfg(not(feature = "window"))]
+    eprintln!("built without the window feature; use --shots DIR");
+}
+
+/// Scripted finger drag on the Read page: press, hold 100 ms, then move up
+/// 8 px every 16 ms for 1 s. Logs the slowest LVGL handler calls.
+fn drag_test(input: &Input) {
+    ui::show_page(1);
+    run_for(500);
+    let mut y = 450;
+    let mut slow = Vec::new();
+    let t0 = Instant::now();
+    input.0.set((true, Point::new(500, y)));
+    for step in 0..70 {
+        if step >= 6 {
+            y -= 8;
+            input.0.set((true, Point::new(500, y)));
+        }
+        let t = Instant::now();
+        lv_timer_handler();
+        let d = t.elapsed();
+        slow.push((d, step, t0.elapsed()));
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    input.0.set((false, Point::new(500, y)));
+    run_for(100);
+    slow.sort_by(|a, b| b.0.cmp(&a.0));
+    for (d, step, at) in slow.iter().take(5) {
+        println!("handler {:.1} ms at step {step} ({:.0} ms after press)", d.as_secs_f64() * 1000.0, at.as_secs_f64() * 1000.0);
+    }
+}
+
+#[cfg(feature = "window")]
+mod window {
+    use super::*;
+    use embedded_graphics_simulator::{SimulatorEvent, Window};
+
+    pub fn run(sim: Rc<RefCell<SimulatorDisplay<Rgb565>>>, input: Input) {
+        let settings = OutputSettingsBuilder::new().scale(1).build();
+        let mut window = Window::new("esp32-hub display board (simulator)", &settings);
+        loop {
+            lv_timer_handler();
+            window.update(&sim.borrow());
+            for event in window.events() {
+                let (down, p) = input.0.get();
+                match event {
+                    SimulatorEvent::MouseButtonDown { point, .. } => input.0.set((true, point)),
+                    SimulatorEvent::MouseButtonUp { point, .. } => input.0.set((false, point)),
+                    SimulatorEvent::MouseMove { point } if down => input.0.set((true, point)),
+                    SimulatorEvent::MouseMove { .. } => input.0.set((false, p)),
+                    SimulatorEvent::Quit => return,
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
