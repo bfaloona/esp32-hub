@@ -38,7 +38,7 @@ In order. For the core board, the current steps are NS-17 to NS-20: the M2 path 
 |---|---|---|---|---|
 | NS-1 | Run a copy review on the new research files and the changed docs, then commit them as `docs:` commits with explicit paths. | Claude | None | `git status` shows none of these paths. |
 | NS-2 | Read the version on the display board silkscreen. Run `espflash board-info` on its UART0 USB-C port. | Owner | None | The board version and chip revision are recorded. |
-| NS-3 | Decide PD-1 (keep or exchange the display board), then PD-2 (DEC-4: display board stack and GUI toolkit). | Owner | NS-2 | Both answers are in `research/topics.md`. |
+| NS-3 | PD-1 decided 2026-12-15: keep the display board. Next: decide PD-2 (DEC-4: display board stack and GUI toolkit). | Owner | NS-2 | Both answers are in `research/topics.md`. |
 | NS-4 | Answer the POC-1b scope decisions: PD-7, PD-8, PD-9, PD-16 (PD-5, PD-6 and PD-17 answered 2026-12-13). | Owner | None | Each has an answer, or the owner says to wait. |
 | NS-5 | Replaced 2026-12-13 by NS-17 to NS-20. Was: Read the updated POC-1b goal prompt (kept outside git). When the core board is in hand, connect it over USB-C, read the band from the label, and start the goal session. | Owner | The core board; NS-4 for the "ask first" items | The goal session has started. |
 | NS-6 | Replaced 2026-12-13 by NS-17 to NS-20. Was: Run POC-1b rungs 1 to 7 (PH-1). | Claude | NS-5 | Each rung proven or recorded as blocked. |
@@ -63,8 +63,8 @@ The options come from the repo unless marked "proposed".
 
 | ID | Decision | Options |
 |---|---|---|
-| PD-1 | Keep or exchange the display board | Exchange it for a confirmed V2.0 board (v3.x chip, one Rust stack), or keep it and use the esp-idf std path if it has a chip below v3.0 (RT-3, RT-7). |
-| PD-2 | DEC-4: display board stack and GUI toolkit | Stack (RT-3): esp-hal and Embassy (the research fit), std esp-idf with C components (fallback), mixed C and Rust. Toolkit (RT-6): LVGL through `lv_bevy_ecs` or `oxivgl` (rank 1), Slint (GPLv3 firmware or a commercial license), embedded-graphics (`no_std` fallback). |
+| PD-1 | Keep or exchange the display board | Decided 2026-12-15: keep it. The board is V1.2 with a v1.3 chip, so it uses the esp-idf std path (RT-3 section 7). The other option was a V2.0 board (v3.x chip, one Rust stack). |
+| PD-2 | DEC-4: display board stack and GUI toolkit | Stack (RT-3): std esp-idf with C components, or mixed C and Rust. esp-hal and Embassy (the research fit) cannot run on the kept board (PD-1). Toolkit (RT-6): LVGL through `lv_bevy_ecs` or `oxivgl` (rank 1), Slint (GPLv3 firmware or a commercial license), embedded-graphics (`no_std` fallback). |
 | PD-3 | Which Waveshare unit for PWR-3 | Model (B) with a built-in 10,000 mAh Li-Po, or model (C) with three 18650 cells (about 7,800 mAh, bought separately). Both are surveyed in `research/RT-9-battery-options.md`; the survey recommends (B), with three bench tests (low-load shutoff, idle drain, charge time). |
 | PD-4 | OQ-4: what the firmware must know about power | Battery voltage only (fits PWR-3), or charge source and level (PWR-5, BQ25798 class). |
 | PD-5 | POC-1b: does the message store survive a restart? | Decided 2026-12-13: not in POC-1b. The store stays in RAM; storage that survives a restart waits for a later phase. |

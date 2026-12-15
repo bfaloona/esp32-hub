@@ -238,7 +238,7 @@ CON-4 (board version) result: the board is V1.x with a v1.3 chip, as the schemat
 
 - RISK-1 happened: esp-hal does not run on this chip. The fallback (std path with C components) is the path for this board.
 - First proof steps 1 and 2: done, except the silkscreen. Steps 3 and 4 do not apply. Step 5: done with Elecrow's Lesson09 (LVGL), not Lesson07.
-- Choosing a board with a v3.x chip (likely V2.0) would bring the esp-hal path back. That is decision PD-1, keep or exchange the display board (`docs/roadmap.md`).
+- A board with a v3.x chip (likely V2.0) would have brought the esp-hal path back. Decision PD-1, keep or exchange the display board (`docs/roadmap.md`), was decided 2026-12-15: keep.
 
 ### What ran on the board
 
@@ -246,7 +246,7 @@ CON-4 (board version) result: the board is V1.x with a v1.3 chip, as the schemat
 |---|---|---|
 | Elecrow V1.0 Lesson09 (LVGL, two buttons), unchanged, built with ESP-IDF v5.5.2 | Boot log clean: LDO, I2C, GT911, LCD and backlight init. The build selects `CONFIG_ESP32P4_SELECTS_REV_LESS_V3`, chip revision min 0.1, max 1.99. | serial boot log |
 | A test screen built on Lesson09's board files: counter buttons, a switch, a backlight slider and a touch pad | 47 touch events in 2 minutes, logged with coordinates: button taps, switch on and off, pad press, drag and release. No errors after init. | serial log, `ui:` lines |
-| Backlight slider (LEDC PWM on GPIO31) | Each change returned `ESP_OK` (41 % to 100 %). Visible dimming not yet confirmed by eye. | serial log |
+| Backlight slider (LEDC PWM on GPIO31) | Each change returned `ESP_OK` (41 % to 100 %), and the screen dimmed. | serial log; the owner saw the screen dim |
 
 Both builds log `esp_lcd_panel_swap_xy(50): swap_xy is not supported by this panel`; the factory firmware logs it too, and the screen still runs.
 
@@ -262,6 +262,5 @@ ESP-IDF v5.5.2 (the factory firmware's version), RISC-V GCC 14.2.0, `idf.py` wit
 ### Still open
 
 - The board version on the silkscreen.
-- Backlight dimming and screen drawing, confirmed by eye.
 - The Rust std path (esp-idf-sys with Elecrow's C panel and touch drivers): not tried.
 - The C6 firmware version and its SDIO mode.
