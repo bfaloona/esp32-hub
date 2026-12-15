@@ -3,11 +3,11 @@
 [![CI](https://github.com/bfaloona/esp32-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/bfaloona/esp32-hub/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Firmware in Rust for a small Wi-Fi hub that works with no internet. Phones join the hub's hotspot and open its pages in a browser: public messages heard on the MeshCore radio network, survival info, and the hub's status. No app is needed.
+Firmware in Rust for a small Wi-Fi hub that works with no internet. Phones join the hub's hotspot and open its pages in a browser: public channel messages heard on the MeshCore radio network, survival info, and the hub's status. No app is needed.
 
 The hub has two boards. The core board (Elecrow ThinkNode M2: ESP32-S3, SX1262 LoRa radio, small OLED) is always on. The display board (a 7 inch touchscreen) comes later.
 
-This is a proof of concept. The pages run today in a simulator on a Mac. The firmware compiles for the core board and has not run on one yet.
+This is a proof of concept. The pages run in a simulator on a Mac and on the core board. On the board, the firmware listens on the radio, opens its own hotspot, and shows public channel messages it heard to a phone; the screen and the battery reading are not built yet.
 
 The mesh side follows the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. A client type is a mesh role (companion, repeater, bridge), so a Rust port of MeshCore is allowed. The packet parser in `crates/hub-logic` is older than that direction: it stays for the simulator and the tests, and its use on the device is on hold. The work on the core board follows four steps: see the [M2 path](docs/plan-m2-path.md). The number of boards and the language of the hub's own code are not decided: see the [scope analysis](docs/scope-analysis.md).
 
@@ -41,7 +41,8 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | `crates/hub-logic` | Everything the hub decides: MeshCore packet parsing, the message store, the pages, the board state model, the small-screen text, the event log. `no_std`, no hardware code. |
 | `crates/hub-sim` | The Mac simulator. Serves the logic crate's pages and feeds it scripted fake packets. |
 | `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
-| `firmware` | The core board firmware. Hardware code only; it calls the same logic crate. The parts that need the real board are stubs marked `POC-1b`. |
+| `firmware` | The core board firmware. Hardware code only; it calls the same logic crate. The radio listens only. The screen and the battery reading are stubs. |
+| `crates/hub-mcair` | Reads MeshCore packets on the board with `mc-air`, the protocol crate of the Rust port oxymesh, into the hub's values. |
 
 ## Documents
 

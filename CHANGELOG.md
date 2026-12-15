@@ -13,9 +13,12 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The simulator accepts `--node HOST` and shows live packets from a stock MeshCore Wi-Fi companion node in place of the fake traffic.
 - `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
 - A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
+- The core board firmware runs on the ThinkNode M2: it listens on the radio (receive only), opens an open hotspot named `esp32-hub`, and serves the hub's pages at http://192.168.4.1/.
+- `crates/hub-mcair` reads packets on the board with `mc-air` from oxymesh. Its tests hold it to the same results as the hub's own parser.
 
 ### Changed
 
+- The firmware builds with esp-hal 1.2.2 and the esp toolchain 1.97.0.0. Newer versions gave images that did not start on the M2.
 - The core board firmware no longer shows `/debug` or prints event lines by default. Build it with `--features teaching` to turn them on.
 - The checks run with `just ci`, and each check is a task of its own (`just test`, `just lint`). `scripts/ci.sh` is gone. The tasks need [just](https://just.systems).
 - [cargo-nextest](https://nexte.st) runs the tests and prints one line for each test. The page of a GitHub Actions run shows a test summary.

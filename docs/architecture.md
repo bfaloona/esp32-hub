@@ -17,9 +17,9 @@ These markers show where this document is not complete:
 
 ## The direction of 2026-12-13
 
-This document shows the code as built: the hub parses MeshCore packets with its own Rust code. The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../research/topics.md)).
+This document shows the code as built. The simulator parses MeshCore packets with the hub's own Rust code; the core board reads them with `mc-air`, the protocol crate of the Rust port oxymesh (`crates/hub-mcair`). The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../research/topics.md)).
 
-The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/scope-analysis.md`](scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests, and its use on the device is on hold. The work on the core board follows the four steps in [`docs/plan-m2-path.md`](plan-m2-path.md).
+The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/scope-analysis.md`](scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/plan-m2-path.md`](plan-m2-path.md).
 
 The diagrams below do not show a design for that direction, because its main parts are not decided:
 
@@ -41,9 +41,9 @@ flowchart TB
     phones["Phones, in a browser"]
 
     subgraph core["Core board"]
-        lora["SX1262 LoRa radio<br/>STUB"]:::stub
-        s3["ESP32-S3 processor<br/>(Elecrow ThinkNode M2)<br/>runs the firmware<br/>BUILT: compiles, not flashed"]
-        wifi["Wi-Fi hotspot<br/>STUB"]:::stub
+        lora["SX1262 LoRa radio<br/>BUILT: receive only"]
+        s3["ESP32-S3 processor<br/>(Elecrow ThinkNode M2)<br/>runs the firmware<br/>BUILT: runs on the M2"]
+        wifi["Wi-Fi hotspot<br/>BUILT: open network"]
         oled["1.3 inch OLED<br/>STUB"]:::stub
         batt["Battery reading<br/>STUB"]:::stub
     end
@@ -66,9 +66,9 @@ flowchart TB
 
 | Part | State | Note |
 |---|---|---|
-| Processor | BUILT | The firmware compiles for the ESP32-S3. It has not run on a board. |
-| LoRa radio | STUB | `radio_receive` in `firmware/src/bin/main.rs`. The hub only receives; it has no transmit path. |
-| Wi-Fi hotspot | STUB | `serve_web`. Includes the captive portal. |
+| Processor | BUILT | The firmware runs on the ESP32-S3 of the ThinkNode M2. |
+| LoRa radio | BUILT | `firmware/src/radio.rs`, with the SX1262 driver from oxymesh in `firmware/src/sx126x.rs`. The hub only receives; the driver has no transmit function. |
+| Wi-Fi hotspot | BUILT, no captive portal | `firmware/src/web.rs`: an open network, DHCP, and the pages on port 80. |
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
 | Pin numbers for each part | Needs the core board (POC-1b) | Desk research gives each pin with a confidence level: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
@@ -104,8 +104,8 @@ flowchart TB
 
     subgraph fw["firmware"]
         mainloop["main loop<br/>BUILT"]
-        radio["radio_receive<br/>STUB"]:::stub
-        web["serve_web<br/>STUB"]:::stub
+        radio["radio::listen<br/>BUILT"]
+        web["web::serve<br/>BUILT"]
         screen["draw_screen<br/>STUB"]:::stub
         battery["battery_percent<br/>STUB"]:::stub
         serial["serial port<br/>BUILT"]
@@ -115,7 +115,7 @@ flowchart TB
     http -- "handle" --> hub
     hub -- "event lines, screen lines" --> term
 
-    radio -- "on_packet" --> hub
+    radio -- "on_heard (read by mc-air)" --> hub
     web -- "handle" --> hub
     battery -- "set_battery_percent" --> hub
     hub -- "screen_lines" --> screen
@@ -129,9 +129,9 @@ flowchart TB
 
 | Input or output | `Hub` method | Simulator | Firmware |
 |---|---|---|---|
-| A LoRa packet arrives | `on_packet(bytes)` | Scripted fake packets on a timer (`traffic.rs`) | `radio_receive` (STUB) |
+| A LoRa packet arrives | `on_packet(bytes)`, or `on_heard(size, hops, heard)` after another parser | Scripted fake packets on a timer (`traffic.rs`), or live packets from a stock node | `radio::listen`, read by `hub_mcair::heard`, then `on_heard` |
 | Time passes | `tick(uptime_s)` | The Mac clock, one time each second | Embassy timer, one time each second |
-| A phone asks for a page | `handle(request)` returns a response | `tiny_http` server on localhost | `serve_web` (STUB) |
+| A phone asks for a page | `handle(request)` returns a response | `tiny_http` server on localhost | `web::serve`, with `hub_logic::http::parse_head` |
 | The battery level | `set_battery_percent(percent)` | A fixed fake value, 87 | `battery_percent` (STUB) |
 | A part switches on or off | `switch_part(part, on)` | The form on the `/board` page | PLANNED: the firmware's power logic |
 | Small-screen text | `screen_lines()` | Printed in the terminal and on `/debug` | `draw_screen` (STUB) |
@@ -143,6 +143,8 @@ flowchart TB
 |---|---|---|
 | `Hub` | `crates/hub-logic/src/lib.rs` | The one type that holds all state. Also builds the small-screen text. |
 | `meshcore` | `crates/hub-logic/src/meshcore.rs` | Parses group text and advert packets from real MeshCore bytes. Holds the public channel key and the US radio settings. An encoder for the simulator is behind the `sim` feature. |
+| `heard` | `crates/hub-logic/src/heard.rs` | What the hub heard in one packet: a message, a node, another packet type, or a dropped packet. Both parsers build these values with the same cleanup of names and texts. |
+| `http` | `crates/hub-logic/src/http.rs` | Reads the head of an HTTP request (method, path, body length) for the firmware's web server. |
 | `store` | `crates/hub-logic/src/store.rs` | The last 50 public channel messages and up to 32 nodes heard. In memory: a restart clears it. |
 | `pages` | `crates/hub-logic/src/pages.rs` | The page router and the HTML for each page. Plain HTML, one stylesheet, no JavaScript. |
 | `board` | `crates/hub-logic/src/board.rs` | The board state model: parts, on or off, estimated current with a source, and the mode. |
@@ -162,20 +164,20 @@ flowchart TB
 
 ## From a radio packet to a page on a phone
 
-The simulator runs this path today with fake packets. On the core board, the radio input and the web server are stubs.
+The simulator runs this path with fake packets, or with live packets from a stock node. The core board runs it with packets from its own radio, read by `crates/hub-mcair` in place of the hub's parser.
 
 ```mermaid
 sequenceDiagram
     participant N as MeshCore node
-    participant R as Radio input<br/>(traffic in the simulator,<br/>radio_receive STUB on the board)
+    participant R as Radio input<br/>(traffic in the simulator,<br/>radio::listen on the board)
     participant H as Hub
     participant M as meshcore
     participant S as store
-    participant W as Web server<br/>(tiny_http in the simulator,<br/>serve_web STUB on the board)
+    participant W as Web server<br/>(tiny_http in the simulator,<br/>web::serve on the board)
     participant P as Phone browser
 
     N->>R: LoRa packet
-    R->>H: on_packet(bytes)
+    R->>H: on_packet(bytes)<br/>(on the board: on_heard, read by mc-air)
     H->>M: parse(bytes, public channel key)
     M-->>H: group text: sender, text, hops
     H->>S: add_message

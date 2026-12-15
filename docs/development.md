@@ -195,13 +195,13 @@ The parts, their estimated currents and the source of each figure are in `crates
 
 ### Work on the firmware
 
-`firmware/src/bin/main.rs` has four stubs marked `POC-1b`: `radio_receive`, `serve_web`, `draw_screen` and `battery_percent`. Each stub has a comment that says what it needs.
+`firmware/src/radio.rs` listens on the SX1262 (receive only) and `firmware/src/web.rs` runs the hotspot and the web server. `firmware/src/bin/main.rs` has two stubs: `draw_screen` and `battery_percent`. Each stub has a comment that says what it needs. Build with `--features teaching` to see the event lines, such as `[store ] kept message from`, on the serial port.
 
 | Topic | State |
 |---|---|
-| Pin numbers for the radio, the OLED, the battery sense, the button and the LED | Needs the core board (POC-1b). Desk research with a confidence level for each pin: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
-| How to flash and how to read the serial port | Needs the core board (POC-1b). The runner in `firmware/.cargo/config.toml` is `espflash flash --monitor --chip esp32s3`, so `cargo run` in `firmware/` flashes the board and opens the serial port. Not tried on a board yet. |
-| Heap use of the pages on the board | Needs the core board (POC-1b) |
+| Pin numbers for the radio, the OLED, the battery sense, the button and the LED | The radio pins work on the M2 (`firmware/src/bin/main.rs`). The rest need the core board. Desk research with a confidence level for each pin: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
+| How to flash and how to read the serial port | Needs the core board (POC-1b). The runner in `firmware/.cargo/config.toml` is `espflash flash --monitor --chip esp32s3`, so `cargo run` in `firmware/` flashes the board and opens the serial port. Used on the M2: `espflash flash` and `espflash monitor` with `--port`. |
+| Heap use of the pages on the board | About 90 KB of heap free with the hotspot up, and about 89 KB while a phone loads pages (serial log, 2026-12-14). |
 | Measured current for each part | Needs the core board (POC-1b) |
 
 ## Release

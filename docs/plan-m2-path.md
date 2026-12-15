@@ -116,6 +116,7 @@ Goal: a phone on the M2's own hotspot opens `/messages` and reads a public chann
 | Stop rule | The radio receive step or the hotspot step still fails after MP-1 and the pins file show that the board and the air are good (FLIP-2 in the brief). The alternatives are then the hub layer on a second chip (EFF-6) or in a fork of the stock companion (EFF-5). |
 | A session leaves | Commits in this repo, with `just ci` passing. Current board figures in the pins file. |
 | Decisions it forces | The hotspot password (PD-8 in the roadmap). |
+| Result, 2026-12-15 | Stopping point met. Conditions 2 and 3 are met in `crates/hub-logic/src/heard.rs` and `crates/hub-mcair` (its tests give the same values as the hub's parser); condition 4: `mc-air` of oxymesh, the only candidate that had run on the M2. On the M2: an open hotspot with about 90 KB of heap free, the radio on the US preset (receive only, the driver has no transmit function), and a public channel message from a second node logged as `[store ] kept message from` and read on `/messages` by the owner's phone on the M2's hotspot. No screenshot was kept. The hotspot stays an open network (PD-8 default). Not built: the captive portal, the screen, the battery reading. |
 
 ## Not on the path
 
