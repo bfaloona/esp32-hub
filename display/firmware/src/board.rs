@@ -4,6 +4,7 @@
 
 use core::ffi::{c_void, CStr};
 use core::ptr;
+use core::sync::atomic::{AtomicPtr, Ordering};
 
 use esp_idf_svc::sys::*;
 
@@ -17,8 +18,17 @@ const GT911_ADDR: u32 = 0x5D;
 const GT911_ADDR_BACKUP: u32 = 0x14;
 const BACKLIGHT_GPIO: i32 = 31;
 const BACKLIGHT_PWM_HZ: u32 = 30_000;
+const DSI_PHY_LDO: i32 = 3;
+const DSI_PHY_MV: i32 = 2500;
 
-fn ok(what: &str, err: esp_err_t) {
+/// The live panel, read by the LVGL flush callback. Null while the panel is torn down.
+static PANEL: AtomicPtr<esp_lcd_panel_t> = AtomicPtr::new(ptr::null_mut());
+
+pub fn panel_handle() -> esp_lcd_panel_handle_t {
+    PANEL.load(Ordering::Acquire)
+}
+
+pub(crate) fn ok(what: &str, err: esp_err_t) {
     if err != ESP_OK {
         let name = unsafe { CStr::from_ptr(esp_err_to_name(err)) };
         panic!("{what} failed: {}", name.to_str().unwrap_or("?"));
@@ -149,18 +159,28 @@ impl Touch {
     }
 }
 
-pub struct Board {
+/// The MIPI-DSI chain: the PHY's LDO, the bus, the command (DBI) channel and the
+/// video (DPI) panel. Kept so the power code can send panel commands and tear
+/// the chain down.
+pub struct Dsi {
+    pub phy_ldo: esp_ldo_channel_handle_t,
+    pub bus: esp_lcd_dsi_bus_handle_t,
+    pub io: esp_lcd_panel_io_handle_t,
     pub panel: esp_lcd_panel_handle_t,
+}
+
+pub struct Board {
+    pub dsi: Dsi,
     pub flush_done: FlushDone,
     pub touch: Touch,
     pub backlight: Backlight,
 }
 
-fn ldo(chan_id: i32, voltage_mv: i32) {
-    // The channel stays acquired for the whole run, so the handle is leaked.
-    let handle: &'static mut esp_ldo_channel_handle_t = Box::leak(Box::new(ptr::null_mut()));
+fn ldo(chan_id: i32, voltage_mv: i32) -> esp_ldo_channel_handle_t {
+    let mut handle: esp_ldo_channel_handle_t = ptr::null_mut();
     let cfg = esp_ldo_channel_config_t { chan_id, voltage_mv, ..Default::default() };
-    ok("ldo", unsafe { esp_ldo_acquire_channel(&cfg, handle) });
+    ok("ldo", unsafe { esp_ldo_acquire_channel(&cfg, &mut handle) });
+    handle
 }
 
 fn i2c_bus() -> i2c_master_bus_handle_t {
@@ -178,7 +198,15 @@ fn i2c_bus() -> i2c_master_bus_handle_t {
     bus
 }
 
-fn panel(flush_done: FlushDone) -> esp_lcd_panel_handle_t {
+/// Power the DSI PHY and bring up the panel. Also used to rebuild it after a teardown.
+pub fn dsi_up(flush_done: FlushDone) -> Dsi {
+    let phy_ldo = ldo(DSI_PHY_LDO, DSI_PHY_MV);
+    let (bus, io, panel) = panel(flush_done);
+    PANEL.store(panel, Ordering::Release);
+    Dsi { phy_ldo, bus, io, panel }
+}
+
+fn panel(flush_done: FlushDone) -> (esp_lcd_dsi_bus_handle_t, esp_lcd_panel_io_handle_t, esp_lcd_panel_handle_t) {
     unsafe {
         let mut dsi_bus: esp_lcd_dsi_bus_handle_t = ptr::null_mut();
         let bus_cfg = esp_lcd_dsi_bus_config_t {
@@ -236,22 +264,23 @@ fn panel(flush_done: FlushDone) -> esp_lcd_panel_handle_t {
             "panel callbacks",
             esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, flush_done.0.cast()),
         );
-        panel
+        (dsi_bus, dbi_io, panel)
     }
 }
 
 /// Bring up power, touch, panel and backlight, in the C demo's order.
 pub fn init() -> Board {
-    // LDO3 powers the DSI PHY; LDO4 values follow Elecrow's Lesson09.
-    ldo(3, 2500);
+    // LDO3 powers the DSI PHY (taken in `dsi_up`). LDO4 feeds the VDDPST_5 pad
+    // supply (V1.2 schematic); its value follows Elecrow's Lesson09, and it stays
+    // on for the whole run, so its handle is dropped.
     ldo(4, 3300);
     let bus = i2c_bus();
     let touch = Touch::init(bus);
     let backlight = Backlight::init();
     // queueQUEUE_TYPE_BINARY_SEMAPHORE is 3.
     let flush_done = FlushDone(unsafe { xQueueGenericCreate(1, 0, 3) });
-    let panel = panel(flush_done);
-    Board { panel, flush_done, touch, backlight }
+    let dsi = dsi_up(flush_done);
+    Board { dsi, flush_done, touch, backlight }
 }
 
 /// A draw buffer that the DMA2D engine can read, in internal RAM or PSRAM.

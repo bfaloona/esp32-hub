@@ -115,9 +115,12 @@ fn main() {
 
     let mut display = Display::new(HOR_RES, VER_RES);
     let buffer = board::alloc_draw_buffer(HOR_RES * LINES_PER_FLUSH * 2, DRAW_BUFFER_INTERNAL);
-    let panel = board.panel;
     let flush_done = board.flush_done;
     display.register_raw::<_, LvRgb565>(buffer, RenderMode::Partial, move |refresh| {
+        let panel = board::panel_handle();
+        if panel.is_null() {
+            return;
+        }
         let t0 = now_us();
         let start = refresh.rectangle.top_left;
         let end = refresh.rectangle.bottom_right().unwrap();
