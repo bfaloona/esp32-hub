@@ -38,7 +38,7 @@ Findings go in one file per topic in this folder.
 |---|---|
 | DEC-4 (display board stack and GUI toolkit). First read the version on the display board silkscreen and run `espflash board-info`; then keep or exchange the board. | RT-3, "First proof step"; RT-7 CHK-1 |
 | POC-1b hardware unknowns PROB-1 to PROB-7: LED pin, GPIO48, battery divider, GPS pins, power latch, PSRAM, ADC2 reads with Wi-Fi on. | `POC-1b-m2-pins-and-radio-preset.md` |
-| The esp-radio version that matches esp-hal 1.2.x (1.0.0-rc.0 is the newest; 1.0.0-beta.1 is old). Update 2026-12-14: images on esp-hal 1.2.3 do not start on the M2 (BRD-11), and the firmware moves to the esp-hal 1.3.0 version set with `esp-radio` 1.0.0-rc.0 (SH-8 in RT-15). | `POC-1b-m2-pins-and-radio-preset.md`, Q5 |
+| The esp-radio version that matches esp-hal 1.2.x (1.0.0-rc.0 is the newest; 1.0.0-beta.1 is old). Update 2026-12-14: images on esp-hal 1.2.3 do not start on the M2 (BRD-11), and the firmware moves to the esp-hal 1.3.0 version set with `esp-radio` 1.0.0-rc.0 (SH-8 in RT-15). Second update 2026-12-14: esp-hal 1.2.3 starts on the M2 when the esp toolchain is version 1.97.0.0 (`MP-3-oxymesh-on-the-m2.md`). The move is now one of two ways. The other way, not tested yet, keeps `firmware/` on esp-hal 1.2.x and builds it with esp toolchain 1.97.0.0. | `POC-1b-m2-pins-and-radio-preset.md`, Q5 |
 | Phases, next steps and pending decisions. | [`docs/roadmap.md`](../docs/roadmap.md) |
 
 ## Core features
