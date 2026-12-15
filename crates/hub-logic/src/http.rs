@@ -1,0 +1,144 @@
+//! The request head of HTTP/1.x, read from the bytes a phone sends.
+//!
+//! The firmware has no HTTP library. This parser reads only what the router needs: the
+//! method, the path without its query string, and the body length. The simulator uses
+//! `tiny_http` and does not call it.
+
+use crate::pages::Method;
+
+/// The most bytes of a request head the hub reads. A longer head is refused.
+pub const MAX_HEAD_BYTES: usize = 1024;
+
+/// The most bytes of a request body the hub reads.
+pub const MAX_BODY_BYTES: usize = 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Head<'a> {
+    pub method: Method,
+    /// The path without a query string, for example `/messages`.
+    pub path: &'a str,
+    /// Where the body starts in the bytes given to [`parse_head`].
+    pub body_start: usize,
+    /// The `Content-Length` value, 0 when absent.
+    pub body_len: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum HeadError {
+    /// The blank line that ends the head has not arrived yet: read more.
+    Incomplete,
+    /// The head is too long, or the body is longer than [`MAX_BODY_BYTES`]. Answer 413.
+    TooLarge,
+    /// A method other than GET or POST. Answer 405.
+    Method,
+    /// Anything else that is not a request the hub answers. Answer 400.
+    Bad,
+}
+
+/// Read the request head from the start of `bytes`.
+pub fn parse_head(bytes: &[u8]) -> Result<Head<'_>, HeadError> {
+    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return Err(if bytes.len() >= MAX_HEAD_BYTES {
+            HeadError::TooLarge
+        } else {
+            HeadError::Incomplete
+        });
+    };
+    if end > MAX_HEAD_BYTES {
+        return Err(HeadError::TooLarge);
+    }
+    let head = core::str::from_utf8(&bytes[..end]).map_err(|_| HeadError::Bad)?;
+    let mut lines = head.split("\r\n");
+    let mut parts = lines.next().unwrap_or("").split(' ');
+    let method = match parts.next() {
+        Some("GET") => Method::Get,
+        Some("POST") => Method::Post,
+        Some(_) => return Err(HeadError::Method),
+        None => return Err(HeadError::Bad),
+    };
+    let target = parts.next().ok_or(HeadError::Bad)?;
+    if !target.starts_with('/') || !parts.next().is_some_and(|v| v.starts_with("HTTP/1.")) {
+        return Err(HeadError::Bad);
+    }
+    let path = target.split('?').next().unwrap_or("/");
+
+    let mut body_len = 0;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            return Err(HeadError::Bad);
+        };
+        if name.trim().eq_ignore_ascii_case("content-length") {
+            body_len = value.trim().parse().map_err(|_| HeadError::Bad)?;
+        }
+    }
+    if body_len > MAX_BODY_BYTES {
+        return Err(HeadError::TooLarge);
+    }
+    Ok(Head {
+        method,
+        path,
+        body_start: end + 4,
+        body_len,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_with_query_and_headers() {
+        let raw = b"GET /messages?x=1 HTTP/1.1\r\nHost: 10.0.0.1\r\n\r\n";
+        let head = parse_head(raw).unwrap();
+        assert_eq!(head.method, Method::Get);
+        assert_eq!(head.path, "/messages");
+        assert_eq!(head.body_start, raw.len());
+        assert_eq!(head.body_len, 0);
+    }
+
+    #[test]
+    fn post_with_body_length() {
+        let raw = b"POST /post HTTP/1.1\r\ncontent-length: 7\r\n\r\nname=hi";
+        let head = parse_head(raw).unwrap();
+        assert_eq!(head.method, Method::Post);
+        assert_eq!(&raw[head.body_start..], b"name=hi");
+        assert_eq!(head.body_len, 7);
+    }
+
+    #[test]
+    fn incomplete_until_blank_line() {
+        assert_eq!(
+            parse_head(b"GET / HTTP/1.1\r\nHost: a\r\n"),
+            Err(HeadError::Incomplete)
+        );
+    }
+
+    #[test]
+    fn refuses_what_the_hub_does_not_answer() {
+        assert_eq!(
+            parse_head(b"PUT / HTTP/1.1\r\n\r\n"),
+            Err(HeadError::Method)
+        );
+        assert_eq!(
+            parse_head(b"GET messages HTTP/1.1\r\n\r\n"),
+            Err(HeadError::Bad)
+        );
+        assert_eq!(parse_head(b"GET / SPDY\r\n\r\n"), Err(HeadError::Bad));
+        assert_eq!(
+            parse_head(b"POST / HTTP/1.1\r\nContent-Length: x\r\n\r\n"),
+            Err(HeadError::Bad)
+        );
+        assert_eq!(
+            parse_head(b"POST / HTTP/1.1\r\nContent-Length: 1025\r\n\r\n"),
+            Err(HeadError::TooLarge)
+        );
+        assert_eq!(
+            parse_head(&[b'a'; MAX_HEAD_BYTES]),
+            Err(HeadError::TooLarge)
+        );
+        assert_eq!(
+            parse_head(b"GET /\xff HTTP/1.1\r\n\r\n"),
+            Err(HeadError::Bad)
+        );
+    }
+}

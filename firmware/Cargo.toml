@@ -25,7 +25,16 @@ hub-logic = { path = "../crates/hub-logic" }
 # Version set from esp-generate 2.0.0 (2026-12-12).
 # Exactly 1.2.2: an esp-hal 1.2.3 image did not start on the ThinkNode M2 (research/MP-3).
 esp-hal = { version = "=1.2.2", features = ["esp32s3", "log-04", "unstable"] }
-esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp32s3", "log-04"] }
+esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp-radio", "esp32s3", "log-04"] }
+# The hotspot. Same version as oxymesh on the M2, which uses it for Bluetooth only.
+esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "wifi", "unstable", "log-04"] }
+embassy-net = { version = "0.9.0", features = ["medium-ethernet", "proto-ipv4", "tcp", "udp"] }
+embassy-sync = "0.8.0"
+edge-dhcp = "0.8.0"
+edge-nal = "0.7.0"
+edge-nal-embassy = "0.9.0"
+embedded-io-async = "0.7.0"
+static_cell = "2.1.1"
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3", "log-04"] }
 esp-alloc = { version = "0.11.0", features = ["esp32s3"] }
 esp-backtrace = { version = "0.20.0", features = ["esp32s3", "panic-handler", "println"] }
