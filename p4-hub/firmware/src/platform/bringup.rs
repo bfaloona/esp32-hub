@@ -132,6 +132,11 @@ impl Drop for Touch {
     }
 }
 
+/// How long the quick search waits for an address to answer.
+const QUICK_PROBE_MS: i32 = 10;
+/// One search in this many is a full one, with a reset of the controller.
+const FULL_SEARCH_EVERY: u32 = 6;
+
 /// The touch controller's place on the board: the bus, and the driver if the
 /// controller answered. The one holder of the driver handle.
 struct TouchSlot {
@@ -139,6 +144,8 @@ struct TouchSlot {
     touch: Option<Touch>,
     /// True: this boot runs without touch on purpose, and does not look for it.
     skipped: bool,
+    /// Searches for a controller that is absent, since the last full one.
+    searches: u32,
 }
 
 /// The touch controller as shared by the input glue and the power code. Both
@@ -192,8 +199,22 @@ impl SharedTouch {
         if slot.skipped {
             return TOUCH_ABSENT;
         }
+        let addresses = probe_addresses();
+        if slot.touch.is_none() {
+            // A full search resets the controller and builds a driver for each
+            // address: about 90 ms and some error lines. So first ask the bus
+            // whether a part answers, and do the full search (its reset can
+            // bring a stuck controller back) only now and then.
+            slot.searches += 1;
+            let answers = addresses.iter().any(|&addr| unsafe {
+                i2c_master_probe(slot.bus, addr as u16, QUICK_PROBE_MS) == ESP_OK
+            });
+            if !answers && slot.searches % FULL_SEARCH_EVERY != 0 {
+                return TOUCH_ABSENT;
+            }
+        }
         slot.touch = None;
-        slot.touch = Touch::probe(slot.bus);
+        slot.touch = Touch::probe(slot.bus, addresses);
         match slot.touch {
             Some(_) => outcome(ESP_OK),
             None => TOUCH_ABSENT,
@@ -213,12 +234,10 @@ fn probe_addresses() -> &'static [u32] {
     {
         use core::sync::atomic::AtomicU32;
         use p4_hub_base::fault_test::{FAULT, Fault};
-        // Two addresses where the board has no part.
-        const NOTHING: &[u32] = &[0x2A, 0x2B];
         static TRIES: AtomicU32 = AtomicU32::new(0);
         let tries = TRIES.fetch_add(1, Ordering::Relaxed);
         if FAULT == Fault::TouchAbsent || (FAULT == Fault::TouchLate && tries < 2) {
-            return NOTHING;
+            return BOARD.touch.empty_addresses;
         }
     }
     BOARD.touch.addresses
@@ -227,7 +246,7 @@ fn probe_addresses() -> &'static [u32] {
 impl Touch {
     /// Look for the controller at each address. Creating the driver pulses the
     /// controller's reset pin. None: no address answered.
-    fn probe(bus: i2c_master_bus_handle_t) -> Option<Self> {
+    fn probe(bus: i2c_master_bus_handle_t, addresses: &[u32]) -> Option<Self> {
         let cfg = esp_lcd_touch_config_t {
             x_max: BOARD.panel.width as u16,
             y_max: BOARD.panel.height as u16,
@@ -235,7 +254,6 @@ impl Touch {
             int_gpio_num: BOARD.touch.int_gpio,
             ..Default::default()
         };
-        let addresses = probe_addresses();
         for &addr in addresses {
             let mut io_cfg = esp_lcd_panel_io_i2c_config_t {
                 dev_addr: addr,
@@ -470,8 +488,13 @@ pub fn init(skip_touch: bool) -> Board {
     let bus = i2c_bus();
     let touch = SharedTouch(Rc::new(RefCell::new(TouchSlot {
         bus,
-        touch: if skip_touch { None } else { Touch::probe(bus) },
+        touch: if skip_touch {
+            None
+        } else {
+            Touch::probe(bus, probe_addresses())
+        },
         skipped: skip_touch,
+        searches: 0,
     })));
     let backlight = Backlight::init();
     // queueQUEUE_TYPE_BINARY_SEMAPHORE is 3.

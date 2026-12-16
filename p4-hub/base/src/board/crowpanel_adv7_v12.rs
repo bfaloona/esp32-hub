@@ -57,6 +57,12 @@ pub const BOARD: Board = Board {
         int_gpio: 42,
         addresses: &[0x5D, 0x14],
         bus_hz: 400_000,
+        // Measured: a wake 1 to 15 ms after the sleep command fails every
+        // time, and 20 ms and more works.
+        min_asleep_ms: 50,
+        log_targets: &[c"GT911", c"lcd_panel.io.i2c", c"i2c.master"],
+        #[cfg(feature = "fault-test")]
+        empty_addresses: &[0x2A, 0x2B],
     },
     // An ESP32-C6 on SDIO. Its 3.3 V supply has no switch, so the enable pin is
     // the only control.

@@ -14,18 +14,13 @@ use alloc::string::ToString;
 use core::fmt;
 
 use crate::board::BOARD;
-use crate::hal::{BootInfo, Outcome, PanelCmd, PowerHw};
+use crate::hal::{BootInfo, LightSleep, Outcome, PanelCmd, PowerHw};
 
 /// MIPI DCS: wait 120 ms after sleep out before the next command, and 5 ms
 /// after sleep in.
 const SLEEP_OUT_WAIT_MS: u32 = 120;
 const SLEEP_IN_WAIT_MS: u32 = 5;
 
-/// The touch controller ignores a wake that comes too soon after its sleep
-/// command, and then stays asleep: on the board every wake up to 15 ms after
-/// the command failed, and every wake from 20 ms on worked (research RT-18,
-/// display firmware fault recovery, item PW-5).
-const TOUCH_MIN_ASLEEP_US: i64 = 50_000;
 /// How often the touch controller is asked whether it still answers, and how
 /// soon after a wake, a failed read or a failed search.
 const TOUCH_CHECK_US: i64 = 1_000_000;
@@ -93,17 +88,6 @@ pub struct ArmedSleep {
 /// The sleep did not start: the wake timer could not be armed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SleepRefused;
-
-/// How a light sleep ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LightWake {
-    /// The `now_us` reading at wake.
-    pub woke_at_us: i64,
-    /// True: the wake timer ended the sleep, not the wake line or the link.
-    pub by_timer: bool,
-    /// False: the chip refused to sleep and returned at once, awake.
-    pub slept: bool,
-}
 
 pub struct Power<H: PowerHw> {
     hw: H,
@@ -218,14 +202,15 @@ impl<H: PowerHw> Power<H> {
         log::info!(target: "power", "touch sleep: {err}");
     }
 
-    fn touch_wake(&mut self) {
+    pub(crate) fn touch_wake(&mut self) {
         if !self.parts.touch_asleep {
             return;
         }
+        let min_asleep_us = i64::from(BOARD.touch.min_asleep_ms) * 1000;
         let asleep_us = self.hw.now_us() - self.touch_slept_us;
-        if asleep_us < TOUCH_MIN_ASLEEP_US {
+        if asleep_us < min_asleep_us {
             self.hw
-                .delay_ms(((TOUCH_MIN_ASLEEP_US - asleep_us + 999) / 1000) as u32);
+                .delay_ms(((min_asleep_us - asleep_us + 999) / 1000) as u32);
         }
         let err = self.hw.touch_wake();
         let read = self.hw.touch_read();
@@ -276,12 +261,6 @@ impl<H: PowerHw> Power<H> {
             log::warn!(target: "power", "touch: {} reads failed, reset and looked for again: {err}", self.touch_fails);
             self.touch_fails = 0;
         }
-    }
-
-    /// The wake of the touch controller alone, for the fault test.
-    #[cfg(feature = "fault-test")]
-    pub fn touch_wake_now(&mut self) {
-        self.touch_wake();
     }
 
     /// One sleep and wake of the touch controller for the touch cycle test:
@@ -402,7 +381,7 @@ impl<H: PowerHw> Power<H> {
     /// Turn the parts off and sleep. A light sleep returns at the wake; the
     /// caller restores the screen. A deep sleep does not return: its wake is a
     /// reset, and the next boot's `BootInfo` hands back the tag.
-    pub fn sleep(&mut self, armed: ArmedSleep) -> LightWake {
+    pub fn sleep(&mut self, armed: ArmedSleep) -> LightSleep {
         self.panel_sleep();
         self.touch_sleep();
         let keep_dsi = match armed.kind {
@@ -432,16 +411,12 @@ impl<H: PowerHw> Power<H> {
             (sleep.woke_at_us - t0) / 1000,
             sleep.wake_source
         );
-        LightWake {
-            woke_at_us: sleep.woke_at_us,
-            by_timer: sleep.by_timer,
-            slept: sleep.outcome.ok,
-        }
+        sleep
     }
 
     /// Light sleep until a wake source fires, `secs` at most (0 means
     /// `SLEEP_MAX_S`). `keep_dsi` false tears the video chain down first.
-    pub fn light_sleep(&mut self, secs: u32, keep_dsi: bool) -> Result<LightWake, SleepRefused> {
+    pub fn light_sleep(&mut self, secs: u32, keep_dsi: bool) -> Result<LightSleep, SleepRefused> {
         let armed = self.arm_sleep(SleepKind::Light { keep_dsi }, secs)?;
         Ok(self.sleep(armed))
     }
@@ -555,7 +530,7 @@ mod tests {
         assert_eq!(
             take(&mut p),
             vec![
-                Call::Delay(50),
+                Call::Delay(BOARD.touch.min_asleep_ms),
                 Call::TouchWake,
                 Call::TouchRead,
                 Call::Panel(PanelCmd::SleepOut),
@@ -775,7 +750,7 @@ mod tests {
                 Call::Dfs(false),
                 Call::Radio(true),
                 Call::DsiUp,
-                Call::Delay(50),
+                Call::Delay(BOARD.touch.min_asleep_ms),
                 Call::TouchWake,
                 Call::TouchRead,
                 // No panel command: the rebuilt panel starts awake.
@@ -822,14 +797,8 @@ mod tests {
                 Call::LightSleep,
             ]
         );
-        assert_eq!(
-            wake,
-            LightWake {
-                woke_at_us: p.hw().now_us(),
-                by_timer: true,
-                slept: true
-            }
-        );
+        assert!(wake.outcome.ok && wake.by_timer);
+        assert_eq!(wake.woke_at_us, p.hw().now_us());
         assert!(!p.screen_live(), "the caller restores the screen");
     }
 
@@ -875,7 +844,7 @@ mod tests {
         let mut p = power();
         p.hw_mut().fail.push(Call::LightSleep);
         let wake = p.light_sleep(5, true).unwrap();
-        assert!(!wake.slept);
+        assert!(!wake.outcome.ok);
     }
 
     #[test]

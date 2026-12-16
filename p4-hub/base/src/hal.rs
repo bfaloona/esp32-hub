@@ -45,8 +45,9 @@ pub struct Armed {
 }
 
 /// What one light sleep did.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LightSleep {
+    /// Not ok: the chip refused to sleep and returned at once, awake.
     /// Not ok: the chip refused to sleep and returned at once, awake.
     pub outcome: Outcome,
     /// The `now_us` reading at wake.

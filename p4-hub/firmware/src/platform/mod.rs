@@ -51,6 +51,7 @@ impl Sys for Esp {
         power::store_boot_record(record);
     }
 
+    #[cfg(feature = "fault-test")]
     fn restart() -> ! {
         unsafe { esp_restart() }
     }

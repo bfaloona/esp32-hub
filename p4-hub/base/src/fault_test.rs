@@ -177,8 +177,6 @@ const AT_US: i64 = 5_000_000;
 const FAULT_BOOTS: u32 = 3;
 
 pub struct FaultTest {
-    /// Boots since the last power-on, this one included.
-    pub boots: u32,
     fault: Fault,
     at_us: Option<i64>,
 }
@@ -200,7 +198,6 @@ impl FaultTest {
         };
         log::info!(target: "fault", "test: fault {fault:?}, {}", if armed { "armed" } else { "not armed on this boot" });
         FaultTest {
-            boots: record.boots,
             fault,
             at_us: (armed && fault.timed()).then_some(now + AT_US),
         }

@@ -137,7 +137,7 @@ impl<P: LinkPort> Link<P> {
         if let Some(armed) = armed {
             self.port.wait_sent();
             let wake = power.sleep(armed);
-            if wake.by_timer || !wake.slept {
+            if wake.by_timer || !wake.outcome.ok {
                 power.restore("link sleep with no wake command", wake.woke_at_us);
             }
         }
@@ -236,7 +236,7 @@ mod tests {
             assert_eq!(
                 calls,
                 vec![
-                    Call::Delay(50),
+                    Call::Delay(crate::board::BOARD.touch.min_asleep_ms),
                     Call::TouchWake,
                     Call::TouchRead,
                     Call::Panel(PanelCmd::SleepOut),

@@ -103,6 +103,8 @@ fn fonts() -> Option<FontBlob> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/fonts.bin");
     let bytes = std::fs::read(path).ok()?;
     FontBlob::parse(Box::leak(bytes.into_boxed_slice()))
+        .inspect_err(|why| eprintln!("font blob refused: {why}"))
+        .ok()
 }
 
 /// Runs LVGL timers for `ms` of wall time.

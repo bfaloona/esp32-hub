@@ -37,8 +37,6 @@ const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
 };
 const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
 
-const STACK_LOG_AFTER_US: i64 = 30_000_000;
-
 /// Functions of the platform that need no state. A trait with no `self`, so
 /// each call compiles to a direct call: LVGL reads the time so often during a
 /// draw that a call through a pointer made the first frame about 30 ms slower.
@@ -58,12 +56,14 @@ pub trait Sys: 'static {
     /// Keep the boot record where the next boot finds it, whatever the reset.
     fn store_boot_record(record: BootRecord);
     /// Restart the chip now.
+    #[cfg(feature = "fault-test")]
     fn restart() -> !;
 }
 
 /// Which cargo features this build has. Every build writes the same output
 /// file, so this log line is the proof of which one runs.
 fn build_variant() -> String {
+    #[allow(unused_mut)]
     let mut name = String::from("default");
     #[cfg(feature = "link")]
     name.push_str(" +link");
@@ -78,14 +78,13 @@ fn build_variant() -> String {
 #[cfg(feature = "fault-test")]
 fn make_fault<P: Sys, H: PowerHw>(
     fault: crate::fault_test::Fault,
-    boots: u32,
     power: &mut Power<H>,
+    #[cfg(feature = "link")] boots: u32,
     #[cfg(feature = "link")] link: &mut crate::link::Link<
         alloc::boxed::Box<dyn crate::link::LinkPort>,
     >,
 ) {
     use crate::fault_test::{self as ft, Fault};
-    let _ = boots;
     match fault {
         Fault::SleepNoTimer => {
             let light = power.light_sleep(5, true);
@@ -125,7 +124,7 @@ fn make_fault<P: Sys, H: PowerHw>(
                 log::info!(target: "fault", "touch stuck: round {round}");
                 power.touch_sleep();
                 P::delay_ms(100);
-                power.touch_wake_now();
+                power.touch_wake();
                 for _ in 0..100 {
                     P::delay_ms(20);
                     P::feed_watchdog();
@@ -137,9 +136,9 @@ fn make_fault<P: Sys, H: PowerHw>(
         Fault::TouchCycle => {
             // The driver prints one error line for each failed read, and the
             // console is slow: count here and keep it quiet.
-            P::mute_log(c"GT911");
-            P::mute_log(c"lcd_panel.io.i2c");
-            P::mute_log(c"i2c.master");
+            for target in BOARD.touch.log_targets {
+                P::mute_log(target);
+            }
             let (mut failed_reads, mut bad_cycles) = (0, 0);
             for (cycle, gap_ms) in ft::TOUCH_GAPS_MS
                 .iter()
@@ -447,7 +446,6 @@ impl<P: Sys> Shell<P> {
         power.borrow().log_state("full");
         P::feed_watchdog();
         log_stack::<P>("after the first frame");
-        let mut stack_logged = false;
         let mut healthy = false;
 
         #[cfg(feature = "link")]
@@ -460,20 +458,17 @@ impl<P: Sys> Shell<P> {
 
         loop {
             P::feed_watchdog();
-            // Once more after the app has run for a while: the first frame is
-            // not the deepest call path.
-            if !stack_logged && now_us() - boot_us > STACK_LOG_AFTER_US {
-                stack_logged = true;
-                log_stack::<P>("after 30 s");
-            }
-            if !healthy && now_us() - boot_us > boot::HEALTHY_AFTER_US {
+            let now = now_us();
+            if !healthy && now - boot_us > boot::HEALTHY_AFTER_US {
                 healthy = true;
+                // The first frame is not the deepest call path.
+                log_stack::<P>("after 30 s");
                 if record.abnormal > 0 {
                     P::store_boot_record(record.healthy());
                     log::info!(target: "power", "boot record: healthy run, {} abnormal in a row cleared", record.abnormal);
                 }
             }
-            power.borrow_mut().poll(now_us());
+            power.borrow_mut().poll(now);
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
@@ -482,8 +477,9 @@ impl<P: Sys> Shell<P> {
             if let Some(fault) = fault_test.due(now_us()) {
                 make_fault::<P, H>(
                     fault,
-                    fault_test.boots,
                     &mut power.borrow_mut(),
+                    #[cfg(feature = "link")]
+                    record.boots,
                     #[cfg(feature = "link")]
                     &mut link,
                 );

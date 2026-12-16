@@ -99,6 +99,15 @@ pub struct Touch {
     /// Bus addresses to try, in order.
     pub addresses: &'static [u32],
     pub bus_hz: u32,
+    /// The controller ignores a wake signal that comes sooner than this after
+    /// the sleep command.
+    pub min_asleep_ms: u32,
+    /// The platform logger's targets that print a line for each failed read.
+    pub log_targets: &'static [&'static core::ffi::CStr],
+    /// Bus addresses where the board has no part: the fault test asks these
+    /// to act a board without its touch controller.
+    #[cfg(feature = "fault-test")]
+    pub empty_addresses: &'static [u32],
 }
 
 pub struct Radio {
