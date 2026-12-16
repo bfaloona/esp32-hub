@@ -154,10 +154,11 @@ pub(crate) fn le_u32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
+/// A name field: the text up to the first zero byte. An app puts a name into
+/// a C string, which cannot hold a zero byte.
 fn name_at(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .trim_end_matches('\0')
-        .to_string()
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).to_string()
 }
 
 /// The fonts of one font set, by script name, in fallback order.
@@ -329,6 +330,17 @@ pub(crate) mod tests {
         assert_eq!(list, [("latin", TTF), ("cjk", OTF)]);
         assert!(fonts.has("cjk"));
         assert!(!fonts.has("arabic"));
+    }
+
+    #[test]
+    fn a_name_ends_at_its_first_zero_byte() {
+        let mut blob = good();
+        blob[SET_NAME_AT..SET_NAME_AT + 5].copy_from_slice(b"ab\0cd");
+        blob[ENTRY_0 + 8..ENTRY_0 + 13].copy_from_slice(b"la\0in");
+        seal(&mut blob);
+        let fonts = parse(blob).unwrap();
+        assert_eq!(fonts.set(), "ab");
+        assert_eq!(fonts.iter().next().unwrap().0, "la");
     }
 
     #[test]

@@ -78,8 +78,8 @@ def cut(path, unicodes, dest):
 
 def name_field(name, what):
     raw = name.encode()
-    if not raw or len(raw) > NAME:
-        sys.exit(f"{what} name {name!r} must be 1 to {NAME} bytes long")
+    if not raw or len(raw) > NAME or b"\0" in raw:
+        sys.exit(f"{what} name {name!r} must be 1 to {NAME} bytes long, with no zero byte")
     return raw.ljust(NAME, b"\0")
 
 
