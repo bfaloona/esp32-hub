@@ -286,6 +286,8 @@ A test build of the display firmware talked to the ESP32-C6 for the first time. 
 | BLE sends | An advertisement `radio-proof-ble` started and was still active after the window | `advertisement still up: true` | Weak, for the same reason |
 | The board after the test | The C6 is off again, the parts list equals the one from before, and the enable pin reads low 3 s later | `radio: test: done: ...; enable pin reads low after the test; parts as before the test: true` | Medium for the base's state; weak for the C6 being off (a pin level) |
 
+A second run, on the code after the stage reviews, gave the same result lines with other counts: 24 networks and 42 advertisers (`radio: test: done: chip answered=true, wifi scan=24 found, wifi sent=true, ble scan=42 found, ble sent=true`). Its image is 1,726,768 bytes. The counts differ between runs because the devices near the board change.
+
 The scan results are private: the log and this file hold counts only.
 
 ### Versions and settings
