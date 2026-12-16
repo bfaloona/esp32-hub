@@ -195,6 +195,10 @@ fn main() {
 
     lv_init();
     lv_bevy_ecs::logging::connect();
+    // Tiny TTF logs "cache not allocated" for each glyph that one font in the
+    // fallback chain lacks (lv_tiny_ttf.c, LVGL 9.5); the cache is fine. On the
+    // 115200 baud console, 645 such lines held the first frame back by about 4 s.
+    unsafe { esp_log_level_set(c"ttf_get_glyph_dsc_cb".as_ptr(), esp_log_level_t_ESP_LOG_NONE) };
     lv_tick_set_cb(|| (now_us() / 1000) as u32);
 
     let mut display = Display::new(HOR_RES, VER_RES);
@@ -243,8 +247,10 @@ fn main() {
     board.backlight.set_percent(100);
     log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
     log::info!(target: "ui", "touch demo ready (Rust, LVGL 9.5 via lv_bevy_ecs)");
+    let draw_us = power::draw_now();
+    log::info!(target: "perf", "first frame: app start to drawn {} ms (draw {} ms)", (now_us() - boot_us) / 1000, draw_us / 1000);
     if let Some((_, wake_at_us)) = deep_wake {
-        power::report_deep_wake(wake_at_us, boot_us);
+        power::report_deep_wake(wake_at_us);
     }
     power.log_state("full");
 

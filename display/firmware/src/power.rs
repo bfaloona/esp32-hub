@@ -353,16 +353,10 @@ pub fn boot_report() -> Option<(u32, u64)> {
 
 /// Log the deep sleep wake time, from the timer firing to a drawn screen. The
 /// boot (ROM, bootloader, app start, board and UI init) is inside this figure.
-pub fn report_deep_wake(wake_at_us: u64, boot_us: i64) {
-    let drawn = draw_now();
+pub fn report_deep_wake(wake_at_us: u64) {
     let now = wall_us();
     let since_timer = if wake_at_us > 0 && now > wake_at_us { ((now - wake_at_us) / 1000).to_string() } else { "?".into() };
-    log::info!(
-        target: "power",
-        "returned from deep sleep: screen drawn {since_timer} ms after the timer fired; app start to drawn {} ms (redraw {} ms)",
-        (now_us() - boot_us) / 1000,
-        drawn / 1000
-    );
+    log::info!(target: "power", "returned from deep sleep: screen drawn {since_timer} ms after the timer fired");
 }
 
 /// Invalidate the whole screen and draw it now. Returns the time it took in µs.
