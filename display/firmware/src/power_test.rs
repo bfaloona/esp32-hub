@@ -43,9 +43,13 @@ fn step_name(step: u32) -> &'static str {
 #[derive(Clone, Copy)]
 enum Phase {
     /// Showing the UI before the next step.
-    Show { until: i64 },
+    Show {
+        until: i64,
+    },
     /// Holding an awake low-power state.
-    Hold { until: i64 },
+    Hold {
+        until: i64,
+    },
     Done,
 }
 
@@ -55,7 +59,13 @@ pub struct PowerTest {
 }
 
 fn show_until(step: u32, now: i64, secs: i64) -> Phase {
-    if step > DEEP_STEP { Phase::Done } else { Phase::Show { until: now + secs * 1_000_000 } }
+    if step > DEEP_STEP {
+        Phase::Done
+    } else {
+        Phase::Show {
+            until: now + secs * 1_000_000,
+        }
+    }
 }
 
 impl PowerTest {
@@ -63,7 +73,10 @@ impl PowerTest {
     pub fn new(now: i64, after_deep: Option<u32>) -> Self {
         let step = after_deep.map_or(FIRST_STEP, |s| s + 1);
         log::info!(target: "power", "test: start at step {step} ({})", step_name(step));
-        PowerTest { step, phase: show_until(step, now, FIRST_SHOW_S) }
+        PowerTest {
+            step,
+            phase: show_until(step, now, FIRST_SHOW_S),
+        }
     }
 
     pub fn tick(&mut self, now: i64, power: &mut Power) {
@@ -122,7 +135,9 @@ impl PowerTest {
                     power.dfs(true);
                 }
                 power.log_state(step_name(step));
-                self.phase = Phase::Hold { until: now + HOLD_S * 1_000_000 };
+                self.phase = Phase::Hold {
+                    until: now + HOLD_S * 1_000_000,
+                };
             }
         }
     }

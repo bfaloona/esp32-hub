@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use esp_idf_svc::sys::*;
 use lv_bevy_ecs::sys as lv;
 
-use crate::board::{self, err_name, Backlight, Dsi, FlushDone};
+use crate::board::{self, Backlight, Dsi, FlushDone, err_name};
 use crate::now_us;
 
 const C6_ENABLE_GPIO: i32 = 32;
@@ -46,10 +46,17 @@ struct DeepSleepRecord {
 const RECORD_MAGIC: u32 = 0x5045_5752; // "PEWR"
 
 #[unsafe(link_section = ".rtc.data")]
-static mut RECORD: DeepSleepRecord = DeepSleepRecord { magic: 0, tag: 0, wake_at_us: 0 };
+static mut RECORD: DeepSleepRecord = DeepSleepRecord {
+    magic: 0,
+    tag: 0,
+    wake_at_us: 0,
+};
 
 fn wall_us() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_micros() as u64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_micros() as u64
 }
 
 fn delay_ms(ms: u32) {
@@ -92,8 +99,20 @@ pub struct Power {
 }
 
 impl Power {
-    pub fn new(dsi: Dsi, flush_done: FlushDone, touch: esp_lcd_touch_handle_t, backlight: Backlight) -> Self {
-        Power { dsi: Some(dsi), flush_done, touch, backlight, brightness: 100, parts: Parts::default() }
+    pub fn new(
+        dsi: Dsi,
+        flush_done: FlushDone,
+        touch: esp_lcd_touch_handle_t,
+        backlight: Backlight,
+    ) -> Self {
+        Power {
+            dsi: Some(dsi),
+            flush_done,
+            touch,
+            backlight,
+            brightness: 100,
+            parts: Parts::default(),
+        }
     }
 
     /// True while the panel shows the UI, so LVGL may run.
@@ -229,7 +248,11 @@ impl Power {
     /// the `pm:` config line and in the lock list, where no driver lock is held.
     pub fn dfs(&mut self, on: bool) {
         let max = 360;
-        let cfg = esp_pm_config_t { max_freq_mhz: max, min_freq_mhz: if on { 40 } else { max }, light_sleep_enable: false };
+        let cfg = esp_pm_config_t {
+            max_freq_mhz: max,
+            min_freq_mhz: if on { 40 } else { max },
+            light_sleep_enable: false,
+        };
         let err = unsafe { esp_pm_configure((&cfg as *const esp_pm_config_t).cast()) };
         self.parts.dfs = on && err == ESP_OK;
         if on {
@@ -288,7 +311,11 @@ impl Power {
             let uart = esp_sleep_enable_uart_wakeup(crate::LINK_UART as i32);
             log::info!(target: "power", "light sleep wake sources: gpio{WAKE_GPIO} {} / {}, uart{} {}", err_name(line), err_name(gpio), crate::LINK_UART, err_name(uart));
         }
-        self.log_state(if keep_dsi { "light-sleep-entry (dsi kept)" } else { "light-sleep-entry (dsi down)" });
+        self.log_state(if keep_dsi {
+            "light-sleep-entry (dsi kept)"
+        } else {
+            "light-sleep-entry (dsi down)"
+        });
         flush_console();
         let t0 = now_us();
         // ESP_ERR_INVALID_STATE here means a wake source was already active
@@ -321,14 +348,21 @@ impl Power {
             // sleep needs v3.0 (DIG-399). Without it the C6 pull-up wins.
             gpio_hold_en(C6_ENABLE_GPIO);
             rtc_gpio_pullup_en(WAKE_GPIO);
-            esp_sleep_enable_ext1_wakeup_io(1 << WAKE_GPIO, esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW);
+            esp_sleep_enable_ext1_wakeup_io(
+                1 << WAKE_GPIO,
+                esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW,
+            );
             if secs > 0 {
                 esp_sleep_enable_timer_wakeup(u64::from(secs) * 1_000_000);
             }
             let rec = &raw mut RECORD;
             (*rec).magic = RECORD_MAGIC;
             (*rec).tag = tag;
-            (*rec).wake_at_us = if secs > 0 { wall_us() + u64::from(secs) * 1_000_000 } else { 0 };
+            (*rec).wake_at_us = if secs > 0 {
+                wall_us() + u64::from(secs) * 1_000_000
+            } else {
+                0
+            };
         }
         self.log_state("deep-sleep-entry");
         flush_console();
@@ -355,7 +389,11 @@ pub fn boot_report() -> Option<(u32, u64)> {
 /// boot (ROM, bootloader, app start, board and UI init) is inside this figure.
 pub fn report_deep_wake(wake_at_us: u64) {
     let now = wall_us();
-    let since_timer = if wake_at_us > 0 && now > wake_at_us { ((now - wake_at_us) / 1000).to_string() } else { "?".into() };
+    let since_timer = if wake_at_us > 0 && now > wake_at_us {
+        ((now - wake_at_us) / 1000).to_string()
+    } else {
+        "?".into()
+    };
     log::info!(target: "power", "returned from deep sleep: screen drawn {since_timer} ms after the timer fired");
 }
 
@@ -370,7 +408,11 @@ pub fn draw_now() -> i64 {
 }
 
 fn set_output(gpio: i32, high: bool) {
-    let cfg = gpio_config_t { pin_bit_mask: 1u64 << gpio, mode: gpio_mode_t_GPIO_MODE_OUTPUT, ..Default::default() };
+    let cfg = gpio_config_t {
+        pin_bit_mask: 1u64 << gpio,
+        mode: gpio_mode_t_GPIO_MODE_OUTPUT,
+        ..Default::default()
+    };
     unsafe {
         gpio_set_level(gpio, high.into());
         gpio_config(&cfg);

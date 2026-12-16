@@ -64,7 +64,11 @@ impl Input {
             let (down, p) = state.get();
             InputEvent {
                 status: BufferStatus::Once,
-                state: if down { InputState::Pressed } else { InputState::Released },
+                state: if down {
+                    InputState::Pressed
+                } else {
+                    InputState::Released
+                },
                 data: p,
             }
         })
@@ -104,7 +108,10 @@ fn main() {
     log::set_logger(&StderrLogger).unwrap();
     log::set_max_level(log::LevelFilter::Info);
     let args: Vec<String> = std::env::args().collect();
-    let shots = args.iter().position(|a| a == "--shots").map(|i| PathBuf::from(&args[i + 1]));
+    let shots = args
+        .iter()
+        .position(|a| a == "--shots")
+        .map(|i| PathBuf::from(&args[i + 1]));
 
     lv_init();
     lv_tick_set_cb(|| (now_us() / 1000) as u32);
@@ -118,15 +125,27 @@ fn main() {
     display.register(DrawBuffer::<LvRgb565>::new(HOR_RES, 100), move |refresh| {
         sim_flush
             .borrow_mut()
-            .fill_contiguous(&refresh.rectangle, refresh.colors.iter().map(|px| (*px).into()))
+            .fill_contiguous(
+                &refresh.rectangle,
+                refresh.colors.iter().map(|px| (*px).into()),
+            )
             .unwrap();
     });
 
     let input = Input::default();
     let _touch = input.register();
 
-    let platform = ui::Platform { now_us, set_backlight, mem_report, flush_report };
-    ui::build(platform, fonts(), "esp32-hub (Rust, lv_bevy_ecs, simulator)");
+    let platform = ui::Platform {
+        now_us,
+        set_backlight,
+        mem_report,
+        flush_report,
+    };
+    ui::build(
+        platform,
+        fonts(),
+        "esp32-hub (Rust, lv_bevy_ecs, simulator)",
+    );
 
     if args.iter().any(|a| a == "--drag-test") {
         drag_test(&input);
@@ -143,7 +162,10 @@ fn main() {
             }
             run_for(400);
             let path = dir.join(format!("sim-{}-{}.png", i + 1, name.to_lowercase()));
-            sim.borrow().to_rgb_output_image(&settings).save_png(&path).unwrap();
+            sim.borrow()
+                .to_rgb_output_image(&settings)
+                .save_png(&path)
+                .unwrap();
             println!("wrote {}", path.display());
         }
         return;
@@ -179,7 +201,11 @@ fn drag_test(input: &Input) {
     run_for(100);
     slow.sort_by(|a, b| b.0.cmp(&a.0));
     for (d, step, at) in slow.iter().take(5) {
-        println!("handler {:.1} ms at step {step} ({:.0} ms after press)", d.as_secs_f64() * 1000.0, at.as_secs_f64() * 1000.0);
+        println!(
+            "handler {:.1} ms at step {step} ({:.0} ms after press)",
+            d.as_secs_f64() * 1000.0,
+            at.as_secs_f64() * 1000.0
+        );
     }
 }
 

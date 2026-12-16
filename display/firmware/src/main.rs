@@ -91,9 +91,15 @@ fn link_init() {
         ..Default::default()
     };
     unsafe {
-        board::ok("link uart", uart_driver_install(LINK_UART, 256, 0, 0, ptr::null_mut(), 0));
+        board::ok(
+            "link uart",
+            uart_driver_install(LINK_UART, 256, 0, 0, ptr::null_mut(), 0),
+        );
         board::ok("link uart cfg", uart_param_config(LINK_UART, &cfg));
-        board::ok("link uart pins", uart_set_pin(LINK_UART, LINK_TX_GPIO, LINK_RX_GPIO, -1, -1));
+        board::ok(
+            "link uart pins",
+            uart_set_pin(LINK_UART, LINK_TX_GPIO, LINK_RX_GPIO, -1, -1),
+        );
         // Nothing may be connected: keep RX from floating.
         gpio_pullup_en(LINK_RX_GPIO);
         // Three rising edges on RX wake the chip from light sleep.
@@ -116,13 +122,24 @@ fn link_status(power: &power::Power) -> link::Status {
 /// Reply to one line and carry it out. The reply goes out first, so the core
 /// board hears `OK SLEEP` before the board sleeps. `Power` owns the screen
 /// state; each of its calls does nothing when the part is already in that state.
-fn handle_link_line(result: Result<link::Command, link::LinkError>, power: &mut power::Power) -> link::Reply {
+fn handle_link_line(
+    result: Result<link::Command, link::LinkError>,
+    power: &mut power::Power,
+) -> link::Reply {
     use link::{Command, SleepKind};
     let reply = link::reply(result, || link_status(power));
-    unsafe { uart_write_bytes(LINK_UART, reply.as_bytes().as_ptr().cast(), reply.as_bytes().len()) };
+    unsafe {
+        uart_write_bytes(
+            LINK_UART,
+            reply.as_bytes().as_ptr().cast(),
+            reply.as_bytes().len(),
+        )
+    };
     log::info!(target: "link", "{:?} -> {:?}", result, reply.as_str().trim_end());
     match result {
-        Ok(Command::Screen(true) | Command::Wake) if !power.screen_live() => power.restore("link screen on", now_us()),
+        Ok(Command::Screen(true) | Command::Wake) if !power.screen_live() => {
+            power.restore("link screen on", now_us())
+        }
         Ok(Command::Screen(false)) => {
             power.panel_sleep();
             power.touch_sleep();
@@ -198,7 +215,12 @@ fn main() {
     // Tiny TTF logs "cache not allocated" for each glyph that one font in the
     // fallback chain lacks (lv_tiny_ttf.c, LVGL 9.5); the cache is fine. On the
     // 115200 baud console, 645 such lines held the first frame back by about 4 s.
-    unsafe { esp_log_level_set(c"ttf_get_glyph_dsc_cb".as_ptr(), esp_log_level_t_ESP_LOG_NONE) };
+    unsafe {
+        esp_log_level_set(
+            c"ttf_get_glyph_dsc_cb".as_ptr(),
+            esp_log_level_t_ESP_LOG_NONE,
+        )
+    };
     lv_tick_set_cb(|| (now_us() / 1000) as u32);
 
     let mut display = Display::new(HOR_RES, VER_RES);
@@ -228,21 +250,35 @@ fn main() {
         FLUSH_US.fetch_add((now_us() - t0) as u32, Ordering::Relaxed);
     });
 
-    let mut power = power::Power::new(board.dsi, board.flush_done, board.touch.raw(), board.backlight);
+    let mut power = power::Power::new(
+        board.dsi,
+        board.flush_done,
+        board.touch.raw(),
+        board.backlight,
+    );
     let mut touch = board.touch;
     let _touch_dev = InputDevice::<Pointer>::new(move || {
         let (state, data) = match touch.read() {
             Some((x, y)) => (InputState::Pressed, Point::new(x as i32, y as i32)),
             None => (InputState::Released, touch.last_point()),
         };
-        InputEvent { status: BufferStatus::Once, state, data }
+        InputEvent {
+            status: BufferStatus::Once,
+            state,
+            data,
+        }
     });
 
     let fonts = font_blob();
     if fonts.is_none() {
         log::warn!(target: "ui", "no font blob in ota_1");
     }
-    let platform = ui::Platform { now_us, set_backlight, mem_report, flush_report };
+    let platform = ui::Platform {
+        now_us,
+        set_backlight,
+        mem_report,
+        flush_report,
+    };
     ui::build(platform, fonts, "esp32-hub (Rust, lv_bevy_ecs)");
     board.backlight.set_percent(100);
     log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");

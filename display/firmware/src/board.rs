@@ -2,7 +2,7 @@
 //! Rust over the ESP-IDF C APIs. Pins, voltages and panel timings follow
 //! Elecrow's V1.0 Lesson09 board files (see the C demo).
 
-use core::ffi::{c_void, CStr};
+use core::ffi::{CStr, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
@@ -30,7 +30,9 @@ pub fn panel_handle() -> esp_lcd_panel_handle_t {
 
 /// The ESP-IDF name of an error code, for log lines.
 pub(crate) fn err_name(err: esp_err_t) -> &'static str {
-    unsafe { CStr::from_ptr(esp_err_to_name(err)) }.to_str().unwrap_or("?")
+    unsafe { CStr::from_ptr(esp_err_to_name(err)) }
+        .to_str()
+        .unwrap_or("?")
 }
 
 pub(crate) fn ok(what: &str, err: esp_err_t) {
@@ -94,9 +96,16 @@ impl Backlight {
     pub fn set_percent(&self, percent: u32) -> &'static str {
         let duty = if percent == 0 { 0 } else { percent * 18 + 200 };
         let err = unsafe {
-            let e = ledc_set_duty(ledc_mode_t_LEDC_LOW_SPEED_MODE, ledc_channel_t_LEDC_CHANNEL_0, duty);
+            let e = ledc_set_duty(
+                ledc_mode_t_LEDC_LOW_SPEED_MODE,
+                ledc_channel_t_LEDC_CHANNEL_0,
+                duty,
+            );
             if e == ESP_OK {
-                ledc_update_duty(ledc_mode_t_LEDC_LOW_SPEED_MODE, ledc_channel_t_LEDC_CHANNEL_0)
+                ledc_update_duty(
+                    ledc_mode_t_LEDC_LOW_SPEED_MODE,
+                    ledc_channel_t_LEDC_CHANNEL_0,
+                )
             } else {
                 e
             }
@@ -132,10 +141,16 @@ impl Touch {
             let mut io: esp_lcd_panel_io_handle_t = ptr::null_mut();
             let mut handle: esp_lcd_touch_handle_t = ptr::null_mut();
             unsafe {
-                ok("touch io", esp_lcd_new_panel_io_i2c_v2(bus, &io_cfg, &mut io));
+                ok(
+                    "touch io",
+                    esp_lcd_new_panel_io_i2c_v2(bus, &io_cfg, &mut io),
+                );
                 if esp_lcd_touch_new_i2c_gt911(io, &cfg, &mut handle) == ESP_OK {
                     log::info!("GT911 at 0x{addr:02x}");
-                    return Touch { handle, last: (0, 0) };
+                    return Touch {
+                        handle,
+                        last: (0, 0),
+                    };
                 }
                 esp_lcd_panel_io_del(io);
             }
@@ -148,7 +163,14 @@ impl Touch {
         let (mut x, mut y, mut strength, mut count) = (0u16, 0u16, 0u16, 0u8);
         let pressed = unsafe {
             esp_lcd_touch_read_data(self.handle) == ESP_OK
-                && esp_lcd_touch_get_coordinates(self.handle, &mut x, &mut y, &mut strength, &mut count, 1)
+                && esp_lcd_touch_get_coordinates(
+                    self.handle,
+                    &mut x,
+                    &mut y,
+                    &mut strength,
+                    &mut count,
+                    1,
+                )
         };
         if pressed && count > 0 {
             self.last = (x, y);
@@ -186,7 +208,11 @@ pub struct Board {
 
 fn ldo(chan_id: i32, voltage_mv: i32) -> esp_ldo_channel_handle_t {
     let mut handle: esp_ldo_channel_handle_t = ptr::null_mut();
-    let cfg = esp_ldo_channel_config_t { chan_id, voltage_mv, ..Default::default() };
+    let cfg = esp_ldo_channel_config_t {
+        chan_id,
+        voltage_mv,
+        ..Default::default()
+    };
     ok("ldo", unsafe { esp_ldo_acquire_channel(&cfg, &mut handle) });
     handle
 }
@@ -211,7 +237,12 @@ pub fn dsi_up(flush_done: FlushDone) -> Dsi {
     let phy_ldo = ldo(DSI_PHY_LDO, DSI_PHY_MV);
     let (bus, io, panel) = panel(flush_done);
     PANEL.store(panel, Ordering::Release);
-    Dsi { phy_ldo, bus, io, panel }
+    Dsi {
+        phy_ldo,
+        bus,
+        io,
+        panel,
+    }
 }
 
 /// Delete the panel, the command channel and the bus, then release the PHY's LDO.
@@ -225,21 +256,35 @@ pub fn dsi_down(dsi: Dsi) {
     }
 }
 
-fn panel(flush_done: FlushDone) -> (esp_lcd_dsi_bus_handle_t, esp_lcd_panel_io_handle_t, esp_lcd_panel_handle_t) {
+fn panel(
+    flush_done: FlushDone,
+) -> (
+    esp_lcd_dsi_bus_handle_t,
+    esp_lcd_panel_io_handle_t,
+    esp_lcd_panel_handle_t,
+) {
     unsafe {
         let mut dsi_bus: esp_lcd_dsi_bus_handle_t = ptr::null_mut();
         let bus_cfg = esp_lcd_dsi_bus_config_t {
             bus_id: 0,
             num_data_lanes: 2,
             // MIPI_DSI_PHY_CLK_SRC_DEFAULT in C, which ESP-IDF 5.5 maps to the legacy PLL_F20M source.
-            phy_clk_src: soc_periph_mipi_dsi_phy_pllref_clk_src_t_MIPI_DSI_PHY_PLLREF_CLK_SRC_DEFAULT_LEGACY,
+            phy_clk_src:
+                soc_periph_mipi_dsi_phy_pllref_clk_src_t_MIPI_DSI_PHY_PLLREF_CLK_SRC_DEFAULT_LEGACY,
             lane_bit_rate_mbps: 900,
         };
         ok("dsi bus", esp_lcd_new_dsi_bus(&bus_cfg, &mut dsi_bus));
 
         let mut dbi_io: esp_lcd_panel_io_handle_t = ptr::null_mut();
-        let dbi_cfg = esp_lcd_dbi_io_config_t { virtual_channel: 0, lcd_cmd_bits: 8, lcd_param_bits: 8 };
-        ok("dbi io", esp_lcd_new_panel_io_dbi(dsi_bus, &dbi_cfg, &mut dbi_io));
+        let dbi_cfg = esp_lcd_dbi_io_config_t {
+            virtual_channel: 0,
+            lcd_cmd_bits: 8,
+            lcd_param_bits: 8,
+        };
+        ok(
+            "dbi io",
+            esp_lcd_new_panel_io_dbi(dsi_bus, &dbi_cfg, &mut dbi_io),
+        );
 
         let mut dpi_cfg = esp_lcd_dpi_panel_config_t {
             virtual_channel: 0,
@@ -271,7 +316,10 @@ fn panel(flush_done: FlushDone) -> (esp_lcd_dsi_bus_handle_t, esp_lcd_panel_io_h
             ..Default::default()
         };
         let mut panel: esp_lcd_panel_handle_t = ptr::null_mut();
-        ok("ek79007", esp_lcd_new_panel_ek79007(dbi_io, &panel_cfg, &mut panel));
+        ok(
+            "ek79007",
+            esp_lcd_new_panel_ek79007(dbi_io, &panel_cfg, &mut panel),
+        );
         ok("panel reset", esp_lcd_panel_reset(panel));
         ok("panel init", esp_lcd_panel_init(panel));
 
@@ -299,12 +347,21 @@ pub fn init() -> Board {
     // queueQUEUE_TYPE_BINARY_SEMAPHORE is 3.
     let flush_done = FlushDone(unsafe { xQueueGenericCreate(1, 0, 3) });
     let dsi = dsi_up(flush_done);
-    Board { dsi, flush_done, touch, backlight }
+    Board {
+        dsi,
+        flush_done,
+        touch,
+        backlight,
+    }
 }
 
 /// A draw buffer that the DMA2D engine can read, in internal RAM or PSRAM.
 pub fn alloc_draw_buffer(len: usize, internal: bool) -> &'static mut [u8] {
-    let caps = if internal { MALLOC_CAP_INTERNAL } else { MALLOC_CAP_SPIRAM } | MALLOC_CAP_DMA;
+    let caps = if internal {
+        MALLOC_CAP_INTERNAL
+    } else {
+        MALLOC_CAP_SPIRAM
+    } | MALLOC_CAP_DMA;
     unsafe {
         let ptr = heap_caps_aligned_alloc(64, len, caps).cast::<u8>();
         assert!(!ptr.is_null(), "draw buffer alloc failed");

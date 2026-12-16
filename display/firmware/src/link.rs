@@ -143,7 +143,10 @@ impl Reply {
 /// The reply line for one parsed line. `status` is called only for STATUS.
 pub fn reply(result: Result<Command, LinkError>, status: impl FnOnce() -> Status) -> Reply {
     use core::fmt::Write;
-    let mut r = Reply { buf: [0; 96], len: 0 };
+    let mut r = Reply {
+        buf: [0; 96],
+        len: 0,
+    };
     let _ = match result {
         Err(e) => write!(r, "ERR {}", e.word()),
         Ok(Command::Status) => {
@@ -173,7 +176,11 @@ pub struct LineReader {
 
 impl Default for LineReader {
     fn default() -> Self {
-        LineReader { buf: [0; MAX_LINE + 1], len: 0, overflow: false }
+        LineReader {
+            buf: [0; MAX_LINE + 1],
+            len: 0,
+            overflow: false,
+        }
     }
 }
 
@@ -239,17 +246,32 @@ mod tests {
 
     #[test]
     fn replies() {
-        let s = Status { screen_on: false, brightness: 7, uptime_s: 12, internal_free_kb: 400, psram_free_kb: 30000 };
+        let s = Status {
+            screen_on: false,
+            brightness: 7,
+            uptime_s: 12,
+            internal_free_kb: 400,
+            psram_free_kb: 30000,
+        };
         let never = || -> Status { panic!("status read for a reply that does not need it") };
         assert_eq!(reply(Ok(Command::Ping), never).as_str(), "OK PING\n");
         assert_eq!(reply(Ok(Command::Bright(7)), never).as_str(), "OK BRIGHT\n");
-        assert_eq!(reply(Ok(Command::Sleep(SleepKind::Deep)), never).as_str(), "OK SLEEP\n");
+        assert_eq!(
+            reply(Ok(Command::Sleep(SleepKind::Deep)), never).as_str(),
+            "OK SLEEP\n"
+        );
         assert_eq!(reply(Err(LinkError::Arg), never).as_str(), "ERR arg\n");
         assert_eq!(
             reply(Ok(Command::Status), || s).as_str(),
             "STATUS screen=off bright=7 up=12 int_kb=400 psram_kb=30000\n"
         );
-        let big = Status { screen_on: true, brightness: 100, uptime_s: u32::MAX, internal_free_kb: u32::MAX, psram_free_kb: u32::MAX };
+        let big = Status {
+            screen_on: true,
+            brightness: 100,
+            uptime_s: u32::MAX,
+            internal_free_kb: u32::MAX,
+            psram_free_kb: u32::MAX,
+        };
         let r = reply(Ok(Command::Status), || big);
         assert!(r.as_str().ends_with('\n') && r.as_bytes().len() <= 96);
     }
@@ -263,7 +285,14 @@ mod tests {
                 out.push(x);
             }
         }
-        assert_eq!(out, vec![Ok(Command::Ping), Ok(Command::Bright(5)), Err(LinkError::Unknown)]);
+        assert_eq!(
+            out,
+            vec![
+                Ok(Command::Ping),
+                Ok(Command::Bright(5)),
+                Err(LinkError::Unknown)
+            ]
+        );
 
         for _ in 0..100 {
             assert_eq!(r.push(b'X'), None);
@@ -272,6 +301,10 @@ mod tests {
         for b in b"PING" {
             r.push(*b);
         }
-        assert_eq!(r.push(b'\n'), Some(Ok(Command::Ping)), "recovers after a long line");
+        assert_eq!(
+            r.push(b'\n'),
+            Some(Ok(Command::Ping)),
+            "recovers after a long line"
+        );
     }
 }

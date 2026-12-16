@@ -8,7 +8,7 @@
 //! under the `perf` and `mem` targets.
 
 use core::cell::{Cell, RefCell};
-use core::ffi::{c_void, CStr};
+use core::ffi::{CStr, c_void};
 use core::ptr;
 use std::ffi::CString;
 
@@ -266,7 +266,14 @@ fn make_button(parent: &mut Wdg, sym: &CStr, step: i32) -> Wdg {
             set_text(&mut ui.count_label, &count.to_string());
             let name = if step > 0 { "plus" } else { "minus" };
             log::info!(target: "ui", "button {name}, count={count}");
-            set_text(&mut ui.last_label, if step > 0 { "Last: plus" } else { "Last: minus" });
+            set_text(
+                &mut ui.last_label,
+                if step > 0 {
+                    "Last: plus"
+                } else {
+                    "Last: minus"
+                },
+            );
         });
     });
     let mut btn = Button::leak(btn);
@@ -294,7 +301,10 @@ fn build_controls(page: &mut Wdg) -> (Wdg, Wdg, Wdg, Wdg, Wdg) {
         let target = unsafe { sys::lv_event_get_target_obj(e.raw_mut()) };
         let on = unsafe { sys::lv_obj_has_state(target, sys::lv_state_t_LV_STATE_CHECKED) };
         with_ui(|ui| {
-            set_text(&mut ui.switch_label, if on { "Switch: on" } else { "Switch: off" });
+            set_text(
+                &mut ui.switch_label,
+                if on { "Switch: on" } else { "Switch: off" },
+            );
             log::info!(target: "ui", "switch {}", if on { "on" } else { "off" });
             set_text(&mut ui.last_label, "Last: switch");
         });
@@ -352,7 +362,9 @@ fn build_controls(page: &mut Wdg) -> (Wdg, Wdg, Wdg, Wdg, Wdg) {
     dot.set_style_radius(sys::LV_RADIUS_CIRCLE as _, 0);
     dot.set_style_bg_color(lv_color_hex(0xf2a33a), 0);
     dot.set_style_border_width(0, 0);
-    dot.add_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN | sys::lv_obj_flag_t_LV_OBJ_FLAG_IGNORE_LAYOUT);
+    dot.add_flag(
+        sys::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN | sys::lv_obj_flag_t_LV_OBJ_FLAG_IGNORE_LAYOUT,
+    );
     dot.remove_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE);
     let pad_dot = Obj::leak(dot);
 
@@ -367,7 +379,12 @@ fn pad_event(mut e: lv_bevy_ecs::events::Event) {
         )
     };
     let mut p = sys::lv_point_t { x: 0, y: 0 };
-    let mut area = sys::lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 };
+    let mut area = sys::lv_area_t {
+        x1: 0,
+        y1: 0,
+        x2: 0,
+        y2: 0,
+    };
     unsafe {
         sys::lv_indev_get_point(sys::lv_indev_active(), &mut p);
         sys::lv_obj_get_coords(pad, &mut area);
@@ -375,7 +392,8 @@ fn pad_event(mut e: lv_bevy_ecs::events::Event) {
     let now = now_us();
     with_ui(|ui| {
         ui.pad_dot.set_pos(p.x - area.x1 - 12, p.y - area.y1 - 12);
-        ui.pad_dot.remove_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
+        ui.pad_dot
+            .remove_flag(sys::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
         set_text(&mut ui.pad_label, &format!("x={}  y={}", p.x, p.y));
         if code == sys::lv_event_code_t_LV_EVENT_PRESSED {
             log::info!(target: "ui", "pad press x={} y={}", p.x, p.y);
@@ -419,7 +437,14 @@ fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
     let text = read_text();
     let mut status = label(page, "", f20());
     status.set_pos(300, 22);
-    set_text(&mut status, &format!("{} paragraphs, {} KB. Drag to scroll.", READ_PARAGRAPHS, text.len() / 1024));
+    set_text(
+        &mut status,
+        &format!(
+            "{} paragraphs, {} KB. Drag to scroll.",
+            READ_PARAGRAPHS,
+            text.len() / 1024
+        ),
+    );
 
     let mut b = Obj::new();
     // No theme styles on the text box. With them, each drag on the P4 began
@@ -527,14 +552,21 @@ unsafe extern "C" fn autoscroll_tick(t: *mut sys::lv_timer_t) {
     if now < end {
         scroll_read(AUTOSCROLL_STEP_PX);
         let d = now_us() - now;
-        SCROLL_CALLS.with(|c| { let (n, t, m) = c.get(); c.set((n + 1, t + d, m.max(d))); });
+        SCROLL_CALLS.with(|c| {
+            let (n, t, m) = c.get();
+            c.set((n + 1, t + d, m.max(d)));
+        });
         return;
     }
     unsafe { sys::lv_timer_delete(t) };
     let run = RUN.get();
     let secs = AUTOSCROLL_MS as f32 / 1000.0;
     let fps = run.frames as f32 / secs;
-    let avg_ms = if run.frames > 0 { run.total_us as f32 / run.frames as f32 / 1000.0 } else { 0.0 };
+    let avg_ms = if run.frames > 0 {
+        run.total_us as f32 / run.frames as f32 / 1000.0
+    } else {
+        0.0
+    };
     let mem = with_ui(|ui| (ui.platform.mem_report)());
     log::info!(
         target: "perf",
@@ -556,7 +588,10 @@ unsafe extern "C" fn autoscroll_tick(t: *mut sys::lv_timer_t) {
     );
     with_ui(|ui| {
         ui.autoscroll_end_us = None;
-        set_text(&mut ui.read_status, &format!("Last run: {fps:.1} fps, {avg_ms:.1} ms per frame"));
+        set_text(
+            &mut ui.read_status,
+            &format!("Last run: {fps:.1} fps, {avg_ms:.1} ms per frame"),
+        );
     });
 }
 
@@ -564,7 +599,10 @@ unsafe extern "C" fn display_event(e: *mut sys::lv_event_t) {
     let code = unsafe { sys::lv_event_get_code(e) };
     if code == sys::lv_event_code_t_LV_EVENT_REFR_START {
         let now = now_us();
-        REFR.with(|c| { let v = c.get(); c.set((now, v.1, v.2, v.3)); });
+        REFR.with(|c| {
+            let v = c.get();
+            c.set((now, v.1, v.2, v.3));
+        });
     } else if code == sys::lv_event_code_t_LV_EVENT_REFR_READY {
         let now = now_us();
         REFR.with(|c| {
@@ -578,7 +616,12 @@ unsafe extern "C" fn display_event(e: *mut sys::lv_event_t) {
     if code == sys::lv_event_code_t_LV_EVENT_RENDER_START {
         let now = now_us();
         for s in [&SECOND, &RUN] {
-            s.with(|c| c.set(FrameStats { render_start_us: now, ..c.get() }));
+            s.with(|c| {
+                c.set(FrameStats {
+                    render_start_us: now,
+                    ..c.get()
+                })
+            });
         }
     } else if code == sys::lv_event_code_t_LV_EVENT_RENDER_READY {
         let now = now_us();
@@ -636,7 +679,11 @@ pub const SCRIPT_LINES: [(&str, &str); 11] = [
 
 fn build_scripts(page: &mut Wdg, fonts: Option<FontBlob>) {
     let Some(fonts) = fonts else {
-        let mut l = label(page, "No font data found (flash fonts.bin to the ota_1 partition).", f24());
+        let mut l = label(
+            page,
+            "No font data found (flash fonts.bin to the ota_1 partition).",
+            f24(),
+        );
         l.set_pos(30, 30);
         log::warn!(target: "ui", "scripts page: no font data");
         return;
@@ -646,7 +693,9 @@ fn build_scripts(page: &mut Wdg, fonts: Option<FontBlob>) {
     let order = ["latin", "hebrew", "arabic", "devanagari", "cjk", "emoji"];
     let mut chain: Vec<*mut sys::lv_font_t> = Vec::new();
     for name in order {
-        let Some((_, data)) = fonts.0.iter().find(|(n, _)| n == name) else { continue };
+        let Some((_, data)) = fonts.0.iter().find(|(n, _)| n == name) else {
+            continue;
+        };
         let f = unsafe {
             sys::lv_tiny_ttf_create_data_ex(
                 data.as_ptr().cast::<c_void>(),
@@ -666,10 +715,16 @@ fn build_scripts(page: &mut Wdg, fonts: Option<FontBlob>) {
     for pair in chain.windows(2) {
         unsafe { (*pair[0]).fallback = pair[1] };
     }
-    let Some(&main_font) = chain.first() else { return };
+    let Some(&main_font) = chain.first() else {
+        return;
+    };
     let main_font: &'static sys::lv_font_t = unsafe { &*main_font };
 
-    let mut note = label(page, "Noto fonts through Tiny TTF, 28 px, bidi and Arabic forms on", f20());
+    let mut note = label(
+        page,
+        "Noto fonts through Tiny TTF, 28 px, bidi and Arabic forms on",
+        f20(),
+    );
     note.set_pos(30, 8);
     for (i, (name, text)) in SCRIPT_LINES.iter().enumerate() {
         let y = 44 + i as i32 * 42;
