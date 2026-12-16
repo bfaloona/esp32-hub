@@ -9,7 +9,7 @@ _default:
     @{{ just_executable() }} --list --unsorted
 
 # Run all checks, as GitHub Actions does
-ci: fmt lint test sim-build no-std firmware fuzz-build
+ci: fmt lint test sim-build no-std p4-base firmware fuzz-build
     @printf '\nAll checks passed.\n'
 
 # Check the format of the workspace
@@ -51,6 +51,23 @@ no-std:
     # Host tests cannot prove no_std: the test build links std. A bare-metal target can.
     if rustup target list --installed | grep -q '^thumbv7em-none-eabi$'; then
         cargo check -p hub-link -p hub-logic -p hub-mcair --target thumbv7em-none-eabi --quiet
+    else
+        echo "SKIPPED: run 'rustup toolchain install' to add the thumbv7em-none-eabi target."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Lint and test the base of the P4 hub firmware on the host
+p4-base:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "P4 hub base: lints, host tests, build without std"
+    # The base is its own project (p4-hub/README.md). The power-test feature
+    # turns on the link too, so one run covers all the base logic.
+    manifest=p4-hub/base/Cargo.toml
+    cargo clippy --manifest-path $manifest --features power-test --all-targets --locked --quiet -- -D warnings
+    cargo test --manifest-path $manifest --features power-test --locked --quiet
+    if rustup target list --installed | grep -q '^thumbv7em-none-eabi$'; then
+        cargo check --manifest-path $manifest --features power-test --target thumbv7em-none-eabi --locked --quiet
     else
         echo "SKIPPED: run 'rustup toolchain install' to add the thumbv7em-none-eabi target."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
