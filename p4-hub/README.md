@@ -159,13 +159,13 @@ The line `power: build: ...` in the boot log names the features of the image tha
 
 | Fault | What the board does |
 |---|---|
-| The main task hangs (a loop that never ends, or a wait that never returns) | The task watchdog resets the chip after 5 s. The next boot logs `reset reason 6 (task watchdog)`. |
+| The main task hangs (a loop that never ends, or a wait that never returns) | The task watchdog resets the chip after 5 s. The next boot logs `reset reason 6 (task watchdog)`. The main loop feeds the watchdog; so does the flush, once a second, while a long draw runs. |
 | An LVGL assert, a Rust panic, an abort | The chip resets. The next boot logs `reset reason 4 (panic)`. |
 | The touch controller does not answer at start | The board runs without touch and looks for the controller again every 10 s. |
 | The touch controller stops answering while it must be awake | After 3 failed reads the wake signal goes out again. After 6 the controller is reset and looked for at both addresses. |
 | The font partition holds no valid font file | The log names the reason, and the board runs with the fonts in the image. |
 | The link's UART does not open (feature `link`) | The board runs without the link. |
-| Three abnormal resets in a row (panic, a watchdog, a brownout) | The next boot is a safe boot: no flash fonts, no touch, no link. A run of 30 s clears the count. |
+| Three abnormal resets in a row (panic, a watchdog, a brownout) | The next boot is a safe boot: it starts with no flash fonts, no touch and no link. A run of 30 s clears the count and brings touch and the link back; the flash fonts come back at the next boot. The wake from a deep sleep also clears the count. |
 | The wake timer of a sleep cannot be armed | The sleep does not start. Over the link the reply is `ERR sleep`. |
 | Nobody wakes a sleeping board | The wake timer ends every sleep: 10 minutes unless the caller names a shorter time. After a light sleep that the link asked for, the screen comes back on. |
 
