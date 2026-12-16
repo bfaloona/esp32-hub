@@ -1,0 +1,10 @@
+[package]
+name = "hub-link"
+description = "The line protocol of the UART link between the P4 hub and the LoRa add-on (the core board): parser, replies, line reader. No hardware, no I/O, no allocation."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

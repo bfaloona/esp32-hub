@@ -10,12 +10,6 @@
 #[path = "../../firmware/src/ui.rs"]
 mod ui;
 
-// The core-board command protocol; its tests run here because the firmware
-// crate builds only for the board.
-#[cfg(test)]
-#[path = "../../firmware/src/link.rs"]
-mod link;
-
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;

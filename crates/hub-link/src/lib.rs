@@ -15,8 +15,10 @@
 //!
 //! Errors: `ERR unknown`, `ERR arg`, `ERR long` (line over `MAX_LINE` bytes).
 //!
-//! The module has no dependencies and no allocation, so the core board's
+//! The crate has no dependencies and no allocation, so the core board's
 //! esp-hal firmware can use the same parser and the same reply format.
+
+#![no_std]
 
 /// Longest accepted line, without the line end.
 pub const MAX_LINE: usize = 32;
@@ -213,6 +215,11 @@ impl LineReader {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
+    use std::vec;
+    use std::vec::Vec;
+
     use super::*;
 
     #[test]

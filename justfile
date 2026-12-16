@@ -43,14 +43,14 @@ sim-build:
 # A check that cannot run on this machine prints SKIPPED. GitHub Actions sets
 # CI_NO_SKIP, where a skip is a failure.
 
-# Build hub-logic for a bare-metal target
+# Build the no_std crates for a bare-metal target
 no-std:
     #!/bin/sh
     set -eu
     printf '\n== %s\n' "Logic and adapter crates build without std"
     # Host tests cannot prove no_std: the test build links std. A bare-metal target can.
     if rustup target list --installed | grep -q '^thumbv7em-none-eabi$'; then
-        cargo check -p hub-logic -p hub-mcair --target thumbv7em-none-eabi --quiet
+        cargo check -p hub-link -p hub-logic -p hub-mcair --target thumbv7em-none-eabi --quiet
     else
         echo "SKIPPED: run 'rustup toolchain install' to add the thumbv7em-none-eabi target."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1

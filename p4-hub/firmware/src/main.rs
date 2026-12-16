@@ -5,7 +5,6 @@
 //! esp_lvgl_port.
 
 mod board;
-mod link;
 mod power;
 #[cfg(feature = "power-test")]
 mod power_test;
@@ -16,6 +15,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use embedded_graphics::prelude::Point;
 use esp_idf_svc::sys::*;
+use hub_link as link;
 use lv_bevy_ecs::{
     display::{Display, RenderMode},
     functions::*,

@@ -16,6 +16,8 @@ harness = false
 power-test = []
 
 [dependencies]
+# The link protocol, shared with the core board firmware.
+hub-link = { path = "../../crates/hub-link" }
 esp-idf-svc = { version = "0.54", features = ["critical-section"] }
 log = "0.4"
 lv_bevy_ecs = { version = "0.12.0", default-features = false, features = ["critical-section", "rust-alloc"] }
