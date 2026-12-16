@@ -24,9 +24,34 @@ use p4_hub_base::fonts::FontBlob;
 
 const TEXT: u32 = 0xe8e8e8;
 
-pub const PAGE_NAMES: [&str; 3] = ["Controls", "Read", "Scripts"];
+#[cfg(not(feature = "frame-test"))]
+pub const PAGE_NAMES: &[&str] = &["Controls", "Read", "Scripts"];
+/// The frame test build adds a measurement page: the Read page's text in a
+/// TrueType font. It is built when it is first shown.
+#[cfg(feature = "frame-test")]
+pub const PAGE_NAMES: &[&str] = &["Controls", "Read", "Scripts", "TrueType"];
 /// The index of the Read page in `PAGE_NAMES`.
 const READ_PAGE: usize = 1;
+#[cfg(feature = "frame-test")]
+const TTF_PAGE: usize = 3;
+/// The font size of the TrueType page: the size of the Read page's font.
+#[cfg(feature = "frame-test")]
+const TTF_PX: i32 = 24;
+
+/// What the frame test build runs after start, from the build setting
+/// `P4_FRAME_RUN`:
+/// - `read` (the default): the auto-scroll on the Read page.
+/// - `ttf`: the auto-scroll on the TrueType page.
+/// - `ttf-mixed`: the same, with a line in each other script of the font set
+///   between the sentences.
+/// - `pages`: each page once, for the memory figures.
+/// - `read-drag`, `ttf-drag`: the page only; the base then drags a stand-in
+///   finger over it.
+#[cfg(feature = "frame-test")]
+const FRAME_RUN: &str = match option_env!("P4_FRAME_RUN") {
+    Some(run) => run,
+    None => "read",
+};
 
 /// Paragraphs in the Read page. 100 paragraphs of about 2 KB give the 200 KB
 /// text that proof P-2 asks for.
@@ -51,7 +76,17 @@ struct Ui {
     last_label: Wdg,
     read_status: Wdg,
     read_box: *mut sys::lv_obj_t,
+    /// The Read page's text. The TrueType page shows the same bytes.
+    #[cfg(feature = "frame-test")]
+    read_text: &'static [u8],
+    /// The TrueType page's text box. Null until the page is first shown.
+    #[cfg(feature = "frame-test")]
+    ttf_box: *mut sys::lv_obj_t,
     pages: Vec<*mut sys::lv_obj_t>,
+    /// The page on show.
+    page: usize,
+    /// Which pages were shown at least once.
+    shown: Vec<bool>,
     autoscroll_end_us: Option<i64>,
 }
 
@@ -71,6 +106,9 @@ thread_local! {
     static SCROLL_CALLS: Cell<(u32, i64, i64)> = const { Cell::new((0, 0, 0)) };
     static REFR: Cell<(i64, u32, i64, i64)> = const { Cell::new((0, 0, 0, 0)) };
     static RUN: Cell<FrameStats> = Cell::new(FrameStats { render_start_us: 0, frames: 0, total_us: 0, max_us: 0 });
+    // A page's first show that waits for its first draw: the page, the time
+    // of the request, and the time its build took.
+    static FIRST_SHOW: Cell<Option<(usize, i64, i64)>> = const { Cell::new(None) };
 }
 
 fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
@@ -170,11 +208,18 @@ fn build(base: Rc<dyn Base>, title: &str) {
     for _ in PAGE_NAMES {
         pages.push(panel(&mut scr, 0, 80, 1024, 520).raw_mut());
     }
+    let last = PAGE_NAMES.len() as i32 - 1;
+    // Four buttons (the frame test build) need a narrower button.
+    let width = if last > 2 { 130 } else { 150 };
     for (i, name) in PAGE_NAMES.iter().enumerate() {
         let mut b = Button::new();
         b.set_parent(&mut scr);
-        b.set_size(150, 60);
-        b.align(Align::TopRight.into(), -20 - (2 - i as i32) * 160, 10);
+        b.set_size(width, 60);
+        b.align(
+            Align::TopRight.into(),
+            -20 - (last - i as i32) * (width + 10),
+            10,
+        );
         b.add_event_cb(EventCode::Clicked, move |_| {
             show_page(i);
             log::info!(target: "ui", "page {}", PAGE_NAMES[i]);
@@ -187,7 +232,8 @@ fn build(base: Rc<dyn Base>, title: &str) {
     let mut controls = Wdg::from_ptr(pages[0]);
     let parts = build_controls(&mut controls);
     let mut read = Wdg::from_ptr(pages[1]);
-    let (read_status, read_box) = build_read(&mut read);
+    let text = read_text();
+    let (read_status, read_box) = build_read(&mut read, text);
     let mut scripts = Wdg::from_ptr(pages[2]);
     build_scripts(&mut scripts, base.fonts());
 
@@ -204,7 +250,15 @@ fn build(base: Rc<dyn Base>, title: &str) {
         last_label,
         read_status,
         read_box,
+        #[cfg(feature = "frame-test")]
+        read_text: text,
+        #[cfg(feature = "frame-test")]
+        ttf_box: ptr::null_mut(),
         pages,
+        page: 0,
+        // The first page's first show is the first frame, which the base
+        // times; a line here would add its console time to that figure.
+        shown: PAGE_NAMES.iter().enumerate().map(|(i, _)| i == 0).collect(),
         autoscroll_end_us: None,
     }));
     show_page(0);
@@ -217,19 +271,28 @@ fn build(base: Rc<dyn Base>, title: &str) {
             ptr::null_mut(),
         );
         sys::lv_timer_create(Some(stats_tick), 1000, ptr::null_mut());
-        // Run the P-3 auto-scroll once after boot, so frame times need no tap.
+        // Run the frame test once after boot, so frame times need no tap.
         #[cfg(feature = "frame-test")]
-        {
-            let t = sys::lv_timer_create(Some(boot_autoscroll), 3000, ptr::null_mut());
-            sys::lv_timer_set_repeat_count(t, 1);
-        }
+        sys::lv_timer_create(Some(boot_run), 3000, ptr::null_mut());
     }
     log::info!(target: "mem", "after build: {}", base.mem_report());
 }
 
 /// Shows one page and hides the others.
 pub fn show_page(index: usize) {
+    let first = with_ui(|ui| !core::mem::replace(&mut ui.shown[index], true));
+    if first {
+        // The line with the time and the memory comes after the page's first
+        // draw (`display_event`).
+        let t0 = now_us();
+        #[cfg(feature = "frame-test")]
+        if index == TTF_PAGE {
+            build_ttf(FRAME_RUN == "ttf-mixed");
+        }
+        FIRST_SHOW.set(Some((index, t0, now_us() - t0)));
+    }
     with_ui(|ui| {
+        ui.page = index;
         for (i, &p) in ui.pages.iter().enumerate() {
             unsafe {
                 if i == index {
@@ -240,6 +303,9 @@ pub fn show_page(index: usize) {
             }
         }
         // A page of text takes longer to read than the idle times allow.
+        #[cfg(feature = "frame-test")]
+        let reading = index == READ_PAGE || index == TTF_PAGE;
+        #[cfg(not(feature = "frame-test"))]
         let reading = index == READ_PAGE;
         if reading != ui.reading {
             ui.reading = reading;
@@ -252,11 +318,18 @@ pub fn show_page(index: usize) {
     });
 }
 
-/// Scrolls the Read page's text by `dy` pixels (positive moves down the text).
+/// Scrolls the text of the page on show by `dy` pixels (positive moves down
+/// the text): the Read page's, or the TrueType page's in the frame test build.
 /// Uses the raw scroll, as a finger drag does: `lv_obj_scroll_by` also sends
 /// scroll begin and end events on every call.
 pub fn scroll_read(dy: i32) {
-    let b = with_ui(|ui| ui.read_box);
+    let b = with_ui(|ui| {
+        #[cfg(feature = "frame-test")]
+        if ui.page == TTF_PAGE && !ui.ttf_box.is_null() {
+            return ui.ttf_box;
+        }
+        ui.read_box
+    });
     unsafe { sys::lv_obj_scroll_by_raw(b, 0, -dy) };
 }
 
@@ -412,11 +485,12 @@ fn pad_event(mut e: lv_bevy_ecs::events::Event) {
     });
 }
 
+const FILLER: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. ";
+
 /// The 200 KB reading text: numbered paragraphs of filler, NUL-separated in
 /// one allocation (large, so it lands in PSRAM on the board) and shown with
 /// `lv_label_set_text_static`, the way a reader would show text loaded from SD.
 fn read_text() -> &'static [u8] {
-    const FILLER: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. ";
     let mut s = String::with_capacity(READ_PARAGRAPHS * 2100);
     for n in 1..=READ_PARAGRAPHS {
         let start = s.len();
@@ -429,7 +503,7 @@ fn read_text() -> &'static [u8] {
     Box::leak(s.into_bytes().into_boxed_slice())
 }
 
-fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
+fn build_read(page: &mut Wdg, text: &'static [u8]) -> (Wdg, *mut sys::lv_obj_t) {
     let mut btn = Button::new();
     btn.set_parent(page);
     btn.set_size(260, 54);
@@ -439,7 +513,6 @@ fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
     let mut l = label(&mut btn, "Auto-scroll test", f24());
     l.align(Align::Center.into(), 0, 0);
 
-    let text = read_text();
     let mut status = label(page, "", f20());
     status.set_pos(300, 22);
     set_text(
@@ -451,6 +524,18 @@ fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
         ),
     );
 
+    let box_ptr = text_box(page, text, f24());
+    (status, box_ptr)
+}
+
+/// A scrolling box with one label for each paragraph of `text` (paragraphs end
+/// in a NUL), in `font`. The Read page and the TrueType page share it, so
+/// the two differ in the font only.
+fn text_box(
+    page: &mut Wdg,
+    text: &'static [u8],
+    font: &'static sys::lv_font_t,
+) -> *mut sys::lv_obj_t {
     let mut b = Obj::new();
     // No theme styles on the text box. With them, each drag on the P4 began
     // with a pause of about 1 s; the likely cause is that the theme styles the
@@ -494,18 +579,107 @@ fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
         let mut l = Label::new();
         l.set_parent(&mut b);
         l.set_width(950);
-        l.set_style_text_font(f24(), 0);
+        l.set_style_text_font(font, 0);
         // The text ends in the NUL that split() removed, so the pointer is a valid C string.
         unsafe { sys::lv_label_set_text_static(l.raw_mut(), para.as_ptr().cast()) };
         Label::leak(l);
     }
-    (status, box_ptr)
+    box_ptr
 }
 
+/// Builds the TrueType page: the Read page's box and text in the font set's
+/// first font, with the other fonts of the set as its fallbacks. `mixed`
+/// puts a line in each other script of the set between the sentences.
 #[cfg(feature = "frame-test")]
-unsafe extern "C" fn boot_autoscroll(_t: *mut sys::lv_timer_t) {
-    show_page(READ_PAGE);
-    start_autoscroll();
+fn build_ttf(mixed: bool) {
+    let (page, text, fonts) = with_ui(|ui| {
+        let fonts = ui.base.fonts().map(|f| ttf_chain(f, TTF_PX));
+        (ui.pages[TTF_PAGE], ui.read_text, fonts)
+    });
+    let mut page = Wdg::from_ptr(page);
+    let Some(Some(font)) = fonts else {
+        let mut l = label(&mut page, "No font file: no TrueType page.", f24());
+        l.set_pos(30, 30);
+        return;
+    };
+    let text = if mixed { mixed_text() } else { text };
+    let mut note = label(
+        &mut page,
+        &format!(
+            "The Read page's text through Tiny TTF, {TTF_PX} px{}. Drag to scroll.",
+            if mixed { ", mixed scripts" } else { "" }
+        ),
+        f20(),
+    );
+    note.set_pos(20, 22);
+    let b = text_box(&mut page, text, font);
+    with_ui(|ui| ui.ttf_box = b);
+}
+
+/// The reading text with a line in another script after each sentence group:
+/// every script line of the Scripts page that the font set carries, in turn.
+#[cfg(feature = "frame-test")]
+fn mixed_text() -> &'static [u8] {
+    let lines: Vec<&str> = with_ui(|ui| {
+        SCRIPT_LINES
+            .iter()
+            .filter(|(_, _, script)| {
+                script.is_some_and(|s| ui.base.fonts().is_some_and(|f| f.has(s)))
+            })
+            .map(|(_, text, _)| *text)
+            .collect()
+    });
+    let mut s = String::with_capacity(READ_PARAGRAPHS * 2300);
+    let mut next = 0;
+    for n in 1..=READ_PARAGRAPHS {
+        let start = s.len();
+        s.push_str(&format!("{n}. "));
+        while s.len() - start < 1700 {
+            s.push_str(FILLER);
+            if !lines.is_empty() {
+                s.push_str(lines[next % lines.len()]);
+                s.push(' ');
+                next += 1;
+            }
+        }
+        s.push('\0');
+    }
+    Box::leak(s.into_bytes().into_boxed_slice())
+}
+
+/// The frame test, 3 s after start: show the run's page, and start the run
+/// 1 s later, so the page's first draw is not inside the run.
+#[cfg(feature = "frame-test")]
+unsafe extern "C" fn boot_run(t: *mut sys::lv_timer_t) {
+    thread_local! { static STEP: Cell<usize> = const { Cell::new(0) }; }
+    let step = STEP.replace(STEP.get() + 1);
+    let done = || unsafe { sys::lv_timer_delete(t) };
+    if FRAME_RUN == "pages" {
+        // Each page once, the first page last, so every first show is logged.
+        if step < PAGE_NAMES.len() {
+            show_page((step + 1) % PAGE_NAMES.len());
+            unsafe { sys::lv_timer_set_period(t, 1500) };
+        } else {
+            let mem = with_ui(|ui| ui.base.mem_report());
+            log::info!(target: "mem", "after every page: {mem}");
+            done();
+        }
+        return;
+    }
+    if step == 0 {
+        log::info!(target: "perf", "frame run \"{FRAME_RUN}\"");
+        show_page(if FRAME_RUN.starts_with("ttf") {
+            TTF_PAGE
+        } else {
+            READ_PAGE
+        });
+        unsafe { sys::lv_timer_set_period(t, 1000) };
+        return;
+    }
+    done();
+    if !FRAME_RUN.ends_with("-drag") {
+        start_autoscroll();
+    }
 }
 
 /// Logs the drag-start delay on the Read page: touch-down to scroll begin, and
@@ -523,9 +697,10 @@ unsafe extern "C" fn drag_event(e: *mut sys::lv_event_t) {
         T.set((pressed, begin, true));
         log::info!(
             target: "perf",
-            "drag start: press to scroll begin {:.1} ms, scroll begin to first step {:.1} ms",
+            "drag start: press to scroll begin {:.1} ms, scroll begin to first step {:.1} ms, first step at {:.1} ms",
             (begin - pressed) as f32 / 1000.0,
-            (now - begin) as f32 / 1000.0
+            (now - begin) as f32 / 1000.0,
+            now as f32 / 1000.0
         );
     } else if code == sys::lv_event_code_t_LV_EVENT_RELEASED {
         T.set((0, 0, false));
@@ -611,6 +786,17 @@ unsafe extern "C" fn display_event(e: *mut sys::lv_event_t) {
         });
     } else if code == sys::lv_event_code_t_LV_EVENT_REFR_READY {
         let now = now_us();
+        if let Some((page, t0, build_us)) = FIRST_SHOW.take() {
+            let mem = with_ui(|ui| ui.base.mem_report());
+            log::info!(
+                target: "perf",
+                "page {} first show: drawn {} ms after the request (build {} ms)",
+                PAGE_NAMES[page],
+                (now - t0) / 1000,
+                build_us / 1000
+            );
+            log::info!(target: "mem", "after the first show of {}: {mem}", PAGE_NAMES[page]);
+        }
         REFR.with(|c| {
             let (start, n, t, m) = c.get();
             if start > 0 {
@@ -692,6 +878,33 @@ pub const SCRIPT_LINES: [(&str, &str, Option<&str>); 11] = [
     ("U+202E name", "Eve\u{202E}lived", Some("latin")),
 ];
 
+/// One TrueType font of `px` pixels per script of the font set, chained by
+/// LVGL's glyph fallback in the set's order. Returns the first.
+fn ttf_chain(fonts: &FontBlob, px: i32) -> Option<&'static sys::lv_font_t> {
+    let mut chain: Vec<*mut sys::lv_font_t> = Vec::new();
+    for (name, data) in fonts.iter() {
+        let f = unsafe {
+            sys::lv_tiny_ttf_create_data_ex(
+                data.as_ptr().cast::<c_void>(),
+                data.len(),
+                px,
+                sys::lv_font_kerning_t_LV_FONT_KERNING_NORMAL,
+                128,
+            )
+        };
+        if f.is_null() {
+            log::error!(target: "ui", "tiny_ttf could not load font {name}");
+            continue;
+        }
+        log::info!(target: "ui", "font {name}: {} bytes, {px} px", data.len());
+        chain.push(f);
+    }
+    for pair in chain.windows(2) {
+        unsafe { (*pair[0]).fallback = pair[1] };
+    }
+    chain.first().map(|&f| unsafe { &*f })
+}
+
 fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
     let Some(fonts) = fonts else {
         let mut l = label(
@@ -704,33 +917,9 @@ fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
         return;
     };
 
-    // One TrueType font per script of the font set, chained by LVGL's glyph
-    // fallback in the set's order.
-    let mut chain: Vec<*mut sys::lv_font_t> = Vec::new();
-    for (name, data) in fonts.iter() {
-        let f = unsafe {
-            sys::lv_tiny_ttf_create_data_ex(
-                data.as_ptr().cast::<c_void>(),
-                data.len(),
-                28,
-                sys::lv_font_kerning_t_LV_FONT_KERNING_NORMAL,
-                128,
-            )
-        };
-        if f.is_null() {
-            log::error!(target: "ui", "tiny_ttf could not load font {name}");
-            continue;
-        }
-        log::info!(target: "ui", "font {name}: {} bytes", data.len());
-        chain.push(f);
-    }
-    for pair in chain.windows(2) {
-        unsafe { (*pair[0]).fallback = pair[1] };
-    }
-    let Some(&main_font) = chain.first() else {
+    let Some(main_font) = ttf_chain(fonts, 28) else {
         return;
     };
-    let main_font: &'static sys::lv_font_t = unsafe { &*main_font };
 
     let mut note = label(
         page,

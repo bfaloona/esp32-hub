@@ -13,6 +13,8 @@ extern crate alloc;
 pub mod app;
 pub mod board;
 pub mod boot;
+#[cfg(feature = "frame-test")]
+pub mod drag_test;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 #[cfg(feature = "fault-test")]

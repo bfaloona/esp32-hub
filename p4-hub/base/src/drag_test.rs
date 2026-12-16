@@ -1,0 +1,90 @@
+//! A scripted finger drag for the frame test build (cargo feature
+//! `frame-test`, build setting `P4_FRAME_RUN` ending in `-drag`).
+//!
+//! It stands in for the touch controller: while the script runs, the input
+//! glue takes its points and does not read the controller. Everything after
+//! the read is the same code as for a finger: LVGL's input timer, the scroll
+//! and the draw. The time from the finger's first move to the first scroll
+//! step is the figure a touch read period changes.
+
+/// The finger goes down this long after the script's start, and then once
+/// every `PERIOD_US`. The period is no multiple of LVGL's input read period,
+/// so the drags meet the read timer at different points of its cycle.
+const PERIOD_US: i64 = 1_370_000;
+/// The finger rests before it moves.
+pub const HOLD_US: i64 = 100_000;
+/// The finger moves up one step in each of these.
+const STEP_US: i64 = 16_000;
+const STEP_PX: i64 = 8;
+const STEPS: i64 = 60;
+pub const DRAGS: i64 = 10;
+/// Where the finger goes down: low in the Read page's text box.
+const DOWN: (u16, u16) = (500, 560);
+
+pub struct DragScript {
+    start_us: i64,
+}
+
+impl DragScript {
+    pub fn new(start_us: i64) -> Self {
+        DragScript { start_us }
+    }
+
+    /// When the finger of drag `n` (from 0) goes down.
+    pub fn down_us(&self, n: i64) -> i64 {
+        self.start_us + n * PERIOD_US
+    }
+
+    /// True after the last drag's release.
+    pub fn done(&self, now_us: i64) -> bool {
+        now_us >= self.down_us(DRAGS)
+    }
+
+    /// The script's finger at `now_us`. None: the script does not run now,
+    /// and the touch controller is read. Some(None): no finger.
+    pub fn point(&self, now_us: i64) -> Option<Option<(u16, u16)>> {
+        let t = now_us - self.start_us;
+        if t < 0 || self.done(now_us) {
+            return None;
+        }
+        let in_drag = t % PERIOD_US;
+        if in_drag >= HOLD_US + STEPS * STEP_US {
+            return Some(None);
+        }
+        let steps = ((in_drag - HOLD_US) / STEP_US + 1).clamp(0, STEPS);
+        let moved = if in_drag < HOLD_US {
+            0
+        } else {
+            steps * STEP_PX
+        };
+        Some(Some((DOWN.0, (i64::from(DOWN.1) - moved) as u16)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_finger_rests_then_moves_up_then_lifts_and_comes_back() {
+        let s = DragScript::new(1_000_000);
+        assert_eq!(s.point(999_999), None, "before the start: the real touch");
+        assert_eq!(s.point(1_000_000), Some(Some(DOWN)));
+        assert_eq!(s.point(1_099_999), Some(Some(DOWN)), "resting");
+        assert_eq!(s.point(1_100_000), Some(Some((500, 552))), "the first move");
+        assert_eq!(s.point(1_116_000), Some(Some((500, 544))));
+        let last = 1_000_000 + HOLD_US + STEPS * STEP_US - 1;
+        assert_eq!(s.point(last), Some(Some((500, 80))));
+        assert_eq!(s.point(last + 1), Some(None), "lifted");
+        assert_eq!(s.point(s.down_us(1)), Some(Some(DOWN)), "the second drag");
+    }
+
+    #[test]
+    fn the_script_ends_after_its_last_drag() {
+        let s = DragScript::new(0);
+        assert!(!s.done(s.down_us(DRAGS) - 1));
+        assert_eq!(s.point(s.down_us(DRAGS) - 1), Some(None));
+        assert!(s.done(s.down_us(DRAGS)));
+        assert_eq!(s.point(s.down_us(DRAGS)), None, "the real touch again");
+    }
+}

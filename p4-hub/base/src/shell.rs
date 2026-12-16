@@ -37,6 +37,23 @@ const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
     None => 100,
 };
 const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
+/// How often LVGL reads the touch input, in ms, from the build setting
+/// `P4_TOUCH_READ_MS`. None: LVGL's own period (`LV_DEF_REFR_PERIOD`).
+const TOUCH_READ_MS: Option<usize> = match option_env!("P4_TOUCH_READ_MS") {
+    Some(s) => Some(crate::parse_usize(s)),
+    None => None,
+};
+/// What the frame test build runs (the demo reads the same setting). A run
+/// whose name ends in `-drag` gets the base's scripted finger.
+#[cfg(feature = "frame-test")]
+const FRAME_RUN: &str = match option_env!("P4_FRAME_RUN") {
+    Some(run) => run,
+    None => "read",
+};
+/// The scripted finger starts this long after the first frame: the run's
+/// page is on show and drawn by then.
+#[cfg(feature = "frame-test")]
+const DRAG_START_US: i64 = 8_000_000;
 
 /// Functions of the platform that need no state. A trait with no `self`, so
 /// each call compiles to a direct call: LVGL reads the time so often during a
@@ -86,7 +103,7 @@ fn build_variant() -> String {
     #[cfg(feature = "link")]
     name.push_str(" +link");
     #[cfg(feature = "frame-test")]
-    name.push_str(" +frame-test");
+    name.push_str(&format!(" +frame-test({FRAME_RUN})"));
     #[cfg(feature = "power-test")]
     name.push_str(" +power-test");
     #[cfg(feature = "radio-test")]
@@ -348,10 +365,31 @@ pub struct Hardware<H: PowerHw, S: ScreenPort, T: TouchPort> {
 static FLUSH_CALLS: AtomicU32 = AtomicU32::new(0);
 static FLUSH_US: AtomicU32 = AtomicU32::new(0);
 
+// The frame test build also times LVGL's handler and the input read, so a
+// run's time splits into draw, flush, input and the rest.
+#[cfg(feature = "frame-test")]
+static HANDLER_CALLS: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "frame-test")]
+static HANDLER_US: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "frame-test")]
+static INPUT_CALLS: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "frame-test")]
+static INPUT_US: AtomicU32 = AtomicU32::new(0);
+
 fn flush_report() -> String {
     let n = FLUSH_CALLS.swap(0, Ordering::Relaxed);
     let us = FLUSH_US.swap(0, Ordering::Relaxed);
-    format!("calls={n}, total_ms={:.1}", us as f32 / 1000.0)
+    #[allow(unused_mut)]
+    let mut report = format!("calls={n}, total_ms={:.1}", us as f32 / 1000.0);
+    #[cfg(feature = "frame-test")]
+    report.push_str(&format!(
+        "; handler calls={}, total_ms={:.1}; input reads={}, total_ms={:.1}",
+        HANDLER_CALLS.swap(0, Ordering::Relaxed),
+        HANDLER_US.swap(0, Ordering::Relaxed) as f32 / 1000.0,
+        INPUT_CALLS.swap(0, Ordering::Relaxed),
+        INPUT_US.swap(0, Ordering::Relaxed) as f32 / 1000.0
+    ));
+    report
 }
 
 /// Invalidate the whole screen and draw it now. The platform's `PowerHw::redraw`
@@ -546,9 +584,43 @@ impl<P: Sys> Shell<P> {
         }));
         let mut last = Point::new(0, 0);
         let (glue_input, glue_idle) = (input.clone(), idle.clone());
+        #[cfg(feature = "frame-test")]
+        let drag: Rc<Cell<Option<crate::drag_test::DragScript>>> = Rc::new(Cell::new(None));
+        #[cfg(feature = "frame-test")]
+        let glue_drag = drag.clone();
         let _touch_dev = InputDevice::<Pointer>::new(move || {
             let now = now_us();
-            let (_, point) = glue_input.borrow_mut().read(false, now);
+            #[cfg(feature = "frame-test")]
+            let script = {
+                let script = glue_drag.take();
+                let point = script.as_ref().and_then(|s| s.point(now));
+                if let Some(s) = script {
+                    if s.done(now) {
+                        log::info!(
+                            target: "perf",
+                            "drag stand-in done: {} drags, finger down at {} ms and every {} ms after it, first move {} ms after each",
+                            crate::drag_test::DRAGS,
+                            s.down_us(0) / 1000,
+                            (s.down_us(1) - s.down_us(0)) / 1000,
+                            crate::drag_test::HOLD_US / 1000
+                        );
+                    } else {
+                        glue_drag.set(Some(s));
+                    }
+                }
+                point
+            };
+            #[cfg(not(feature = "frame-test"))]
+            let script: Option<Option<(u16, u16)>> = None;
+            let point = match script {
+                Some(point) => point,
+                None => glue_input.borrow_mut().read(false, now).1,
+            };
+            #[cfg(feature = "frame-test")]
+            {
+                INPUT_CALLS.fetch_add(1, Ordering::Relaxed);
+                INPUT_US.fetch_add((now_us() - now) as u32, Ordering::Relaxed);
+            }
             let mut idle = glue_idle.borrow_mut();
             if let Some((x, y)) = point {
                 last = Point::new(x as i32, y as i32);
@@ -568,6 +640,15 @@ impl<P: Sys> Shell<P> {
             }
         });
 
+        if let Some(ms) = TOUCH_READ_MS {
+            // LVGL reads the input from a timer of its own, one for each
+            // input device; this board has one device.
+            unsafe {
+                let timer = lv::lv_indev_get_read_timer(lv::lv_indev_get_next(ptr::null_mut()));
+                lv::lv_timer_set_period(timer, ms as u32);
+            }
+            log::info!(target: "perf", "touch read period: {ms} ms");
+        }
         if record.skip_optional() {
             log::warn!(
                 target: "power",
@@ -580,6 +661,7 @@ impl<P: Sys> Shell<P> {
         } else {
             load_fonts::<P>((hw.fonts)())
         };
+        log::info!(target: "mem", "after the fonts: {}", P::mem_report());
         let requests = Rc::new(Requests::default());
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,
@@ -608,6 +690,12 @@ impl<P: Sys> Shell<P> {
         power.borrow().log_state("full");
         P::feed_watchdog();
         log_stack::<P>("after the first frame");
+        #[cfg(feature = "frame-test")]
+        if FRAME_RUN.ends_with("-drag") {
+            drag.set(Some(crate::drag_test::DragScript::new(
+                now_us() + DRAG_START_US,
+            )));
+        }
         let mut healthy = false;
         // The idle state that the hardware is in. `idle` holds the wanted one.
         let mut applied = IdleState::Active;
@@ -753,7 +841,15 @@ impl<P: Sys> Shell<P> {
             }
 
             if power.borrow().screen_live() {
-                let ms = match lv_timer_handler() {
+                #[cfg(feature = "frame-test")]
+                let t0 = now_us();
+                let next = lv_timer_handler();
+                #[cfg(feature = "frame-test")]
+                {
+                    HANDLER_CALLS.fetch_add(1, Ordering::Relaxed);
+                    HANDLER_US.fetch_add((now_us() - t0) as u32, Ordering::Relaxed);
+                }
+                let ms = match next {
                     NextTimerPeriod::Ready => 1,
                     NextTimerPeriod::AfterMs(ms) => ms.get().min(LOOP_WAIT_MAX_MS),
                     NextTimerPeriod::Never => LOOP_WAIT_MAX_MS,
