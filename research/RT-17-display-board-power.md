@@ -8,10 +8,10 @@ How far can firmware bring down the display board's power use (Elecrow CrowPanel
 
 ## Short answer
 
-- Q1: the firmware before this work switched one thing, the backlight brightness. Everything else stayed on.
-- Q2: the firmware can now switch off the backlight driver, sleep the panel and the touch controller, hold the ESP32-C6 off, tear down the MIPI-DSI chain, let the CPU drop to 40 MHz while idle, and enter light or deep sleep. Every state ran on the board and came back to a drawn screen.
-- Q3: the board does not get near the chip's own sleep figures. Parts that no firmware can switch stay on: a 3.3 V buck, a 9.6 V panel boost, three LDOs, a power LED, the USB serial chip and a battery monitor chip. See "Power states".
-- Q4: yes, over a 3.3 V UART and one wake line, with the load switch for full off. On this board, deep sleep wakes no faster than a cold boot after the load switch (both about 7.6 s to a drawn screen) and draws more. So the useful pair is light sleep (wake in about 0.2 s, RAM kept) and the load switch (off).
+- Q1 (what the firmware switched): the firmware before this work switched one thing, the backlight brightness. Everything else stayed on.
+- Q2 (power features to add): the firmware can now switch off the backlight driver, sleep the panel and the touch controller, hold the ESP32-C6 off, tear down the MIPI-DSI chain, let the CPU drop to 40 MHz while idle, and enter light or deep sleep. Every state ran on the board and came back to a drawn screen.
+- Q3 (lowest idle draw): the board does not get near the chip's own sleep figures. Parts that no firmware can switch stay on: a 3.3 V buck, a 9.6 V panel boost, three LDOs, a power LED, the USB serial chip and a battery monitor chip. See "Power states".
+- Q4 (control from the core board): yes, over a 3.3 V UART and one wake line, with the load switch for full off. On this board, deep sleep wakes no faster than a cold boot after the load switch (both about 7.6 s to a drawn screen) and draws more. So the useful pair is light sleep (wake in about 0.2 s, RAM kept) and the load switch (off).
 
 ## Sources
 
@@ -37,7 +37,7 @@ How far can firmware bring down the display board's power use (Elecrow CrowPanel
 
 | Rail or part | Fed from | Firmware control |
 |---|---|---|
-| VCC5V (system input) | USB-C J1, USB-C J16, connector J10 pin 3 (`+5V_IN`), each through a Schottky diode; or the battery through P-FET Q3 when no 5 V is present | None |
+| VCC5V (system input) | USB-C J1, USB-C J16, connector J10 pin 3 (`+5V_IN`), each through a Schottky diode; or the battery through the P-FET marked Q3 on the schematic when no 5 V is present | None |
 | VDD5V (switched rail) | VCC5V through P-FET Q5, gated by the slide switch SW1 | None |
 | STC8H1K08 battery monitor (U14), its LDO IC8, the charge LED D1, the battery divider (39 kΩ and 100 kΩ) | VCC5V, ahead of the slide switch | None. The STC8 also sits on I2C bus 1 (GPIO45/46), the touch bus. |
 | TP4059 charger (U2) | The 5 V inputs | None |
@@ -54,11 +54,11 @@ How far can firmware bring down the display board's power use (Elecrow CrowPanel
 | P4 on-chip LDO VO1 | Flash supply | Reserved by ESP-IDF: do not touch |
 | P4 on-chip LDO VO2 | `VDDPST` pad supply (ESP-IDF reserves channel 2 for PSRAM) | Do not touch |
 | P4 on-chip LDO VO3 | MIPI DSI PHY | Firmware: 2500 mV, released when the DSI chain is down |
-| P4 on-chip LDO VO4 | `VDDPST_5` pad supply (the panel reset pull-up is on it) | Firmware sets 3300 mV and keeps it: which pads it feeds was not checked in the datasheet pin table, so it stays on |
+| P4 on-chip LDO VO4 | `VDDPST_5`, the supply of the P4's `VDD_IO_5` pad bank (GPIO39 to 48: the link UART on GPIO47/48, the touch I2C, the panel reset) and of the 2 kΩ I2C pull-ups and the J10 level-shifter gates | Firmware sets 3300 mV at the start of board init and keeps it. Pin bank from the pin table of an earlier ESP32-P4 datasheet (pre-release v0.7, section 2), not DS13; the `VDDPST_5` to `VDD_IO_5` match is by name. |
 | Amplifier enable | GPIO30 (`AUDIO_OUT_SD`) through P-FET Q10 | Firmware (not used) |
 | Panel reset | GPIO41 (`LCD_RESET`) | Firmware passes no reset pin today |
 
-Also from SCH: a 32.768 kHz crystal (Y4) on GPIO0 and GPIO1, which answers an open question in RT-3 (Rust on the ESP32-P4) for this board version. The two 499 kΩ feedback resistors on the 1.2 V buck (R14, R21) are marked not fitted, which is the fix AR5 asks for.
+Also from SCH: a 32.768 kHz crystal (Y4) fitted on GPIO0 and GPIO1, which answers an open question in RT-3 (Rust on the ESP32-P4) for this board version. The two 499 kΩ feedback resistors on the 1.2 V buck (R14, R21) are marked not fitted, which is the fix AR5 asks for.
 
 ## Q1: what the firmware switched before this work
 
@@ -136,7 +136,7 @@ Proof: five host tests (parsing, rejects, state changes, replies, the line reade
 
 | Use | Display board pin | Connector | Why this pin |
 |---|---|---|---|
-| Link UART TX | GPIO47 (`TXD1`) | J2 pin 2, 4-pin HY2.0 | 3.3 V, goes only to J2 and a test pad (RT-3 CON-3) |
+| Link UART TX | GPIO47 (`TXD1`) | J2 pin 2, 4-pin HY2.0 | 3.3 V, goes only to J2 and a test pad (RT-3, Rust on the ESP32-P4, conflict CON-3 on the UART pins) |
 | Link UART RX | GPIO48 (`RXD1`) | J2 pin 1 | Same |
 | Ground | GND | J2 pin 4 | |
 | Wake line (low to wake) | GPIO9 (`IO9_W`) | J11 pin 5, the 7-pin wireless module socket | An LP GPIO: deep-sleep wake works on GPIO0 to 15 only (IDF `soc_caps.h`, TRM 16.4). Free GPIO2 to 5 on the 2x12 connector J7 are other choices. |
@@ -151,16 +151,25 @@ Not chosen:
 
 ### Pins on the core board
 
-The M2's free header GPIOs are 2, 8, 18, 19, 20, 38, 39, 40 and 41 (`POC-1b-m2-pins-and-radio-preset.md`). GPIO19 and GPIO20 are the S3's native USB pins.
+The M2's free header GPIOs are 2, 8, 18, 19, 20, 38, 39, 40 and 41 (`POC-1b-m2-pins-and-radio-preset.md`).
 
 | Use | Core board GPIO (suggested) | Note |
 |---|---|---|
 | UART TX to the display board | 39 | Any GPIO works through the GPIO matrix. 39 to 41 are the S3's JTAG pins; the M2 uses USB for JTAG. |
 | UART RX | 40 | |
 | Wake line, open drain, low to wake | 41 | Open drain needs the P4 pull-up, so the S3 never drives 3.3 V into an unpowered P4 |
-| Load switch enable | 38 (or 2, 8) | |
+| Load switch enable | 38 | Any output pin |
+| Spare | 2 | Free for any use (the S3's strapping pins are GPIO0, 3, 45 and 46) |
+| Spare | 8 | Free for any use |
+| Spare | 18 | Free for any use |
+| Not for the link | 19, 20 | The S3's native USB pins |
 
-Levels: both chips run their pads at 3.3 V (SCH for the P4 side; the M2 header is 3.3 V, POC-1b). When the load switch is off, the S3 must hold TX and the wake line low or high-impedance. A high pin would feed the P4 through its pad protection diodes.
+Levels:
+- The link UART pins (GPIO47/48) are in the P4's `VDD_IO_5` bank, which only LDO4 feeds (the net match is by name, see "The board's power tree"). They run at 3.3 V once the firmware sets LDO4 to 3300 mV, the first step of board init. Before that, in the ROM and the bootloader, and in deep sleep, the bank voltage is not known (ME-8, the LDO4 voltage check, measures it).
+- The wake line (GPIO9) is in the `VDD_LP` bank, which stays powered in deep sleep.
+- The M2 header is 3.3 V (POC-1b, M2 pins and radio preset).
+- A UART TX line idles high. So while the P4 is in deep sleep, starting up, or switched off, the S3 must set its TX pin low or high-impedance. A high pin would feed the `VDD_IO_5` bank, which may be unpowered, through the P4's pad protection diodes.
+- The link above holds the RT-2 pattern (serial link and load switch) and PWR-3 (shared battery design) as decided. It adds one wire, the wake line, and one firmware rule for the S3's TX pin.
 
 ### The core board's firmware (HAL)
 
@@ -188,7 +197,7 @@ C6 during deep sleep: GPIO32 (C6 enable) is not an LP GPIO. ESP-IDF says holding
 
 ## Power states
 
-All draw figures are estimates at the board's 5 V input, summed from "Board draw by part". They leave out the DSI PHY and the PSRAM traffic of the video stream, which have no published figure ("not counted" below). Wake times are measured (RUN, runs 5 and 7 on 2026-12-15, the same within 10 ms; the ranges in Q2 also include the earlier runs).
+All draw figures are estimates at the board's 5 V input, summed from "Board draw by part". They leave out the DSI PHY and the PSRAM traffic of the video stream, which have no published figure ("not counted" below). Wake times are measured (RUN, runs 5 and 7 on 2026-12-15, the same within 10 ms; the ranges in Q2 (power features to add) also include the earlier runs).
 
 | State | Draw (estimate) | Wake source | Wake to a drawn screen (RUN) | Source of the draw |
 |---|---|---|---|---|
@@ -234,7 +243,7 @@ Figures at 3.3 V are converted to the 5 V input with a buck efficiency of about 
 
 The parts no firmware can switch sum to about 1 to 7 mA at 5 V: the LED (0.6 mA), the STC8 (0 to 3.2 mA), the charger (0.15 mA), the LDOs and bucks (0.2 mA), the idle boost (0.1 mA) and the CH340K (0.06 to 3 mA).
 
-Also from SCH: R16 on the charger's PROG pin is 2 kΩ, which the TP4059 datasheet maps to a 430 mA charge current (410 to 450 mA, p3). That explains the "Maximum input current: 430mA" on Elecrow's wiki: it is the battery charge current. On battery, P-FET Q3 connects the cell straight to the board's 5 V net, so the whole board runs at the cell voltage (3.7 to 4.2 V) with no boost.
+Also from SCH: R16 on the charger's PROG pin is 2 kΩ, which the TP4059 datasheet maps to a 430 mA charge current (410 to 450 mA, p3). That explains the "Maximum input current: 430mA" on Elecrow's wiki: it is the battery charge current. On battery, the P-FET marked Q3 on the schematic connects the cell straight to the board's 5 V net, so the whole board runs at the cell voltage (3.7 to 4.2 V) with no boost.
 
 ## Board runs (RUN)
 
@@ -263,7 +272,7 @@ power: returned from deep sleep: screen drawn 7606 ms after the timer fired; app
 
 Other log facts:
 - With the DSI chain down, free PSRAM rose from 31,365 KB to 32,565 KB: the frame buffer was freed.
-- The PM lock dump with frequency scaling on listed only the running core's RTOS lock as held.
+- The PM lock dump with frequency scaling on listed only the running core's RTOS lock as held (`rtos0 CPU_FREQ_MAX`, runs 6 and 7), with the config line `CPU_MAX: 360, APB_MAX: 90, APB_MIN: 40`.
 - Light sleep with the DSI chain kept logged one `lcd.dsi` "underrun happens" error at sleep entry (run 6).
 - The link `STATUS` reply after `SCREEN OFF` read `screen=off bright=40` (run 7).
 
@@ -272,7 +281,8 @@ Other log facts:
 - That the panel shows the picture after a return. The log proves the redraw reached the frame buffer, not the glass. Check by eye: run the power test and watch each return.
 - That the CPU runs at 40 MHz while idle. The log shows the PM configuration (360 MHz max, 40 MHz min) and a lock list where no driver lock is held; any log line itself runs at 360 MHz.
 - Wake by GPIO9 and by a UART1 byte. Both were armed and accepted, but only the timer woke the board: nothing is wired to J2 or J11.
-- That the C6 stays off during deep sleep (see Q4).
+- That the C6 stays off during deep sleep (see Q4, control from the core board).
+- That `SLEEP LIGHT` and `SLEEP DEEP` work over the link. The power test called the same sleep functions on a timer; the self-test sent no sleep command. Also, the firmware sends `OK SLEEP` before it sleeps, so a light sleep that the chip refuses still answers `OK SLEEP` (the refusal shows only in the P4's own log).
 
 ## Measurements for the owner
 
@@ -287,13 +297,14 @@ A USB power meter between the 5 V supply and the board is enough for most of the
 | ME-5 | The voltage on J10 pins 1 and 2 with nothing connected | Confirms the 5 V pull-ups that rule out J10 for the S3 |
 | ME-6 | A wake by GPIO9 low (J11 pin 5 to ground) and by a byte on J2, in light sleep and in deep sleep | Proves the two wake paths that only the timer proved so far |
 | ME-7 | Look at the screen through one power test run | Proves each return shows the picture, not only that the redraw finished |
+| ME-8 | The voltage on `VDDPST_5` (capacitor C60) at power-on before the app starts, and in deep sleep | Shows when the link UART pins are at 3.3 V, and so when the S3 may drive its TX pin high |
 
 ## Features that remain
 
 | ID | Feature | Cost | Gain |
 |---|---|---|---|
 | FT-1 | Automatic light sleep with the screen off (tickless idle) | A sdkconfig change with a measured reason; the console breaks during sleep; needs the DSI chain down | Light sleep between link polls with no command |
-| FT-2 | Faster first frame after power-on or deep sleep (pre-rendered or bitmap fonts, or a smaller first screen) | UI work in `ui.rs`; RT-6 (GUI toolkit) territory | Cuts most of the 7.6 s cold wake, which makes the load switch cheaper to use |
+| FT-2 | Faster first frame after power-on or deep sleep. Each boot logs 645 `ttf_get_glyph_dsc_cb: cache not allocated` errors (also before this work), so the TrueType glyph cache is likely missing and every glyph renders from scratch. Fix the cache first, then consider bitmap fonts or a smaller first screen. | UI work in `ui.rs`, in RT-6 (GUI toolkit) territory | Cuts most of the 7.6 s cold wake, which makes the load switch cheaper to use |
 | FT-3 | Peripheral power-down in light sleep (`CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP`) | Experimental on v1.x; UART wake stops working | The P4 to 0.2 mA in light sleep |
 | FT-4 | The link on the LP core | LP core firmware, and LP GPIO matrix routing away from GPIO14/15 | The HP cores sleep while waiting for commands |
 | FT-5 | Panel reset on GPIO41 in the panel config | One line and a test | A hard reset path if the panel stops answering (DCS reads already hang) |
@@ -311,5 +322,7 @@ A USB power meter between the 5 V supply and the board is enough for most of the
 ## Changes to other research
 
 - RT-9 (power design) asked what the CrowPanel 430 mA figure means. It is the TP4059 charge current, set by the 2 kΩ PROG resistor (see "Board draw by part"). The note is added to `RT-9-battery-options.md`.
-- RT-9 sizes the load switch at 2 A or more from 8 to 10 W. The parts sum here (2.6 to 4.7 W) is lower, but it is not measured, so the 2 A size stays.
-- `crates/hub-logic/src/board.rs` (the board model): the display board's figure and source text now cite this file.
+- RT-9 (power design) sizes the load switch at 2 A or more from 8 to 10 W. The parts sum here (2.6 to 4.7 W) is lower, but it is not measured, so the 2 A size stays.
+- `crates/hub-logic/src/board.rs` (the board model): the display board's figure is now 735 mA, the middle of this file's full-brightness sum at 5 V, and its source text cites this file.
+- RT-3 (Rust on the ESP32-P4): the 32 kHz crystal is fitted on board V1.2 (see "The board's power tree").
+- RT-2 (serial link and load switch): the pattern holds. The P4 side of the link is built and tested here; the core board side waits for MP-4 (the Rust hub on the M2).
