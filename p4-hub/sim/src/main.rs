@@ -7,6 +7,7 @@
 //!   p4-hub-sim --drag-test     time a scripted drag on the Read page
 //! Fonts for the Scripts page come from `p4-hub/fonts/fonts.bin` (see ../README.md).
 
+use p4_hub_base::app::{App, Base};
 use p4_hub_base::fonts::FontBlob;
 use p4_hub_demo as ui;
 use std::cell::RefCell;
@@ -34,16 +35,37 @@ fn now_us() -> i64 {
     START.get_or_init(Instant::now).elapsed().as_micros() as i64
 }
 
-fn set_backlight(_percent: u32) -> &'static str {
-    "simulated"
+/// The simulator's side of the base and app interface.
+struct SimBase {
+    fonts: Option<FontBlob>,
+    brightness: Cell<u32>,
 }
 
-fn mem_report() -> String {
-    "not measured in the simulator".into()
-}
+impl Base for SimBase {
+    fn fonts(&self) -> Option<&FontBlob> {
+        self.fonts.as_ref()
+    }
 
-fn flush_report() -> String {
-    String::new()
+    fn now_us(&self) -> i64 {
+        now_us()
+    }
+
+    fn mem_report(&self) -> String {
+        "not measured in the simulator".into()
+    }
+
+    fn flush_report(&self) -> String {
+        String::new()
+    }
+
+    fn brightness(&self) -> u32 {
+        self.brightness.get()
+    }
+
+    fn set_brightness(&self, percent: u32) -> &'static str {
+        self.brightness.set(percent);
+        "simulated"
+    }
 }
 
 /// The latest mouse state, read by LVGL's pointer callback.
@@ -128,17 +150,11 @@ fn main() {
     let input = Input::default();
     let _touch = input.register();
 
-    let platform = ui::Platform {
-        now_us,
-        set_backlight,
-        mem_report,
-        flush_report,
-    };
-    ui::build(
-        platform,
-        fonts(),
-        "esp32-hub (Rust, lv_bevy_ecs, simulator)",
-    );
+    let base = Rc::new(SimBase {
+        fonts: fonts(),
+        brightness: Cell::new(100),
+    });
+    ui::Demo::new("esp32-hub (Rust, lv_bevy_ecs, simulator)").build(base);
 
     if args.iter().any(|a| a == "--drag-test") {
         drag_test(&input);

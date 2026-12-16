@@ -10,6 +10,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use std::ffi::CString;
+use std::rc::Rc;
 
 use lv_bevy_ecs::{
     events::EventCode,
@@ -18,19 +19,8 @@ use lv_bevy_ecs::{
     sys,
     widgets::{Button, Label, Obj, RawObj, Slider, Switch, Wdg},
 };
+use p4_hub_base::app::{App, Base};
 use p4_hub_base::fonts::FontBlob;
-
-/// What the UI needs from the platform it runs on.
-#[derive(Clone, Copy)]
-pub struct Platform {
-    pub now_us: fn() -> i64,
-    /// Sets the backlight and returns a status word for the log line.
-    pub set_backlight: fn(u32) -> &'static str,
-    /// One line of free-memory figures.
-    pub mem_report: fn() -> String,
-    /// Flush figures since the last call (time spent pushing pixels), then reset.
-    pub flush_report: fn() -> String,
-}
 
 const TEXT: u32 = 0xe8e8e8;
 
@@ -46,7 +36,7 @@ const AUTOSCROLL_MS: i64 = 5_000;
 const AUTOSCROLL_STEP_PX: i32 = 6;
 
 struct Ui {
-    platform: Platform,
+    base: Rc<dyn Base>,
     count: i32,
     last_drag_log_us: i64,
     count_label: Wdg,
@@ -84,7 +74,7 @@ fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 fn now_us() -> i64 {
-    with_ui(|ui| (ui.platform.now_us)())
+    with_ui(|ui| ui.base.now_us())
 }
 
 fn set_text(w: &mut Wdg, text: &str) {
@@ -140,8 +130,29 @@ fn f30() -> &'static sys::lv_font_t {
     unsafe { &sys::lv_font_montserrat_30 }
 }
 
-/// Builds the whole UI on the active screen. Call once, after the display exists.
-pub fn build(platform: Platform, fonts: Option<FontBlob>, title: &str) {
+/// The demo app: three test pages. It is the fixed load for measurements.
+pub struct Demo {
+    title: String,
+}
+
+impl Demo {
+    /// `title` is the line at the top of the screen.
+    pub fn new(title: &str) -> Self {
+        Demo {
+            title: title.into(),
+        }
+    }
+}
+
+impl App for Demo {
+    fn build(&mut self, base: Rc<dyn Base>) {
+        build(base, &self.title);
+        log::info!(target: "ui", "touch demo ready (Rust, LVGL 9.5 via lv_bevy_ecs)");
+    }
+}
+
+/// Builds the whole UI on the active screen. Called once, after the display exists.
+fn build(base: Rc<dyn Base>, title: &str) {
     let mut scr = Wdg::from_ptr(unsafe { sys::lv_screen_active() });
     scr.set_style_bg_color(lv_color_hex(0x15181d), 0);
     scr.set_style_text_color(lv_color_hex(TEXT), 0);
@@ -174,10 +185,10 @@ pub fn build(platform: Platform, fonts: Option<FontBlob>, title: &str) {
     let mut read = Wdg::from_ptr(pages[1]);
     let (read_status, read_box) = build_read(&mut read);
     let mut scripts = Wdg::from_ptr(pages[2]);
-    build_scripts(&mut scripts, fonts);
+    build_scripts(&mut scripts, base.fonts());
 
     UI.set(Some(Ui {
-        platform,
+        base: base.clone(),
         count: 0,
         last_drag_log_us: 0,
         count_label: parts.0,
@@ -205,7 +216,7 @@ pub fn build(platform: Platform, fonts: Option<FontBlob>, title: &str) {
         let t = sys::lv_timer_create(Some(boot_autoscroll), 3000, ptr::null_mut());
         sys::lv_timer_set_repeat_count(t, 1);
     }
-    log::info!(target: "mem", "after build: {}", (platform.mem_report)());
+    log::info!(target: "mem", "after build: {}", base.mem_report());
 }
 
 /// Shows one page and hides the others.
@@ -306,7 +317,7 @@ fn build_controls(page: &mut Wdg) -> (Wdg, Wdg, Wdg, Wdg, Wdg) {
             with_ui(|ui| {
                 set_text(&mut ui.slider_label, &format!("Backlight: {value}%"));
                 if released {
-                    let result = (ui.platform.set_backlight)(value as u32);
+                    let result = ui.base.set_brightness(value as u32);
                     log::info!(target: "ui", "backlight {value}% ({result})");
                     set_text(&mut ui.last_label, "Last: backlight");
                 }
@@ -514,7 +525,7 @@ fn start_autoscroll() {
     });
     if started {
         RUN.set(FrameStats::default());
-        with_ui(|ui| (ui.platform.flush_report)());
+        with_ui(|ui| ui.base.flush_report());
         SCROLL_CALLS.set((0, 0, 0));
         REFR.set((0, 0, 0, 0));
         log::info!(target: "perf", "autoscroll start, {AUTOSCROLL_STEP_PX} px per 10 ms tick");
@@ -543,7 +554,7 @@ unsafe extern "C" fn autoscroll_tick(t: *mut sys::lv_timer_t) {
     } else {
         0.0
     };
-    let mem = with_ui(|ui| (ui.platform.mem_report)());
+    let mem = with_ui(|ui| ui.base.mem_report());
     log::info!(
         target: "perf",
         "autoscroll done: frames={} in {secs:.1} s, fps={fps:.1}, render_avg_ms={avg_ms:.1}, render_max_ms={:.1}",
@@ -551,7 +562,7 @@ unsafe extern "C" fn autoscroll_tick(t: *mut sys::lv_timer_t) {
         run.max_us as f32 / 1000.0
     );
     log::info!(target: "mem", "after autoscroll: {mem}");
-    log::info!(target: "perf", "autoscroll flush: {}", with_ui(|ui| (ui.platform.flush_report)()));
+    log::info!(target: "perf", "autoscroll flush: {}", with_ui(|ui| ui.base.flush_report()));
     let (sn, st, sm) = SCROLL_CALLS.get();
     let (_, rn, rt, rm) = REFR.get();
     log::info!(
@@ -632,7 +643,7 @@ unsafe extern "C" fn stats_tick(_t: *mut sys::lv_timer_t) {
     let n = TICKS.get() + 1;
     TICKS.set(n);
     if n % 10 == 0 {
-        let mem = with_ui(|ui| (ui.platform.mem_report)());
+        let mem = with_ui(|ui| ui.base.mem_report());
         log::info!(target: "mem", "{mem}");
     }
 }
@@ -653,7 +664,7 @@ pub const SCRIPT_LINES: [(&str, &str); 11] = [
     ("U+202E name", "Eve\u{202E}lived"),
 ];
 
-fn build_scripts(page: &mut Wdg, fonts: Option<FontBlob>) {
+fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
     let Some(fonts) = fonts else {
         let mut l = label(
             page,

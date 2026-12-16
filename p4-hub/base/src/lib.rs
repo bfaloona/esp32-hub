@@ -10,6 +10,7 @@
 
 extern crate alloc;
 
+pub mod app;
 pub mod board;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -20,6 +21,8 @@ pub mod link;
 pub mod power;
 #[cfg(feature = "power-test")]
 pub mod power_test;
+#[cfg(feature = "lvgl")]
+pub mod shell;
 
 /// Parses a build-time number, for example `option_env!("P4_DRAW_LINES")`.
 #[allow(dead_code)]

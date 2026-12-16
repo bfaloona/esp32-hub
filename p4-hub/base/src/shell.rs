@@ -1,0 +1,272 @@
+//! The shell (cargo feature `lvgl`): it starts LVGL on the board's screen, hands
+//! the screen to one app, and runs the main loop.
+//!
+//! The shell calls LVGL, which runs on other systems too. It reaches the chip
+//! only through the platform interface: `Sys`, `ScreenPort`, `TouchPort`,
+//! `PowerHw` and, with the `link` feature, `LinkPort`.
+
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use core::cell::RefCell;
+use core::ffi::CStr;
+use core::marker::PhantomData;
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use embedded_graphics::prelude::Point;
+use lv_bevy_ecs::{
+    display::{Display, RenderMode},
+    functions::*,
+    input::{BufferStatus, InputDevice, InputEvent, InputState, Pointer},
+    support::LvRgb565,
+    sys as lv,
+};
+
+use crate::app::{App, Base, PowerEvent};
+use crate::board::BOARD;
+use crate::fonts::FontBlob;
+use crate::hal::{BootInfo, PowerHw};
+use crate::power::{self, Power};
+
+// Draw buffer under test; set P4_DRAW_LINES and P4_DRAW_PSRAM=1 at build time to compare.
+const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
+    Some(s) => crate::parse_usize(s),
+    None => 100,
+};
+const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
+
+/// Functions of the platform that need no state. A trait with no `self`, so
+/// each call compiles to a direct call: LVGL reads the time so often during a
+/// draw that a call through a pointer made the first frame about 30 ms slower.
+pub trait Sys: 'static {
+    /// Monotonic time since start, in microseconds.
+    fn now_us() -> i64;
+    fn delay_ms(ms: u32);
+    /// One line of free-memory figures.
+    fn mem_report() -> String;
+    /// Turn off one target of the platform's logger.
+    fn mute_log(target: &'static CStr);
+}
+
+/// The panel, as the display glue sees it.
+pub trait ScreenPort: 'static {
+    /// A draw buffer of `len` bytes that the panel can copy from, kept for the
+    /// whole run. `internal` asks for fast internal RAM.
+    fn draw_buffer(&mut self, len: usize, internal: bool) -> &'static mut [u8];
+    /// Copy RGB565 pixels to the area from (`x1`, `y1`) to (`x2`, `y2`), end
+    /// excluded, and return when the copy is done. False: there is no panel
+    /// now, and nothing was copied.
+    fn flush(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, pixels: *const u8) -> bool;
+}
+
+/// The touch controller, as the input glue sees it.
+pub trait TouchPort: 'static {
+    /// One touch point, or None when nothing touches the screen.
+    fn read(&mut self) -> Option<(u16, u16)>;
+}
+
+/// The bytes of the font blob, and the name of the place they come from.
+pub struct FontSource {
+    pub bytes: Option<&'static [u8]>,
+    pub place: &'static str,
+}
+
+/// The board after bring-up, as the platform layer hands it to the shell.
+pub struct Hardware<H: PowerHw, S: ScreenPort, T: TouchPort> {
+    pub power: H,
+    pub screen: S,
+    pub touch: T,
+    /// Finds the font blob. Called once.
+    pub fonts: fn() -> FontSource,
+    /// Opens the link's UART. Called once, after the first frame.
+    #[cfg(feature = "link")]
+    pub link: fn() -> alloc::boxed::Box<dyn crate::link::LinkPort>,
+}
+
+// Flush timing: calls and microseconds inside the flush callback.
+static FLUSH_CALLS: AtomicU32 = AtomicU32::new(0);
+static FLUSH_US: AtomicU32 = AtomicU32::new(0);
+
+fn flush_report() -> String {
+    let n = FLUSH_CALLS.swap(0, Ordering::Relaxed);
+    let us = FLUSH_US.swap(0, Ordering::Relaxed);
+    format!("calls={n}, total_ms={:.1}", us as f32 / 1000.0)
+}
+
+/// Invalidate the whole screen and draw it now. The platform's `PowerHw::redraw`
+/// calls this.
+pub fn redraw() {
+    unsafe {
+        lv::lv_obj_invalidate(lv::lv_screen_active());
+        lv::lv_refr_now(ptr::null_mut());
+    }
+}
+
+/// What the shell gives the app.
+struct ShellBase<H: PowerHw, P: Sys> {
+    sys: PhantomData<P>,
+    power: Rc<RefCell<Power<H>>>,
+    fonts: Option<FontBlob>,
+}
+
+impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
+    fn fonts(&self) -> Option<&FontBlob> {
+        self.fonts.as_ref()
+    }
+
+    fn now_us(&self) -> i64 {
+        P::now_us()
+    }
+
+    fn mem_report(&self) -> String {
+        P::mem_report()
+    }
+
+    fn flush_report(&self) -> String {
+        flush_report()
+    }
+
+    fn brightness(&self) -> u32 {
+        self.power.borrow().brightness()
+    }
+
+    fn set_brightness(&self, percent: u32) -> &'static str {
+        self.power.borrow_mut().hw_mut().backlight(percent).name
+    }
+}
+
+/// The start of a run. `start` comes before board bring-up, `run` after it.
+pub struct Shell<P: Sys> {
+    sys: PhantomData<P>,
+    boot: BootInfo,
+    boot_us: i64,
+}
+
+impl<P: Sys> Shell<P> {
+    /// Note the start time and log what the chip reported at start.
+    pub fn start(boot: BootInfo) -> Self {
+        let boot_us = P::now_us();
+        power::log_boot(&boot);
+        Shell {
+            sys: PhantomData,
+            boot,
+            boot_us,
+        }
+    }
+
+    /// Start LVGL on the board, let `app` build its UI, draw the first frame,
+    /// and run the main loop.
+    pub fn run<H, S, T>(self, hw: Hardware<H, S, T>, app: &mut dyn App) -> !
+    where
+        H: PowerHw + 'static,
+        S: ScreenPort,
+        T: TouchPort,
+    {
+        let Shell { boot, boot_us, .. } = self;
+        let now_us = P::now_us;
+        log::info!(target: "ui", "board up: panel, touch, backlight");
+        log::info!(target: "mem", "after board init: {}", P::mem_report());
+
+        lv_init();
+        lv_bevy_ecs::logging::connect();
+        // Tiny TTF logs "cache not allocated" for each glyph that one font in the
+        // fallback chain lacks (lv_tiny_ttf.c, LVGL 9.5); the cache is fine. On a
+        // 115200 baud console, 645 such lines held the first frame back by about 4 s.
+        P::mute_log(c"ttf_get_glyph_dsc_cb");
+        lv_tick_set_cb(|| (P::now_us() / 1000) as u32);
+
+        let (hor_res, ver_res) = (BOARD.panel.width as usize, BOARD.panel.height as usize);
+        let mut display = Display::new(hor_res, ver_res);
+        let mut screen = hw.screen;
+        let buffer = screen.draw_buffer(hor_res * LINES_PER_FLUSH * 2, DRAW_BUFFER_INTERNAL);
+        display.register_raw::<_, LvRgb565>(buffer, RenderMode::Partial, move |refresh| {
+            let t0 = now_us();
+            let start = refresh.rectangle.top_left;
+            let end = refresh.rectangle.bottom_right().unwrap();
+            if !screen.flush(
+                start.x,
+                start.y,
+                end.x + 1,
+                end.y + 1,
+                refresh.colors.as_ptr().cast(),
+            ) {
+                return;
+            }
+            FLUSH_CALLS.fetch_add(1, Ordering::Relaxed);
+            FLUSH_US.fetch_add((now_us() - t0) as u32, Ordering::Relaxed);
+        });
+
+        let power = Rc::new(RefCell::new(Power::new(hw.power)));
+        let mut touch = hw.touch;
+        let mut last = Point::new(0, 0);
+        let _touch_dev = InputDevice::<Pointer>::new(move || {
+            let state = match touch.read() {
+                Some((x, y)) => {
+                    last = Point::new(x as i32, y as i32);
+                    InputState::Pressed
+                }
+                None => InputState::Released,
+            };
+            InputEvent {
+                status: BufferStatus::Once,
+                state,
+                data: last,
+            }
+        });
+
+        let source = (hw.fonts)();
+        let fonts = source.bytes.and_then(FontBlob::parse);
+        if fonts.is_none() {
+            log::warn!(target: "ui", "no font blob in {}", source.place);
+        }
+        app.build(Rc::new(ShellBase::<H, P> {
+            sys: PhantomData,
+            power: power.clone(),
+            fonts,
+        }));
+        power.borrow_mut().hw_mut().backlight(100);
+        log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
+        let draw_us = power.borrow_mut().draw_now();
+        log::info!(target: "perf", "first frame: app start to drawn {} ms (draw {} ms)", (now_us() - boot_us) / 1000, draw_us / 1000);
+        if let Some(wake) = boot.deep_wake {
+            power.borrow().report_deep_wake(wake.wake_at_us);
+        }
+        power.borrow().log_state("full");
+
+        #[cfg(feature = "link")]
+        let mut link = crate::link::Link::new((hw.link)());
+        #[cfg(feature = "power-test")]
+        let mut test =
+            crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.tag));
+
+        let mut was_live = true;
+        loop {
+            #[cfg(feature = "link")]
+            link.poll(&mut power.borrow_mut());
+            #[cfg(feature = "power-test")]
+            test.tick(now_us(), &mut power.borrow_mut(), &mut link);
+            let live = power.borrow().screen_live();
+            if live != was_live {
+                was_live = live;
+                app.on_power(if live {
+                    PowerEvent::ScreenOn
+                } else {
+                    PowerEvent::ScreenOff
+                });
+            }
+            // While the panel is off, LVGL does not run: there is nothing to show,
+            // and a flush to a sleeping panel would only wait.
+            let ms = if !live {
+                50
+            } else {
+                match lv_timer_handler() {
+                    NextTimerPeriod::Ready => 1,
+                    NextTimerPeriod::AfterMs(ms) => ms.get().min(10),
+                    NextTimerPeriod::Never => 10,
+                }
+            };
+            P::delay_ms(ms);
+        }
+    }
+}

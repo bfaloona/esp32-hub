@@ -104,7 +104,7 @@ impl PowerHw for EspPower {
     }
 
     fn delay_ms(&mut self, ms: u32) {
-        std::thread::sleep(Duration::from_millis(ms.into()));
+        super::delay_ms(ms);
     }
 
     fn cpu_mhz(&self) -> u32 {

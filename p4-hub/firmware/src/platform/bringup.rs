@@ -1,6 +1,6 @@
-//! Board bring-up for the CrowPanel Advanced 7" (ESP32-P4 rev v1.x), written in
-//! Rust over the ESP-IDF C APIs. Pins, voltages and panel timings follow
-//! Elecrow's V1.0 Lesson09 board files (see the C demo).
+//! Board bring-up, written in Rust over the ESP-IDF C APIs: supplies, the touch
+//! bus and controller, the backlight PWM and the MIPI-DSI panel. Every pin,
+//! voltage and timing comes from the board module.
 
 use core::ffi::{CStr, c_void};
 use core::ptr;
@@ -9,13 +9,12 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
 use p4_hub_base::hal::Outcome;
+use p4_hub_base::shell::{ScreenPort, TouchPort};
 
-/// The live panel, read by the LVGL flush callback. Null while the panel is torn down.
+use super::parts;
+
+/// The live panel, read by the display's flush. Null while the panel is torn down.
 static PANEL: AtomicPtr<esp_lcd_panel_t> = AtomicPtr::new(ptr::null_mut());
-
-pub fn panel_handle() -> esp_lcd_panel_handle_t {
-    PANEL.load(Ordering::Acquire)
-}
 
 /// The ESP-IDF name of an error code, for log lines.
 pub(crate) fn err_name(err: esp_err_t) -> &'static str {
@@ -111,7 +110,6 @@ impl Backlight {
 
 pub struct Touch {
     handle: esp_lcd_touch_handle_t,
-    last: (u16, u16),
 }
 
 impl Touch {
@@ -140,21 +138,26 @@ impl Touch {
                     "touch io",
                     esp_lcd_new_panel_io_i2c_v2(bus, &io_cfg, &mut io),
                 );
-                if esp_lcd_touch_new_i2c_gt911(io, &cfg, &mut handle) == ESP_OK {
-                    log::info!("GT911 at 0x{addr:02x}");
-                    return Touch {
-                        handle,
-                        last: (0, 0),
-                    };
+                if parts::new_touch(BOARD.touch.part, io, &cfg, &mut handle) == ESP_OK {
+                    log::info!("{} at 0x{addr:02x}", BOARD.touch.label);
+                    return Touch { handle };
                 }
                 esp_lcd_panel_io_del(io);
             }
         }
-        panic!("GT911 not found at 0x5d or 0x14");
+        panic!(
+            "{} not found at {:02x?}",
+            BOARD.touch.label, BOARD.touch.addresses
+        );
     }
 
-    /// One touch point, or None when nothing touches the screen.
-    pub fn read(&mut self) -> Option<(u16, u16)> {
+    pub fn raw(&self) -> esp_lcd_touch_handle_t {
+        self.handle
+    }
+}
+
+impl TouchPort for Touch {
+    fn read(&mut self) -> Option<(u16, u16)> {
         let (mut x, mut y, mut strength, mut count) = (0u16, 0u16, 0u16, 0u8);
         let pressed = unsafe {
             esp_lcd_touch_read_data(self.handle) == ESP_OK
@@ -167,20 +170,39 @@ impl Touch {
                     1,
                 )
         };
-        if pressed && count > 0 {
-            self.last = (x, y);
-            Some((x, y))
+        (pressed && count > 0).then_some((x, y))
+    }
+}
+
+/// The panel as the display glue sees it.
+pub struct Screen {
+    flush_done: FlushDone,
+}
+
+impl ScreenPort for Screen {
+    /// A buffer that the DMA2D engine can read, in internal RAM or PSRAM.
+    fn draw_buffer(&mut self, len: usize, internal: bool) -> &'static mut [u8] {
+        let caps = if internal {
+            MALLOC_CAP_INTERNAL
         } else {
-            None
+            MALLOC_CAP_SPIRAM
+        } | MALLOC_CAP_DMA;
+        unsafe {
+            let ptr = heap_caps_aligned_alloc(64, len, caps).cast::<u8>();
+            assert!(!ptr.is_null(), "draw buffer alloc failed");
+            core::slice::from_raw_parts_mut(ptr, len)
         }
     }
 
-    pub fn raw(&self) -> esp_lcd_touch_handle_t {
-        self.handle
-    }
-
-    pub fn last_point(&self) -> embedded_graphics::prelude::Point {
-        embedded_graphics::prelude::Point::new(self.last.0 as i32, self.last.1 as i32)
+    fn flush(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, pixels: *const u8) -> bool {
+        let panel = PANEL.load(Ordering::Acquire);
+        if panel.is_null() {
+            return false;
+        }
+        unsafe { esp_lcd_panel_draw_bitmap(panel, x1, y1, x2, y2, pixels.cast()) };
+        // The draw buffer is reused at once, so wait for the DMA copy to finish.
+        self.flush_done.wait();
+        true
     }
 }
 
@@ -197,6 +219,7 @@ pub struct Dsi {
 pub struct Board {
     pub dsi: Dsi,
     pub flush_done: FlushDone,
+    pub screen: Screen,
     pub touch: Touch,
     pub backlight: Backlight,
 }
@@ -301,19 +324,17 @@ fn panel(
         };
         dpi_cfg.flags.set_use_dma2d(1);
 
-        let mut vendor = ek79007_vendor_config_t::default();
-        vendor.mipi_config.dsi_bus = dsi_bus;
-        vendor.mipi_config.dpi_config = &dpi_cfg;
-        let panel_cfg = esp_lcd_panel_dev_config_t {
-            reset_gpio_num: BOARD.panel.reset_gpio.unwrap_or(-1),
-            bits_per_pixel: 16,
-            vendor_config: (&mut vendor as *mut ek79007_vendor_config_t).cast(),
-            ..Default::default()
-        };
         let mut panel: esp_lcd_panel_handle_t = ptr::null_mut();
         ok(
-            "ek79007",
-            esp_lcd_new_panel_ek79007(dbi_io, &panel_cfg, &mut panel),
+            "panel driver",
+            parts::new_panel(
+                BOARD.panel.part,
+                dbi_io,
+                dsi_bus,
+                &dpi_cfg,
+                BOARD.panel.reset_gpio.unwrap_or(-1),
+                &mut panel,
+            ),
         );
         ok("panel reset", esp_lcd_panel_reset(panel));
         ok("panel init", esp_lcd_panel_init(panel));
@@ -330,11 +351,11 @@ fn panel(
     }
 }
 
-/// Bring up power, touch, panel and backlight, in the C demo's order.
+/// Bring up the supplies, the touch controller, the backlight and the panel, in
+/// the order of the board maker's C demo.
 pub fn init() -> Board {
-    // LDO3 powers the DSI PHY (taken in `dsi_up`). LDO4 feeds the VDDPST_5 pad
-    // supply (V1.2 schematic); its value follows Elecrow's Lesson09, and it stays
-    // on for the whole run, so its handle is dropped.
+    // The PHY supply is taken in `dsi_up`. The pad supply stays on for the whole
+    // run, so its handle is dropped.
     ldo(&BOARD.io_supply);
     let bus = i2c_bus();
     let touch = Touch::init(bus);
@@ -345,21 +366,8 @@ pub fn init() -> Board {
     Board {
         dsi,
         flush_done,
+        screen: Screen { flush_done },
         touch,
         backlight,
-    }
-}
-
-/// A draw buffer that the DMA2D engine can read, in internal RAM or PSRAM.
-pub fn alloc_draw_buffer(len: usize, internal: bool) -> &'static mut [u8] {
-    let caps = if internal {
-        MALLOC_CAP_INTERNAL
-    } else {
-        MALLOC_CAP_SPIRAM
-    } | MALLOC_CAP_DMA;
-    unsafe {
-        let ptr = heap_caps_aligned_alloc(64, len, caps).cast::<u8>();
-        assert!(!ptr.is_null(), "draw buffer alloc failed");
-        core::slice::from_raw_parts_mut(ptr, len)
     }
 }

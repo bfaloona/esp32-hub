@@ -14,6 +14,9 @@ default = ["board-crowpanel-adv7-v12"]
 board-crowpanel-adv7-v12 = []
 # The fake hardware, for the host tests of other crates.
 fake = []
+# The shell: LVGL on the board's screen and the main loop. The crate that
+# builds the firmware picks the LVGL features (allocator, critical section).
+lvgl = ["dep:lv_bevy_ecs", "dep:embedded-graphics"]
 # The UART link to the LoRa add-on (the core board). Off by default: the base
 # stands alone.
 link = ["dep:hub-link"]
@@ -22,5 +25,7 @@ link = ["dep:hub-link"]
 power-test = ["link"]
 
 [dependencies]
+embedded-graphics = { version = "0.8", optional = true }
 hub-link = { path = "../../crates/hub-link", optional = true }
 log = "0.4"
+lv_bevy_ecs = { version = "0.12.0", default-features = false, optional = true }

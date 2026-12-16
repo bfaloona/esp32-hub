@@ -20,12 +20,12 @@ link = ["p4-hub-base/link"]
 power-test = ["link", "p4-hub-base/power-test"]
 
 [dependencies]
-p4-hub-base = { path = "../base" }
+p4-hub-base = { path = "../base", features = ["lvgl"] }
 p4-hub-demo = { path = "../demo" }
 esp-idf-svc = { version = "0.54", features = ["critical-section"] }
 log = "0.4"
+# Not called from this crate: it picks the LVGL features for the base and the app.
 lv_bevy_ecs = { version = "0.12.0", default-features = false, features = ["critical-section", "rust-alloc"] }
-embedded-graphics = "0.8"
 
 [build-dependencies]
 embuild = "0.33"
