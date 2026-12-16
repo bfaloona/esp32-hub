@@ -7,20 +7,35 @@
 //! and the draw. The time from the finger's first move to the first scroll
 //! step is the figure a touch read period changes.
 
+/// What the frame test build runs after start, from the build setting
+/// `P4_FRAME_RUN`:
+/// - `read` (the default): the auto-scroll on the demo's Read page.
+/// - `ttf`: the auto-scroll on the TrueType page.
+/// - `ttf-mixed`: the same, with a line in each other script of the font set
+///   between the sentences.
+/// - `pages`: each page once, for the memory figures.
+/// - `read-drag`, `ttf-drag`: the page only; the base then drags the scripted
+///   finger over it.
+pub const FRAME_RUN: &str = match option_env!("P4_FRAME_RUN") {
+    Some(run) => run,
+    None => "read",
+};
+
 /// The finger goes down this long after the script's start, and then once
 /// every `PERIOD_US`. The period is no multiple of LVGL's input read period,
 /// so the drags meet the read timer at different points of its cycle.
 const PERIOD_US: i64 = 1_370_000;
 /// The finger rests before it moves.
-pub const HOLD_US: i64 = 100_000;
+const HOLD_US: i64 = 100_000;
 /// The finger moves up one step in each of these.
 const STEP_US: i64 = 16_000;
 const STEP_PX: i64 = 8;
 const STEPS: i64 = 60;
-pub const DRAGS: i64 = 10;
+const DRAGS: i64 = 10;
 /// Where the finger goes down: low in the Read page's text box.
 const DOWN: (u16, u16) = (500, 560);
 
+#[derive(Clone, Copy)]
 pub struct DragScript {
     start_us: i64,
 }
@@ -40,6 +55,17 @@ impl DragScript {
         now_us >= self.down_us(DRAGS)
     }
 
+    /// The line that a log reader needs to place each drag in time.
+    pub fn log_done(&self) {
+        log::info!(
+            target: "perf",
+            "drag stand-in done: {DRAGS} drags, finger down at {} ms and every {} ms after it, first move {} ms after each",
+            self.start_us / 1000,
+            PERIOD_US / 1000,
+            HOLD_US / 1000
+        );
+    }
+
     /// The script's finger at `now_us`. None: the script does not run now,
     /// and the touch controller is read. Some(None): no finger.
     pub fn point(&self, now_us: i64) -> Option<Option<(u16, u16)>> {
@@ -51,11 +77,10 @@ impl DragScript {
         if in_drag >= HOLD_US + STEPS * STEP_US {
             return Some(None);
         }
-        let steps = ((in_drag - HOLD_US) / STEP_US + 1).clamp(0, STEPS);
         let moved = if in_drag < HOLD_US {
             0
         } else {
-            steps * STEP_PX
+            ((in_drag - HOLD_US) / STEP_US + 1) * STEP_PX
         };
         Some(Some((DOWN.0, (i64::from(DOWN.1) - moved) as u16)))
     }

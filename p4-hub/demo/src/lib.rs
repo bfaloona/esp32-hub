@@ -32,26 +32,14 @@ pub const PAGE_NAMES: &[&str] = &["Controls", "Read", "Scripts"];
 pub const PAGE_NAMES: &[&str] = &["Controls", "Read", "Scripts", "TrueType"];
 /// The index of the Read page in `PAGE_NAMES`.
 const READ_PAGE: usize = 1;
-#[cfg(feature = "frame-test")]
+/// The index of the TrueType page. A normal build has no such page.
 const TTF_PAGE: usize = 3;
 /// The font size of the TrueType page: the size of the Read page's font.
 #[cfg(feature = "frame-test")]
 const TTF_PX: i32 = 24;
 
-/// What the frame test build runs after start, from the build setting
-/// `P4_FRAME_RUN`:
-/// - `read` (the default): the auto-scroll on the Read page.
-/// - `ttf`: the auto-scroll on the TrueType page.
-/// - `ttf-mixed`: the same, with a line in each other script of the font set
-///   between the sentences.
-/// - `pages`: each page once, for the memory figures.
-/// - `read-drag`, `ttf-drag`: the page only; the base then drags a stand-in
-///   finger over it.
 #[cfg(feature = "frame-test")]
-const FRAME_RUN: &str = match option_env!("P4_FRAME_RUN") {
-    Some(run) => run,
-    None => "read",
-};
+use p4_hub_base::drag_test::FRAME_RUN;
 
 /// Paragraphs in the Read page. 100 paragraphs of about 2 KB give the 200 KB
 /// text that proof P-2 asks for.
@@ -232,7 +220,7 @@ fn build(base: Rc<dyn Base>, title: &str) {
     let mut controls = Wdg::from_ptr(pages[0]);
     let parts = build_controls(&mut controls);
     let mut read = Wdg::from_ptr(pages[1]);
-    let text = read_text();
+    let text = read_text(&[]);
     let (read_status, read_box) = build_read(&mut read, text);
     let mut scripts = Wdg::from_ptr(pages[2]);
     build_scripts(&mut scripts, base.fonts());
@@ -258,7 +246,7 @@ fn build(base: Rc<dyn Base>, title: &str) {
         page: 0,
         // The first page's first show is the first frame, which the base
         // times; a line here would add its console time to that figure.
-        shown: PAGE_NAMES.iter().enumerate().map(|(i, _)| i == 0).collect(),
+        shown: (0..PAGE_NAMES.len()).map(|i| i == 0).collect(),
         autoscroll_end_us: None,
     }));
     show_page(0);
@@ -284,16 +272,14 @@ pub fn show_page(index: usize) {
     if first {
         // The line with the time and the memory comes after the page's first
         // draw (`display_event`).
-        let t0 = now_us();
-        #[cfg(feature = "frame-test")]
         if index == TTF_PAGE {
             // Built in steps; its line comes when the last step is done.
+            #[cfg(feature = "frame-test")]
             build_ttf(FRAME_RUN == "ttf-mixed");
         } else {
-            FIRST_SHOW.set(Some((index, t0, now_us() - t0)));
+            // Every other page is built at start.
+            FIRST_SHOW.set(Some((index, now_us(), 0)));
         }
-        #[cfg(not(feature = "frame-test"))]
-        FIRST_SHOW.set(Some((index, t0, now_us() - t0)));
     }
     with_ui(|ui| {
         ui.page = index;
@@ -307,10 +293,7 @@ pub fn show_page(index: usize) {
             }
         }
         // A page of text takes longer to read than the idle times allow.
-        #[cfg(feature = "frame-test")]
         let reading = index == READ_PAGE || index == TTF_PAGE;
-        #[cfg(not(feature = "frame-test"))]
-        let reading = index == READ_PAGE;
         if reading != ui.reading {
             ui.reading = reading;
             if reading {
@@ -494,13 +477,21 @@ const FILLER: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, s
 /// The 200 KB reading text: numbered paragraphs of filler, NUL-separated in
 /// one allocation (large, so it lands in PSRAM on the board) and shown with
 /// `lv_label_set_text_static`, the way a reader would show text loaded from SD.
-fn read_text() -> &'static [u8] {
+///
+/// `lines`, if any, go in turn after each run of filler (the frame test's
+/// mixed-scripts text).
+fn read_text(lines: &[&str]) -> &'static [u8] {
     let mut s = String::with_capacity(READ_PARAGRAPHS * 2100);
+    let mut line = lines.iter().cycle();
     for n in 1..=READ_PARAGRAPHS {
         let start = s.len();
         s.push_str(&format!("{n}. "));
         while s.len() - start < 1700 {
             s.push_str(FILLER);
+            if let Some(line) = line.next() {
+                s.push_str(line);
+                s.push(' ');
+            }
         }
         s.push('\0');
     }
@@ -632,23 +623,17 @@ const TTF_STEP_PARAGRAPHS: usize = 2;
 #[cfg(feature = "frame-test")]
 unsafe extern "C" fn ttf_build_step(t: *mut sys::lv_timer_t) {
     let t0 = now_us();
-    let (mut b, range, font) = TTF_BUILD.with_borrow(|build| {
-        let build = build.as_ref().expect("no TrueType build");
-        let end = (build.next + TTF_STEP_PARAGRAPHS).min(build.paragraphs.len());
-        (
-            Wdg::from_ptr(with_ui(|ui| ui.ttf_box)),
-            build.paragraphs[build.next..end].to_vec(),
-            build.font,
-        )
-    });
-    add_paragraphs(&mut b, range.iter().copied(), font);
-    let took = now_us() - t0;
+    let mut b = Wdg::from_ptr(with_ui(|ui| ui.ttf_box));
     let done = TTF_BUILD.with_borrow_mut(|build| {
-        let build = build.as_mut().unwrap();
-        build.next += range.len();
+        let build = build.as_mut().expect("no TrueType build");
+        let end = (build.next + TTF_STEP_PARAGRAPHS).min(build.paragraphs.len());
+        let step = build.paragraphs[build.next..end].iter().copied();
+        add_paragraphs(&mut b, step, build.font);
+        let took = now_us() - t0;
+        build.next = end;
         build.build_us += took;
         build.longest_us = build.longest_us.max(took);
-        build.next >= build.paragraphs.len()
+        end >= build.paragraphs.len()
     });
     if done {
         unsafe { sys::lv_timer_delete(t) };
@@ -714,7 +699,7 @@ fn build_ttf(mixed: bool) {
     unsafe { sys::lv_timer_create(Some(ttf_build_step), 1, ptr::null_mut()) };
 }
 
-/// The reading text with a line in another script after each sentence group:
+/// The reading text with a line in another script after each run of filler:
 /// every script line of the Scripts page that the font set carries, in turn.
 #[cfg(feature = "frame-test")]
 fn mixed_text() -> &'static [u8] {
@@ -727,22 +712,7 @@ fn mixed_text() -> &'static [u8] {
             .map(|(_, text, _)| *text)
             .collect()
     });
-    let mut s = String::with_capacity(READ_PARAGRAPHS * 2300);
-    let mut next = 0;
-    for n in 1..=READ_PARAGRAPHS {
-        let start = s.len();
-        s.push_str(&format!("{n}. "));
-        while s.len() - start < 1700 {
-            s.push_str(FILLER);
-            if !lines.is_empty() {
-                s.push_str(lines[next % lines.len()]);
-                s.push(' ');
-                next += 1;
-            }
-        }
-        s.push('\0');
-    }
-    Box::leak(s.into_bytes().into_boxed_slice())
+    read_text(&lines)
 }
 
 /// The frame test, 3 s after start: show the run's page, and start the run

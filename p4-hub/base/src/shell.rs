@@ -39,17 +39,12 @@ const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
 const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
 /// How often LVGL reads the touch input, in ms, from the build setting
 /// `P4_TOUCH_READ_MS`. None: LVGL's own period (`LV_DEF_REFR_PERIOD`).
-const TOUCH_READ_MS: Option<usize> = match option_env!("P4_TOUCH_READ_MS") {
-    Some(s) => Some(crate::parse_usize(s)),
+const TOUCH_READ_MS: Option<u32> = match option_env!("P4_TOUCH_READ_MS") {
+    Some(s) => Some(crate::parse_usize(s) as u32),
     None => None,
 };
-/// What the frame test build runs (the demo reads the same setting). A run
-/// whose name ends in `-drag` gets the base's scripted finger.
 #[cfg(feature = "frame-test")]
-const FRAME_RUN: &str = match option_env!("P4_FRAME_RUN") {
-    Some(run) => run,
-    None => "read",
-};
+use crate::drag_test::FRAME_RUN;
 /// The scripted finger starts this long after the first frame: the run's
 /// page is on show and drawn by then. The TrueType page needs about 12 s.
 #[cfg(feature = "frame-test")]
@@ -588,39 +583,30 @@ impl<P: Sys> Shell<P> {
         let drag: Rc<Cell<Option<crate::drag_test::DragScript>>> = Rc::new(Cell::new(None));
         #[cfg(feature = "frame-test")]
         let glue_drag = drag.clone();
-        let _touch_dev = InputDevice::<Pointer>::new(move || {
+        let mut touch_dev = InputDevice::<Pointer>::new(move || {
             let now = now_us();
             #[cfg(feature = "frame-test")]
-            let script = {
-                let script = glue_drag.take();
-                let point = script.as_ref().and_then(|s| s.point(now));
-                if let Some(s) = script {
-                    if s.done(now) {
-                        log::info!(
-                            target: "perf",
-                            "drag stand-in done: {} drags, finger down at {} ms and every {} ms after it, first move {} ms after each",
-                            crate::drag_test::DRAGS,
-                            s.down_us(0) / 1000,
-                            (s.down_us(1) - s.down_us(0)) / 1000,
-                            crate::drag_test::HOLD_US / 1000
-                        );
-                    } else {
-                        glue_drag.set(Some(s));
-                    }
+            let script = glue_drag.get().and_then(|s| {
+                if s.done(now) {
+                    s.log_done();
+                    glue_drag.set(None);
                 }
-                point
-            };
+                s.point(now)
+            });
             #[cfg(not(feature = "frame-test"))]
             let script: Option<Option<(u16, u16)>> = None;
             let point = match script {
                 Some(point) => point,
-                None => glue_input.borrow_mut().read(false, now).1,
+                None => {
+                    let point = glue_input.borrow_mut().read(false, now).1;
+                    #[cfg(feature = "frame-test")]
+                    {
+                        INPUT_CALLS.fetch_add(1, Ordering::Relaxed);
+                        INPUT_US.fetch_add((now_us() - now) as u32, Ordering::Relaxed);
+                    }
+                    point
+                }
             };
-            #[cfg(feature = "frame-test")]
-            {
-                INPUT_CALLS.fetch_add(1, Ordering::Relaxed);
-                INPUT_US.fetch_add((now_us() - now) as u32, Ordering::Relaxed);
-            }
             let mut idle = glue_idle.borrow_mut();
             if let Some((x, y)) = point {
                 last = Point::new(x as i32, y as i32);
@@ -641,11 +627,9 @@ impl<P: Sys> Shell<P> {
         });
 
         if let Some(ms) = TOUCH_READ_MS {
-            // LVGL reads the input from a timer of its own, one for each
-            // input device; this board has one device.
+            // LVGL reads each input device from a timer of its own.
             unsafe {
-                let timer = lv::lv_indev_get_read_timer(lv::lv_indev_get_next(ptr::null_mut()));
-                lv::lv_timer_set_period(timer, ms as u32);
+                lv::lv_timer_set_period(lv::lv_indev_get_read_timer(touch_dev.raw_mut()), ms);
             }
             log::info!(target: "perf", "touch read period: {ms} ms");
         }
@@ -661,7 +645,9 @@ impl<P: Sys> Shell<P> {
         } else {
             load_fonts::<P>((hw.fonts)())
         };
-        log::info!(target: "mem", "after the fonts: {}", P::mem_report());
+        // Logged after the first frame, so the line's console time is not
+        // inside the first frame figure.
+        let fonts_mem = P::mem_report();
         let requests = Rc::new(Requests::default());
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,
@@ -686,6 +672,7 @@ impl<P: Sys> Shell<P> {
                 power.borrow_mut().set_radio(true);
             }
         }
+        log::info!(target: "mem", "after the fonts: {fonts_mem}");
         power.borrow_mut().set_touch_search(!record.skip_optional());
         power.borrow().log_state("full");
         P::feed_watchdog();
