@@ -15,4 +15,5 @@ gen="$fw/target/sdkconfig.paths"
 mkdir -p "${gen:h}"
 print -r -- "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"$fw/partitions.csv\"" > "$gen"
 export ESP_IDF_SDKCONFIG_DEFAULTS="$fw/sdkconfig.defaults;$gen"
-cargo +esp -Z unstable-options -C "$fw" build --release "$@"
+# --locked: the build fails when Cargo.lock does not fit, where it would change it unseen.
+cargo +esp -Z unstable-options -C "$fw" build --release --locked "$@"
