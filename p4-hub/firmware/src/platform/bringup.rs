@@ -5,13 +5,13 @@
 use core::cell::RefCell;
 use core::ffi::{CStr, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 use std::rc::Rc;
 
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
-use p4_hub_base::hal::Outcome;
-use p4_hub_base::shell::{ScreenPort, TouchPort};
+use p4_hub_base::hal::{Outcome, TouchSignal};
+use p4_hub_base::shell::{ScreenPort, TouchPort, TouchRead};
 
 use super::parts;
 
@@ -110,6 +110,237 @@ impl Backlight {
     }
 }
 
+/// The touch controller's interrupt line. The controller moves the line away
+/// from its rest level when it has a touch to report. The line's interrupt
+/// wakes the main task from its wait, and in the low state the same level
+/// wakes the chip from its sleep.
+///
+/// The interrupt is a level interrupt, because only a level can wake the chip
+/// and the wake setting and the interrupt type are one field of the pin. A
+/// level interrupt fires for as long as the level holds, so the handler turns
+/// itself off; the next read of the controller turns it on again.
+pub(crate) mod touch_line {
+    use super::*;
+
+    const GPIO: i32 = BOARD.touch.int_gpio;
+    const REST_HIGH: bool = BOARD.touch.int_rests_high;
+
+    /// True while the interrupt is set up and the line is trusted.
+    static ARMED: AtomicBool = AtomicBool::new(false);
+    static SIGNALED: AtomicBool = AtomicBool::new(false);
+    /// How often the handler has run since start.
+    static SIGNALS: AtomicU32 = AtomicU32::new(0);
+    /// The low 32 bits of the time of the last signal, in microseconds.
+    static SIGNAL_AT: AtomicU32 = AtomicU32::new(0);
+    /// True: the handler turned itself off; the next read turns it on.
+    static HANDLER_OFF: AtomicBool = AtomicBool::new(false);
+    /// True: a stand-in touch is on its way to the next read.
+    static STAND_IN: AtomicBool = AtomicBool::new(false);
+    /// The task that waits for the line.
+    static WAITER: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+    /// Do not try to arm before this time, in milliseconds since start: the
+    /// controller needs a moment after its wake before it drives the line.
+    static ARM_AFTER_MS: AtomicU32 = AtomicU32::new(0);
+
+    fn now_ms() -> u32 {
+        (super::super::now_us() / 1000) as u32
+    }
+    static STAND_IN_TIMER: AtomicPtr<esp_timer> = AtomicPtr::new(ptr::null_mut());
+
+    const fn level_type(high: bool) -> gpio_int_type_t {
+        if high {
+            gpio_int_type_t_GPIO_INTR_HIGH_LEVEL
+        } else {
+            gpio_int_type_t_GPIO_INTR_LOW_LEVEL
+        }
+    }
+    /// The level the controller signals with, and the rest level.
+    const ACTIVE: gpio_int_type_t = level_type(!REST_HIGH);
+    const REST: gpio_int_type_t = level_type(REST_HIGH);
+
+    unsafe extern "C" fn on_level(_arg: *mut c_void) {
+        unsafe {
+            gpio_intr_disable(GPIO);
+            HANDLER_OFF.store(true, Ordering::Release);
+            SIGNAL_AT.store(esp_timer_get_time() as u32, Ordering::Relaxed);
+            SIGNALED.store(true, Ordering::Release);
+            SIGNALS.fetch_add(1, Ordering::Relaxed);
+            let waiter = WAITER.load(Ordering::Relaxed);
+            if !waiter.is_null() {
+                let mut woken: BaseType_t = 0;
+                vTaskGenericNotifyGiveFromISR(waiter.cast(), 0, &mut woken);
+                if woken != 0 {
+                    vPortYieldFromISR();
+                }
+            }
+        }
+    }
+
+    /// How often the line has signaled since start.
+    pub fn signals() -> u32 {
+        SIGNALS.load(Ordering::Relaxed)
+    }
+
+    /// The calling task is the one that `wait` runs on.
+    pub fn set_waiter() {
+        WAITER.store(
+            unsafe { xTaskGetCurrentTaskHandle() }.cast(),
+            Ordering::Relaxed,
+        );
+    }
+
+    /// Wait until the line signals, `ms` at most.
+    pub fn wait(ms: u32) {
+        unsafe { ulTaskGenericNotifyTake(0, 1, ms * configTICK_RATE_HZ / 1000) };
+    }
+
+    /// The controller is asleep or gone: the line means nothing.
+    pub fn disarm() {
+        ARMED.store(false, Ordering::Release);
+        unsafe { gpio_intr_disable(GPIO) };
+    }
+
+    /// Set the interrupt up `after_ms` from now. The driver leaves the pin as
+    /// an output after each wake of the controller, so this follows every
+    /// wake and every new driver.
+    pub fn arm_soon(after_ms: u32) {
+        disarm();
+        ARM_AFTER_MS.store(now_ms() + after_ms, Ordering::Relaxed);
+    }
+
+    /// Set the interrupt up if it is time. The line must be at its rest level:
+    /// with a finger on the screen, or a line that does not work, the level
+    /// interrupt would fire without end. Then this tries again a moment later
+    /// and the base reads on a timer.
+    fn arm_if_due() {
+        let now = now_ms();
+        if now < ARM_AFTER_MS.load(Ordering::Relaxed) {
+            return;
+        }
+        let input = gpio_config_t {
+            pin_bit_mask: 1u64 << GPIO,
+            mode: gpio_mode_t_GPIO_MODE_INPUT,
+            ..Default::default()
+        };
+        unsafe {
+            gpio_config(&input);
+            if (gpio_get_level(GPIO) != 0) != REST_HIGH {
+                // Seen at each start: the line is active until the first read.
+                ARM_AFTER_MS.store(now + 200, Ordering::Relaxed);
+                return;
+            }
+            // Already installed after the first time: that error is fine.
+            gpio_install_isr_service(0);
+            SIGNALED.store(false, Ordering::Release);
+            HANDLER_OFF.store(false, Ordering::Release);
+            let add = gpio_isr_handler_add(GPIO, Some(on_level), ptr::null_mut());
+            let kind = gpio_set_intr_type(GPIO, ACTIVE);
+            let on = gpio_intr_enable(GPIO);
+            if add == ESP_OK && kind == ESP_OK && on == ESP_OK {
+                ARMED.store(true, Ordering::Release);
+                log::info!(target: "touch", "interrupt line on gpio{GPIO} armed, rest level {}", REST_HIGH as u8);
+            } else {
+                ARM_AFTER_MS.store(now + 10_000, Ordering::Relaxed);
+                log::error!(target: "touch", "interrupt line not armed: {} / {} / {}", err_name(add), err_name(kind), err_name(on));
+            }
+        }
+    }
+
+    /// What the line said since the last call.
+    pub fn take() -> TouchSignal {
+        if !ARMED.load(Ordering::Acquire) {
+            arm_if_due();
+            return TouchSignal::NoLine;
+        }
+        if !SIGNALED.swap(false, Ordering::AcqRel) {
+            return TouchSignal::Quiet;
+        }
+        // The stamp holds the low 32 bits of the time: the signal is the last
+        // moment before now with these bits.
+        let now = super::super::now_us();
+        let ago = (now as u32).wrapping_sub(SIGNAL_AT.load(Ordering::Relaxed));
+        TouchSignal::At(now - i64::from(ago))
+    }
+
+    /// Call after each read of the controller: the read ended the signal, so
+    /// the handler can listen again. Returns true once after a stand-in touch.
+    pub fn after_read() -> bool {
+        let stand_in = STAND_IN.swap(false, Ordering::AcqRel);
+        unsafe {
+            if stand_in {
+                gpio_set_intr_type(GPIO, ACTIVE);
+            }
+            if HANDLER_OFF.swap(false, Ordering::AcqRel) && ARMED.load(Ordering::Acquire) {
+                gpio_intr_enable(GPIO);
+            }
+        }
+        stand_in
+    }
+
+    /// The line's level also wakes the chip from its own sleeps (`on`), or
+    /// not. `at_rest`: a test that makes the rest level the wake level.
+    pub fn wake_source(on: bool, at_rest: bool) -> esp_err_t {
+        unsafe {
+            if !on {
+                gpio_wakeup_disable(GPIO);
+                esp_sleep_disable_wakeup_source(esp_sleep_source_t_ESP_SLEEP_WAKEUP_GPIO);
+                // The wake setting changed the pin's interrupt type.
+                if at_rest {
+                    arm_soon(0);
+                } else if ARMED.load(Ordering::Acquire) {
+                    gpio_set_intr_type(GPIO, ACTIVE);
+                }
+                return ESP_OK;
+            }
+            if at_rest {
+                disarm();
+            } else if !ARMED.load(Ordering::Acquire) {
+                // No trusted line: the timed read is the only wake.
+                return ESP_OK;
+            }
+            let line = gpio_wakeup_enable(GPIO, if at_rest { REST } else { ACTIVE });
+            if line != ESP_OK {
+                return line;
+            }
+            esp_sleep_enable_gpio_wakeup()
+        }
+    }
+
+    unsafe extern "C" fn stand_in_fired(_arg: *mut c_void) {
+        // The pin's interrupt now fires on the level the line rests at, so
+        // the real handler runs with no finger on the screen.
+        STAND_IN.store(true, Ordering::Release);
+        unsafe {
+            gpio_set_intr_type(GPIO, REST);
+            gpio_intr_enable(GPIO);
+        }
+    }
+
+    /// A test: after `ms`, the line's interrupt fires as for a touch, and the
+    /// next read of the controller reports a finger.
+    pub fn stand_in(ms: u32) -> esp_err_t {
+        if !ARMED.load(Ordering::Acquire) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        unsafe {
+            let mut timer = STAND_IN_TIMER.load(Ordering::Relaxed);
+            if timer.is_null() {
+                let args = esp_timer_create_args_t {
+                    callback: Some(stand_in_fired),
+                    name: c"touch stand-in".as_ptr(),
+                    ..Default::default()
+                };
+                let err = esp_timer_create(&args, &mut timer);
+                if err != ESP_OK {
+                    return err;
+                }
+                STAND_IN_TIMER.store(timer, Ordering::Relaxed);
+            }
+            esp_timer_start_once(timer, u64::from(ms) * 1000)
+        }
+    }
+}
+
 /// What the base hears when the board runs without its touch controller.
 const TOUCH_ABSENT: Outcome = Outcome {
     ok: false,
@@ -165,6 +396,8 @@ impl SharedTouch {
     }
 
     pub fn sleep(&self) -> Outcome {
+        // A sleeping controller does not drive its interrupt line.
+        touch_line::disarm();
         self.call(esp_lcd_touch_enter_sleep)
     }
 
@@ -181,12 +414,16 @@ impl SharedTouch {
                 return outcome(ESP_OK);
             }
         }
-        self.call(esp_lcd_touch_exit_sleep)
+        let woke = self.call(esp_lcd_touch_exit_sleep);
+        touch_line::arm_soon(TOUCH_LINE_AFTER_WAKE_MS);
+        woke
     }
 
     /// Read the controller's data and discard it.
     pub fn read_data(&self) -> Outcome {
-        self.call(esp_lcd_touch_read_data)
+        let read = self.call(esp_lcd_touch_read_data);
+        touch_line::after_read();
+        read
     }
 
     /// Delete the driver, reset the controller by its reset pin and look for
@@ -209,6 +446,7 @@ impl SharedTouch {
             }
         }
         slot.touch = None;
+        touch_line::disarm();
         slot.touch = Touch::probe(slot.bus, addresses);
         match slot.touch {
             Some(_) => outcome(ESP_OK),
@@ -217,9 +455,32 @@ impl SharedTouch {
     }
 }
 
+/// How long after its wake signal the controller drives its interrupt line
+/// again. Not in the data sheet; a guess, and a line that is not at rest yet
+/// only delays the interrupt by a second.
+const TOUCH_LINE_AFTER_WAKE_MS: u32 = 100;
+
 impl TouchPort for SharedTouch {
-    fn read(&mut self) -> Option<(u16, u16)> {
-        self.0.borrow_mut().touch.as_mut()?.read()
+    fn read(&mut self) -> TouchRead {
+        let read = match self.0.borrow_mut().touch.as_mut() {
+            Some(touch) => touch.read(),
+            None => TouchRead::Failed,
+        };
+        if touch_line::after_read() && read != TouchRead::Failed {
+            // The stand-in touch of a test: a finger at the middle.
+            return TouchRead::Pressed(
+                (BOARD.panel.width / 2) as u16,
+                (BOARD.panel.height / 2) as u16,
+            );
+        }
+        read
+    }
+
+    fn signal(&mut self) -> TouchSignal {
+        if !self.present() {
+            return TouchSignal::NoLine;
+        }
+        touch_line::take()
     }
 }
 
@@ -268,6 +529,7 @@ impl Touch {
                     continue;
                 }
                 if parts::new_touch(BOARD.touch.part, io, &cfg, &mut handle) == ESP_OK {
+                    touch_line::arm_soon(0);
                     log::info!("{} at 0x{addr:02x}", BOARD.touch.label);
                     return Some(Touch { handle, io });
                 }
@@ -278,21 +540,19 @@ impl Touch {
         None
     }
 
-    /// One touch point, or None when nothing touches the screen.
-    fn read(&mut self) -> Option<(u16, u16)> {
+    fn read(&mut self) -> TouchRead {
         let (mut x, mut y, mut strength, mut count) = (0u16, 0u16, 0u16, 0u8);
         let pressed = unsafe {
-            esp_lcd_touch_read_data(self.handle) == ESP_OK
-                && esp_lcd_touch_get_coordinates(
-                    self.handle,
-                    &mut x,
-                    &mut y,
-                    &mut strength,
-                    &mut count,
-                    1,
-                )
+            if esp_lcd_touch_read_data(self.handle) != ESP_OK {
+                return TouchRead::Failed;
+            }
+            esp_lcd_touch_get_coordinates(self.handle, &mut x, &mut y, &mut strength, &mut count, 1)
         };
-        (pressed && count > 0).then_some((x, y))
+        if pressed && count > 0 {
+            TouchRead::Pressed(x, y)
+        } else {
+            TouchRead::Released
+        }
     }
 }
 

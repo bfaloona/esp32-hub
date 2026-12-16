@@ -11,6 +11,7 @@
 use p4_hub_base::app::{App, Base};
 use p4_hub_base::board::BOARD;
 use p4_hub_base::fonts::FontBlob;
+use p4_hub_base::idle::IdleConfig;
 use p4_hub_demo as ui;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -61,6 +62,25 @@ impl Base for SimBase {
 
     fn set_brightness(&self, _percent: u32) -> &'static str {
         "simulated"
+    }
+
+    // The simulator has no idle policy, no radio and no sleep.
+    fn keep_awake(&self) {}
+
+    fn release_awake(&self) {}
+
+    fn idle_config(&self) -> IdleConfig {
+        IdleConfig::DEFAULT
+    }
+
+    fn set_idle_config(&self, _config: IdleConfig) {}
+
+    fn set_radio(&self, _on: bool) {}
+
+    fn deep_sleep(&self, _secs: u32, _word: u32) {}
+
+    fn deep_wake(&self) -> Option<u32> {
+        None
     }
 }
 

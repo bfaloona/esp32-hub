@@ -8,7 +8,7 @@
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::ffi::CStr;
 use core::marker::PhantomData;
 use core::ptr;
@@ -27,7 +27,8 @@ use crate::app::{App, Base};
 use crate::board::BOARD;
 use crate::boot::{self, BootRecord};
 use crate::fonts::FontBlob;
-use crate::hal::{BootInfo, PowerHw};
+use crate::hal::{BootInfo, PowerHw, TouchSignal};
+use crate::idle::{Idle, IdleConfig, IdleState, TouchGate};
 use crate::power::{self, Power};
 
 // Draw buffer under test; set P4_DRAW_LINES and P4_DRAW_PSRAM=1 at build time to compare.
@@ -44,6 +45,8 @@ pub trait Sys: 'static {
     /// Monotonic time since start, in microseconds.
     fn now_us() -> i64;
     fn delay_ms(ms: u32);
+    /// Wait until the touch controller's interrupt line signals, `ms` at most.
+    fn wait_touch(ms: u32);
     /// One line of free-memory figures.
     fn mem_report() -> String;
     /// Turn off one target of the platform's logger.
@@ -62,6 +65,18 @@ pub trait Sys: 'static {
 
 /// The longest time between two feeds of the watchdog from the flush.
 const WATCHDOG_FEED_US: i64 = 1_000_000;
+
+/// The longest wait of the main loop while the screen is on. LVGL names the
+/// time until its next timer, and the loop waits that long: a fixed 10 ms woke
+/// the CPU 100 times a second for nothing. The link has no interrupt, so a
+/// build with it keeps the short wait for its commands.
+const LOOP_WAIT_MAX_MS: u32 = if cfg!(feature = "link") { 10 } else { 50 };
+
+/// How often the main loop asks the touch controller while the idle policy
+/// has the screen off. The interrupt line ends the wait at once; this read
+/// finds the finger when the line does not work. The wait is also the timer
+/// that ends each sleep of the chip in the low state.
+const OFF_POLL_MS: u32 = 250;
 
 /// Which cargo features this build has. Every build writes the same output
 /// file, so this log line is the proof of which one runs.
@@ -247,10 +262,67 @@ pub trait ScreenPort: 'static {
     fn flush(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, pixels: *const u8) -> bool;
 }
 
+/// What one read of the touch controller gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchRead {
+    /// A finger at this point.
+    Pressed(u16, u16),
+    Released,
+    /// The controller did not answer, or the board runs without it.
+    Failed,
+}
+
 /// The touch controller, as the input glue sees it.
 pub trait TouchPort: 'static {
-    /// One touch point, or None when nothing touches the screen.
-    fn read(&mut self) -> Option<(u16, u16)>;
+    fn read(&mut self) -> TouchRead;
+    /// Whether the controller's interrupt line has signaled since the last
+    /// call. The line signals again only after the next `read`.
+    fn signal(&mut self) -> TouchSignal;
+}
+
+/// The touch controller with the rule for when to read it. The input glue
+/// (inside LVGL's handler) and the main loop share it.
+struct TouchInput<T: TouchPort> {
+    port: T,
+    gate: TouchGate,
+    /// Whether the controller answered the reads since the main loop last
+    /// asked. None: no read since then.
+    answered: Option<bool>,
+}
+
+impl<T: TouchPort> TouchInput<T> {
+    /// Read the controller if the gate says so (`always`: read anyway).
+    /// Returns the line's signal and the point of a finger.
+    fn read(&mut self, always: bool, now_us: i64) -> (TouchSignal, Option<(u16, u16)>) {
+        let signal = self.port.signal();
+        let signaled = match signal {
+            TouchSignal::NoLine => None,
+            TouchSignal::Quiet => Some(false),
+            TouchSignal::At(_) => Some(true),
+        };
+        if !always && !self.gate.should_read(signaled, now_us) {
+            return (signal, None);
+        }
+        let read = self.port.read();
+        let point = match read {
+            TouchRead::Pressed(x, y) => Some((x, y)),
+            _ => None,
+        };
+        let ok = read != TouchRead::Failed;
+        self.answered = Some(self.answered.unwrap_or(true) && ok);
+        if self.gate.read_done(signaled, point.is_some(), now_us) {
+            log::warn!(target: "ui", "touch: the interrupt line missed touches; reading on a timer from now on");
+        }
+        (signal, point)
+    }
+}
+
+/// What an app asked for that the main loop does after the app's code returns.
+#[derive(Default)]
+struct Requests {
+    radio: Cell<Option<bool>>,
+    /// Seconds and the app's word.
+    deep_sleep: Cell<Option<(u32, u32)>>,
 }
 
 /// The bytes of the font file, and the name of the place they come from.
@@ -296,6 +368,9 @@ struct ShellBase<H: PowerHw, P: Sys> {
     sys: PhantomData<P>,
     power: Rc<RefCell<Power<H>>>,
     fonts: Option<FontBlob>,
+    idle: Rc<RefCell<Idle>>,
+    requests: Rc<Requests>,
+    deep_wake: Option<u32>,
 }
 
 impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
@@ -327,6 +402,34 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
             Some(outcome) => outcome.name,
             None => "kept for screen on",
         }
+    }
+
+    fn keep_awake(&self) {
+        self.idle.borrow_mut().keep_awake();
+    }
+
+    fn release_awake(&self) {
+        self.idle.borrow_mut().release(P::now_us());
+    }
+
+    fn idle_config(&self) -> IdleConfig {
+        self.idle.borrow().config()
+    }
+
+    fn set_idle_config(&self, config: IdleConfig) {
+        self.idle.borrow_mut().set_config(config);
+    }
+
+    fn set_radio(&self, on: bool) {
+        self.requests.radio.set(Some(on));
+    }
+
+    fn deep_sleep(&self, secs: u32, word: u32) {
+        self.requests.deep_sleep.set(Some((secs, word)));
+    }
+
+    fn deep_wake(&self) -> Option<u32> {
+        self.deep_wake
     }
 }
 
@@ -429,15 +532,34 @@ impl<P: Sys> Shell<P> {
         });
 
         let power = Rc::new(RefCell::new(Power::new(hw.power)));
-        let mut touch = hw.touch;
+        // The radio chip is off until an app asks for it.
+        power.borrow_mut().start_with_radio_off();
+        let idle = Rc::new(RefCell::new(Idle::new(IdleConfig::DEFAULT, now_us())));
+        // A test steps through the power states by itself.
+        if cfg!(any(feature = "power-test", feature = "fault-test")) {
+            idle.borrow_mut().keep_awake();
+        }
+        let input = Rc::new(RefCell::new(TouchInput {
+            port: hw.touch,
+            gate: TouchGate::default(),
+            answered: None,
+        }));
         let mut last = Point::new(0, 0);
+        let (glue_input, glue_idle) = (input.clone(), idle.clone());
         let _touch_dev = InputDevice::<Pointer>::new(move || {
-            let state = match touch.read() {
-                Some((x, y)) => {
-                    last = Point::new(x as i32, y as i32);
-                    InputState::Pressed
-                }
-                None => InputState::Released,
+            let now = now_us();
+            let (_, point) = glue_input.borrow_mut().read(false, now);
+            let mut idle = glue_idle.borrow_mut();
+            if let Some((x, y)) = point {
+                last = Point::new(x as i32, y as i32);
+                idle.touch(now);
+            }
+            // The touch that woke the screen is not for the UI.
+            let hidden = idle.swallows(point.is_some());
+            let state = if point.is_some() && !hidden {
+                InputState::Pressed
+            } else {
+                InputState::Released
             };
             InputEvent {
                 status: BufferStatus::Once,
@@ -458,30 +580,43 @@ impl<P: Sys> Shell<P> {
         } else {
             load_fonts::<P>((hw.fonts)())
         };
+        let requests = Rc::new(Requests::default());
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,
             power: power.clone(),
             fonts,
+            idle: idle.clone(),
+            requests: requests.clone(),
+            deep_wake: boot.deep_wake.map(|wake| wake.keep.tag),
         }));
         P::feed_watchdog();
-        power.borrow_mut().set_brightness(100);
+        // A deep sleep keeps the brightness; every other start is at full.
+        power
+            .borrow_mut()
+            .set_brightness(boot.deep_wake.map_or(100, |wake| wake.keep.brightness));
         log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
         let draw_us = power.borrow_mut().draw_now();
         log::info!(target: "perf", "first frame: app start to drawn {} ms (draw {} ms)", (now_us() - boot_us) / 1000, draw_us / 1000);
         if let Some(wake) = boot.deep_wake {
             power.borrow().report_deep_wake(wake.wake_at_us);
+            log::info!(target: "power", "deep sleep kept: brightness {}, radio wanted {}", wake.keep.brightness, wake.keep.radio_on);
+            if wake.keep.radio_on {
+                power.borrow_mut().set_radio(true);
+            }
         }
         power.borrow_mut().set_touch_search(!record.skip_optional());
         power.borrow().log_state("full");
         P::feed_watchdog();
         log_stack::<P>("after the first frame");
         let mut healthy = false;
+        // The idle state that the hardware is in. `idle` holds the wanted one.
+        let mut applied = IdleState::Active;
 
         #[cfg(feature = "link")]
         let mut link = crate::link::Link::new(open_link(hw.link, record.skip_optional()));
         #[cfg(feature = "power-test")]
         let mut test =
-            crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.tag));
+            crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.keep.tag));
         #[cfg(feature = "fault-test")]
         let mut fault_test = crate::fault_test::FaultTest::new(now_us(), &record);
 
@@ -509,11 +644,19 @@ impl<P: Sys> Shell<P> {
                     }
                 }
             }
+            if let Some(answered) = input.borrow_mut().answered.take() {
+                power.borrow_mut().touch_seen(answered, now);
+            }
             power.borrow_mut().poll(now);
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
-            test.tick(now_us(), &mut power.borrow_mut(), &mut link);
+            test.tick(
+                now_us(),
+                &mut power.borrow_mut(),
+                &mut link,
+                &mut idle.borrow_mut(),
+            );
             #[cfg(feature = "fault-test")]
             if let Some(fault) = fault_test.due(now_us()) {
                 make_fault::<P, H>(
@@ -525,19 +668,91 @@ impl<P: Sys> Shell<P> {
                     &mut link,
                 );
             }
+            if let Some(on) = requests.radio.take() {
+                power.borrow_mut().set_radio(on);
+            }
+            if let Some((secs, word)) = requests.deep_sleep.take() {
+                // Returns only when the sleep is refused.
+                power.borrow_mut().deep_sleep(secs, word);
+            }
+
+            let now = now_us();
             let live = power.borrow().screen_live();
-            // While the panel is off, LVGL does not run: there is nothing to show,
-            // and a flush to a sleeping panel would only wait.
-            let ms = if !live {
-                50
-            } else {
-                match lv_timer_handler() {
-                    NextTimerPeriod::Ready => 1,
-                    NextTimerPeriod::AfterMs(ms) => ms.get().min(10),
-                    NextTimerPeriod::Never => 10,
+            if applied.screen_is_off() == live {
+                // Something else than the idle policy changed the screen (the
+                // link, a test). The policy starts again when the screen is on.
+                idle.borrow_mut().reset(now);
+                if applied != IdleState::Active {
+                    applied = IdleState::Active;
+                    app.power_changed(applied);
                 }
-            };
-            P::delay_ms(ms);
+            } else {
+                // The policy has the screen off: LVGL does not run, so the
+                // loop asks the touch controller.
+                let mut woke = None;
+                if applied.screen_is_off() {
+                    let (signal, point) = input.borrow_mut().read(true, now);
+                    if point.is_some() {
+                        idle.borrow_mut().touch(now);
+                        woke = Some(match signal {
+                            TouchSignal::At(at) => (at, "the interrupt line"),
+                            _ => (now, "a timed read"),
+                        });
+                    }
+                }
+                let (wanted, config) = {
+                    let mut idle = idle.borrow_mut();
+                    idle.tick(now);
+                    (idle.state(), idle.config())
+                };
+                if wanted != applied {
+                    let mut power = power.borrow_mut();
+                    match wanted {
+                        IdleState::Active if applied.screen_is_off() => {
+                            let (at, how) = woke.unwrap_or((now, "a request"));
+                            log::info!(target: "power", "idle: a touch ends {}, seen by {how}", applied.name());
+                            power.restore(&alloc::format!("idle {}", applied.name()), at);
+                            power.log_state("full");
+                        }
+                        IdleState::Active => {
+                            power.undim();
+                            log::info!(target: "power", "idle: active again, brightness {}", power.brightness());
+                        }
+                        IdleState::Dimmed => {
+                            let percent = config.dim_percent.min(power.brightness());
+                            power.dim(percent);
+                            log::info!(target: "power", "idle: dimmed to {percent} after {} s without a touch", config.dim_after_s);
+                        }
+                        IdleState::ScreenOff => {
+                            log::info!(target: "power", "idle: screen off after {} s without a touch", config.off_after_s);
+                            power.panel_sleep();
+                            power.log_state("idle screen off");
+                        }
+                        IdleState::Low => {
+                            log::info!(target: "power", "idle: low state after {} s with the screen off", config.low_after_s);
+                            power.low_enter();
+                        }
+                    }
+                    drop(power);
+                    applied = wanted;
+                    app.power_changed(applied);
+                }
+            }
+
+            if power.borrow().screen_live() {
+                let ms = match lv_timer_handler() {
+                    NextTimerPeriod::Ready => 1,
+                    NextTimerPeriod::AfterMs(ms) => ms.get().min(LOOP_WAIT_MAX_MS),
+                    NextTimerPeriod::Never => LOOP_WAIT_MAX_MS,
+                };
+                P::delay_ms(ms);
+            } else if applied.screen_is_off() {
+                P::wait_touch(OFF_POLL_MS);
+            } else {
+                // While the panel is off, LVGL does not run: there is nothing
+                // to show, and a flush to a sleeping panel would only wait.
+                P::delay_ms(50);
+            }
         }
     }
 }

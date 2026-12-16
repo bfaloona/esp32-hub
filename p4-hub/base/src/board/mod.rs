@@ -99,6 +99,9 @@ pub struct Touch {
     pub scl_gpio: i32,
     pub reset_gpio: i32,
     pub int_gpio: i32,
+    /// True: the interrupt line rests high and the controller pulls it low
+    /// to signal.
+    pub int_rests_high: bool,
     /// Bus addresses to try, in order.
     pub addresses: &'static [u32],
     pub bus_hz: u32,

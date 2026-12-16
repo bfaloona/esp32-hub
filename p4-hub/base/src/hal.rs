@@ -57,13 +57,63 @@ pub struct LightSleep {
     pub by_timer: bool,
 }
 
+/// What a deep sleep keeps for the boot that wakes from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeepKeep {
+    /// The tag the caller gave to `Power::deep_sleep`.
+    pub tag: u32,
+    /// The brightness the screen had when it was on, 0 to 100.
+    pub brightness: u32,
+    /// True: an app had asked for the radio chip.
+    pub radio_on: bool,
+}
+
 /// A deep sleep that this boot woke from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeepWake {
-    /// The tag the caller gave to `Power::deep_sleep`.
-    pub tag: u32,
+    pub keep: DeepKeep,
     /// Wall time at which the wake timer fired, in microseconds. 0: no timer.
     pub wake_at_us: u64,
+}
+
+/// What the touch controller's interrupt line has said since the last question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchSignal {
+    /// The board has no working interrupt line: ask the controller itself.
+    NoLine,
+    /// The line did not move.
+    Quiet,
+    /// The line moved at this `now_us` reading.
+    At(i64),
+}
+
+/// Whether the chip may sleep by itself while every task waits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoSleep {
+    Off,
+    /// Light sleep between the timeouts of the tasks. A timer and the touch
+    /// controller's interrupt line end each sleep.
+    On,
+    /// A test: the touch line's wake level is the level the line rests at. The
+    /// chip must then refuse every sleep, which shows that the line reaches
+    /// the wake logic.
+    OnWakeAtRest,
+}
+
+/// How long the chip has spent in each clock mode since start, in
+/// microseconds, and how often it slept by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModeTimes {
+    /// Time in the sleep mode. It includes the attempts the chip refused, so
+    /// it proves a sleep only beside `sleeps`.
+    pub light_sleep_us: i64,
+    /// Awake with the CPU clock at its idle value.
+    pub slow_us: i64,
+    /// Awake with the CPU clock at its maximum.
+    pub fast_us: i64,
+    pub sleeps: u32,
+    /// Sleeps the chip refused, because a wake source was already active.
+    pub refused: u32,
 }
 
 /// Why the chip started, as the recovery logic needs it.
@@ -126,6 +176,19 @@ pub trait PowerHw {
     fn dsi_up(&mut self);
     /// Let the CPU clock drop while idle, or keep it at the maximum.
     fn dfs(&mut self, on: bool) -> Outcome;
+    /// Print every lock that holds the CPU clock up, for the log.
+    fn dump_clock_locks(&mut self);
+    /// Let the chip sleep by itself while every task waits, with the CPU clock
+    /// at its idle value between the sleeps. `Off` also puts the clock back to
+    /// the maximum. Needs the panel's video chain down.
+    fn auto_sleep(&mut self, mode: AutoSleep) -> Outcome;
+    /// The time in each clock mode. None: this build does not count it.
+    fn mode_times(&mut self) -> Option<ModeTimes>;
+    /// How often the touch interrupt line has signaled since start.
+    fn touch_signals(&self) -> u32;
+    /// A test: make the touch interrupt line signal after `ms`, as a touch
+    /// would, and let the next touch read report a finger.
+    fn touch_stand_in(&mut self, ms: u32) -> Outcome;
     /// Draw the whole screen now. Returns when every pixel is on the panel.
     fn redraw(&mut self);
 
@@ -135,8 +198,8 @@ pub trait PowerHw {
     /// Sleep until a wake source fires, then disarm the wake sources.
     fn light_sleep(&mut self) -> LightSleep;
     /// Arm the wake sources for a deep sleep, a timer of `timer_secs` among
-    /// them, and record `tag` for the next boot.
-    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) -> Armed;
+    /// them, and record `keep` for the next boot.
+    fn arm_deep_sleep(&mut self, timer_secs: u32, keep: DeepKeep) -> Armed;
     /// Take back what an arm call did, after a sleep that does not start.
     fn disarm_sleep(&mut self);
     /// Does not return: the wake is a reset.

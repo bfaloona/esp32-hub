@@ -2,11 +2,16 @@
 //! (cargo feature `power-test`). Every state change and every return is logged
 //! under `power:`; nobody needs to watch the screen.
 //!
-//! Each step switches off one more part than the step before it, holds for
-//! `HOLD_S`, then brings everything back and logs the time to a drawn screen.
-//! The last step is deep sleep: the board resets, and the next boot logs the
-//! wake and ends the test. Set `P4_POWER_TEST_FROM=N` at build time to start
-//! at step N, for example after a hang.
+//! Steps 1 to 8 each switch off one more part than the step before, hold,
+//! then bring everything back and log the time to a drawn screen. Steps 9 and
+//! 10 let the idle policy act by itself with short times, and end it with a
+//! stand-in for a touch. Step 11 shows that the touch line reaches the chip's
+//! wake logic. The last step is deep sleep: the board resets, and the next
+//! boot logs the wake and ends the test.
+//!
+//! Build settings: `P4_POWER_TEST_FROM=N` starts at step N, for example after
+//! a hang. `P4_POWER_HOLD_S=N` holds each state for N seconds, for a current
+//! reading with a meter; each state then logs `test: state ... held for N s`.
 
 use alloc::format;
 use alloc::string::String;
@@ -14,17 +19,43 @@ use alloc::string::String;
 use hub_link::LineReader;
 
 use crate::board::BOARD;
-use crate::hal::PowerHw;
+use crate::hal::{AutoSleep, PowerHw};
+use crate::idle::{Idle, IdleConfig, IdleState};
 use crate::link::{Link, LinkPort};
 use crate::power::Power;
 
-const HOLD_S: i64 = 6;
+/// A hold time for every state, if the build names one.
+const HOLD_SETTING: Option<u32> = match option_env!("P4_POWER_HOLD_S") {
+    Some(s) => Some(crate::parse_usize(s) as u32),
+    None => None,
+};
+const HOLD_S: i64 = match HOLD_SETTING {
+    Some(s) => s as i64,
+    None => 6,
+};
 const SHOW_S: i64 = 4;
 /// The first step waits for the demo's own auto-scroll check at boot (it ends
 /// about 12.6 s after start), whose frame rate is the CONFIG_PM_ENABLE check.
 const FIRST_SHOW_S: i64 = 12;
-const SLEEP_S: u32 = 5;
-const DEEP_STEP: u32 = 9;
+const SLEEP_S: u32 = match HOLD_SETTING {
+    Some(s) => s,
+    None => 5,
+};
+const IDLE_OFF_STEP: u32 = 9;
+const IDLE_LOW_STEP: u32 = 10;
+const WAKE_AT_REST_STEP: u32 = 11;
+const DEEP_STEP: u32 = 12;
+/// The brightness the deep sleep step sets, to show that the sleep keeps it.
+const DEEP_BRIGHTNESS: u32 = 40;
+/// The idle times of steps 9 and 10, in seconds: dim, then off, then low.
+const IDLE_DIM_S: u32 = 2;
+const IDLE_OFF_S: u32 = 4;
+const IDLE_LOW_S: u32 = 2;
+/// The stand-in for a touch fires this long after the test asks for it, so
+/// that in the low state it comes while the chip sleeps.
+const STAND_IN_MS: u32 = 300;
+
+const _: () = assert!(HOLD_S > 0, "P4_POWER_HOLD_S: a hold needs a time");
 
 const FIRST_STEP: u32 = match option_env!("P4_POWER_TEST_FROM") {
     Some(s) => crate::parse_usize(s) as u32,
@@ -37,6 +68,8 @@ fn step_name(step: u32) -> String {
         1 => "dimmed to 10%".into(),
         2 => "backlight off, panel asleep".into(),
         3 => "plus touch asleep".into(),
+        // No change against step 3 in a normal run: the radio chip is off
+        // from the start. The step shows it in the parts list.
         4 => format!(
             "plus {} off",
             BOARD.radio.as_ref().map_or("radio", |r| r.label)
@@ -45,7 +78,10 @@ fn step_name(step: u32) -> String {
         6 => format!("plus DFS (CPU {} MHz while idle)", BOARD.chip.cpu_idle_mhz),
         7 => "light sleep, DSI kept".into(),
         8 => "light sleep, DSI down".into(),
-        9 => "deep sleep".into(),
+        9 => "idle policy to screen off".into(),
+        10 => "idle policy to the low state".into(),
+        11 => "low state with the touch line's wake level at rest".into(),
+        12 => "deep sleep".into(),
         _ => "done".into(),
     }
 }
@@ -58,7 +94,13 @@ enum Phase {
     },
     /// Holding an awake low-power state.
     Hold {
+        since: i64,
         until: i64,
+    },
+    /// The idle policy acts. `reached`: when it got to the step's state.
+    Policy {
+        reached: Option<i64>,
+        touched: bool,
     },
     Done,
 }
@@ -82,6 +124,9 @@ impl PowerTest {
     /// `after_deep` is the step that went into deep sleep, if this boot is its wake.
     pub fn new(now: i64, after_deep: Option<u32>) -> Self {
         let step = after_deep.map_or(FIRST_STEP, |s| s + 1);
+        if after_deep.is_some() {
+            log::info!(target: "power", "test: state {} held for {SLEEP_S} s", step_name(DEEP_STEP));
+        }
         log::info!(target: "power", "test: start at step {step} ({})", step_name(step));
         PowerTest {
             step,
@@ -94,13 +139,65 @@ impl PowerTest {
         now: i64,
         power: &mut Power<H>,
         link: &mut Link<P>,
+        idle: &mut Idle,
     ) {
         match self.phase {
-            Phase::Show { until } if now >= until => self.enter(now, power, link),
-            Phase::Hold { until } if now >= until => {
+            Phase::Show { until } if now >= until => self.enter(now, power, link, idle),
+            Phase::Hold { since, until } if now >= until => {
                 power.log_state(&format!("step {} hold end", self.step));
-                let woke = power.hw().now_us();
+                let (step, woke) = (self.step, power.hw().now_us());
                 self.finish(power, woke);
+                // After the return: a line before it would count in its time.
+                held(step, now - since);
+            }
+            Phase::Policy { reached, touched } => self.policy(now, power, idle, reached, touched),
+            _ => {}
+        }
+    }
+
+    /// Steps 9 and 10: wait until the idle policy has the board in the step's
+    /// state, hold it, make a stand-in touch, and wait for the policy to bring
+    /// the screen back. The shell applies the policy; this only watches.
+    fn policy<H: PowerHw>(
+        &mut self,
+        now: i64,
+        power: &mut Power<H>,
+        idle: &mut Idle,
+        reached: Option<i64>,
+        touched: bool,
+    ) {
+        let target = if self.step == IDLE_OFF_STEP {
+            IdleState::ScreenOff
+        } else {
+            IdleState::Low
+        };
+        match reached {
+            None if idle.state() == target => {
+                self.phase = Phase::Policy {
+                    reached: Some(now),
+                    touched,
+                };
+            }
+            Some(at) if !touched && now - at >= HOLD_S * 1_000_000 => {
+                held(self.step, now - at);
+                let armed = power.touch_stand_in(STAND_IN_MS);
+                if !armed.ok {
+                    // Without the stand-in nothing ends the state: end it here.
+                    log::error!(target: "power", "test: stand-in touch not armed ({armed}); the test ends the state");
+                    idle.touch(now);
+                }
+                self.phase = Phase::Policy {
+                    reached,
+                    touched: true,
+                };
+            }
+            // The shell has drawn the screen again.
+            Some(_) if touched && idle.state() == IdleState::Active && power.screen_live() => {
+                idle.ignore_holds(false, now);
+                idle.set_config(IdleConfig::DEFAULT);
+                power.set_low_may_sleep(!cfg!(feature = "link"));
+                self.step += 1;
+                self.phase = show_until(self.step, now, SHOW_S);
             }
             _ => {}
         }
@@ -116,12 +213,20 @@ impl PowerTest {
             log::info!(target: "power", "test: done");
         }
     }
+}
 
+/// The line a current reading is matched to.
+fn held(step: u32, us: i64) {
+    log::info!(target: "power", "test: state {} held for {} s", step_name(step), (us + 500_000) / 1_000_000);
+}
+
+impl PowerTest {
     fn enter<H: PowerHw, P: LinkPort>(
         &mut self,
         now: i64,
         power: &mut Power<H>,
         link: &mut Link<P>,
+        idle: &mut Idle,
     ) {
         let step = self.step;
         log::info!(target: "power", "test: step {step} ({})", step_name(step));
@@ -138,8 +243,38 @@ impl PowerTest {
                     Err(_) => power.hw().now_us(),
                 };
                 self.finish(power, woke);
+                held(step, woke - now);
+            }
+            IDLE_OFF_STEP | IDLE_LOW_STEP => {
+                // The test lets go of the board: the policy runs as in a
+                // normal build, with short times.
+                idle.set_config(IdleConfig {
+                    dim_after_s: IDLE_DIM_S,
+                    off_after_s: IDLE_OFF_S,
+                    // Step 9 must stay in screen off for its whole hold.
+                    low_after_s: if step == IDLE_OFF_STEP {
+                        HOLD_S as u32 + 600
+                    } else {
+                        IDLE_LOW_S
+                    },
+                    ..IdleConfig::DEFAULT
+                });
+                power.set_low_may_sleep(true);
+                idle.ignore_holds(true, now);
+                self.phase = Phase::Policy {
+                    reached: None,
+                    touched: false,
+                };
+            }
+            WAKE_AT_REST_STEP => {
+                power.low_enter_as(Some(AutoSleep::OnWakeAtRest));
+                self.phase = Phase::Hold {
+                    since: now,
+                    until: now + HOLD_S * 1_000_000,
+                };
             }
             DEEP_STEP => {
+                power.set_brightness(DEEP_BRIGHTNESS);
                 // Returns only when the sleep is refused.
                 power.deep_sleep(SLEEP_S, step);
                 let woke = power.hw().now_us();
@@ -167,6 +302,7 @@ impl PowerTest {
                 }
                 power.log_state(&step_name(step));
                 self.phase = Phase::Hold {
+                    since: now,
                     until: now + HOLD_S * 1_000_000,
                 };
             }
@@ -219,7 +355,7 @@ mod tests {
     fn the_step_names_carry_the_board_s_labels() {
         assert!(step_name(4).starts_with("plus ") && step_name(4).ends_with(" off"));
         assert!(step_name(5).starts_with("plus DSI chain down ("));
-        assert_eq!(step_name(10), "done");
+        assert_eq!(step_name(DEEP_STEP + 1), "done");
     }
 
     #[test]
@@ -242,20 +378,69 @@ mod tests {
             step: 1,
             phase: Phase::Show { until: 0 },
         };
+        let mut idle = Idle::new(IdleConfig::DEFAULT, 0);
         let mut now = 0;
         for step in 1..=6 {
-            test.tick(now, &mut power, &mut link);
+            test.tick(now, &mut power, &mut link, &mut idle);
             assert!(
                 matches!(test.phase, Phase::Hold { .. }),
                 "step {step} holds"
             );
             assert_eq!(power.parts.dfs, step == 6);
             now += HOLD_S * 1_000_000;
-            test.tick(now, &mut power, &mut link);
+            test.tick(now, &mut power, &mut link, &mut idle);
             assert!(power.screen_live(), "step {step} restores the screen");
             assert_eq!(test.step, step + 1);
             now = power.hw().now_us().max(now) + SHOW_S * 1_000_000;
             power.hw_mut().now_us = now;
         }
+    }
+
+    /// The idle policy steps hand the board to the policy, make a stand-in
+    /// touch after the hold, and take the board back when the screen is on.
+    #[test]
+    fn the_idle_steps_release_the_hold_make_a_stand_in_touch_and_take_the_hold_back() {
+        const S: i64 = 1_000_000;
+        let mut power = Power::new(FakeHw::default());
+        let mut link = Link::new(FakePort::default());
+        let mut idle = Idle::new(IdleConfig::DEFAULT, 0);
+        idle.keep_awake();
+        let mut test = PowerTest {
+            step: IDLE_OFF_STEP,
+            phase: Phase::Show { until: 0 },
+        };
+        test.tick(0, &mut power, &mut link, &mut idle);
+        assert_eq!(idle.holds(), 1, "the hold of an app stays");
+        assert_eq!(idle.config().off_after_s, IDLE_OFF_S);
+
+        // The shell's part: the policy turns the screen off.
+        let off_at = i64::from(IDLE_OFF_S) * S;
+        assert_eq!(idle.tick(off_at), Some(IdleState::ScreenOff));
+        assert_eq!(idle.tick(off_at), None);
+        power.panel_sleep();
+        test.tick(off_at, &mut power, &mut link, &mut idle);
+        test.tick(off_at + HOLD_S * S - 1, &mut power, &mut link, &mut idle);
+        assert!(!power.hw().calls.contains(&Call::TouchStandIn(STAND_IN_MS)));
+        test.tick(off_at + HOLD_S * S, &mut power, &mut link, &mut idle);
+        assert_eq!(
+            power.hw().calls.last(),
+            Some(&Call::TouchStandIn(STAND_IN_MS))
+        );
+        assert_eq!(
+            idle.tick(off_at + HOLD_S * S),
+            None,
+            "step 9 stays in screen off"
+        );
+
+        // The shell's part: the stand-in touch brings the screen back.
+        let back_at = off_at + HOLD_S * S + S;
+        idle.touch(back_at);
+        test.tick(back_at, &mut power, &mut link, &mut idle);
+        assert_eq!(test.step, IDLE_OFF_STEP, "not before the screen is drawn");
+        power.restore("test", back_at);
+        test.tick(back_at, &mut power, &mut link, &mut idle);
+        assert_eq!(test.step, IDLE_LOW_STEP);
+        assert_eq!(idle.tick(back_at + 1000 * S), None, "the hold counts again");
+        assert_eq!(idle.config(), IdleConfig::DEFAULT);
     }
 }

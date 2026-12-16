@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::hal::{Armed, LightSleep, Outcome, PanelCmd, PowerHw};
+use crate::hal::{Armed, AutoSleep, DeepKeep, LightSleep, ModeTimes, Outcome, PanelCmd, PowerHw};
 
 pub const OK: Outcome = Outcome {
     ok: true,
@@ -30,10 +30,12 @@ pub enum Call {
     DsiDown,
     DsiUp,
     Dfs(bool),
+    AutoSleep(AutoSleep),
+    TouchStandIn(u32),
     Redraw,
     ArmLightSleep(u32),
     LightSleep,
-    ArmDeepSleep { secs: u32, tag: u32 },
+    ArmDeepSleep { secs: u32, keep: DeepKeep },
     DisarmSleep,
     FlushConsole,
 }
@@ -149,6 +151,24 @@ impl PowerHw for FakeHw {
         self.call(Call::Dfs(on))
     }
 
+    fn dump_clock_locks(&mut self) {}
+
+    fn auto_sleep(&mut self, mode: AutoSleep) -> Outcome {
+        self.call(Call::AutoSleep(mode))
+    }
+
+    fn mode_times(&mut self) -> Option<ModeTimes> {
+        None
+    }
+
+    fn touch_signals(&self) -> u32 {
+        0
+    }
+
+    fn touch_stand_in(&mut self, ms: u32) -> Outcome {
+        self.call(Call::TouchStandIn(ms))
+    }
+
     fn redraw(&mut self) {
         self.call(Call::Redraw);
     }
@@ -170,10 +190,10 @@ impl PowerHw for FakeHw {
         }
     }
 
-    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) -> Armed {
+    fn arm_deep_sleep(&mut self, timer_secs: u32, keep: DeepKeep) -> Armed {
         self.arm(Call::ArmDeepSleep {
             secs: timer_secs,
-            tag,
+            keep,
         })
     }
 

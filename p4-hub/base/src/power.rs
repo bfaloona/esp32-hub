@@ -10,11 +10,13 @@
 //! hardware only through `PowerHw`, so it runs on the host with `fake::FakeHw`.
 
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use core::fmt;
 
 use crate::board::BOARD;
-use crate::hal::{BootInfo, LightSleep, Outcome, PanelCmd, PowerHw};
+use crate::hal::{
+    AutoSleep, BootInfo, DeepKeep, LightSleep, ModeTimes, Outcome, PanelCmd, PowerHw,
+};
 
 /// MIPI DCS: wait 120 ms after sleep out before the next command, and 5 ms
 /// after sleep in.
@@ -44,6 +46,8 @@ pub struct Parts {
     pub touch_asleep: bool,
     pub radio_off: bool,
     pub dfs: bool,
+    /// The chip sleeps by itself while every task waits.
+    pub auto_sleep: bool,
 }
 
 /// The log lines name the radio field after the board's chip.
@@ -54,6 +58,7 @@ impl fmt::Debug for Parts {
             .field("touch_asleep", &self.touch_asleep)
             .field(&format!("{}_off", radio_key()), &self.radio_off)
             .field("dfs", &self.dfs)
+            .field("auto_sleep", &self.auto_sleep)
             .finish()
     }
 }
@@ -102,6 +107,12 @@ pub struct Power<H: PowerHw> {
     touch_fails: u32,
     /// False: do not look for a touch controller that is absent.
     touch_search: bool,
+    /// True: an app asked for the radio chip. `restore` returns to this.
+    radio_wanted: bool,
+    /// True: the low state may let the chip sleep by itself.
+    low_may_sleep: bool,
+    /// The clock mode times and the time at the start of the low state.
+    low_start: Option<(ModeTimes, i64)>,
 }
 
 impl<H: PowerHw> Power<H> {
@@ -116,7 +127,20 @@ impl<H: PowerHw> Power<H> {
             touch_check_us: 0,
             touch_fails: 0,
             touch_search: true,
+            radio_wanted: true,
+            // The link's UART loses bytes while the chip sleeps, so a board
+            // with the link stays awake in the low state.
+            low_may_sleep: !cfg!(feature = "link"),
+            low_start: None,
         }
+    }
+
+    /// Hold the radio chip off from the start of a run, with no log line: the
+    /// first frame is still to come, and the console is slow.
+    pub fn start_with_radio_off(&mut self) {
+        self.hw.radio_enable(false);
+        self.parts.radio_off = true;
+        self.radio_wanted = false;
     }
 
     pub fn hw(&self) -> &H {
@@ -126,6 +150,11 @@ impl<H: PowerHw> Power<H> {
     #[cfg(test)]
     pub(crate) fn hw_mut(&mut self) -> &mut H {
         &mut self.hw
+    }
+
+    /// A test: make the touch interrupt line signal after `ms`.
+    pub fn touch_stand_in(&mut self, ms: u32) -> Outcome {
+        self.hw.touch_stand_in(ms)
     }
 
     /// Whether `poll` looks for a touch controller that is absent. A safe boot
@@ -162,14 +191,20 @@ impl<H: PowerHw> Power<H> {
         }
     }
 
+    /// The backlight back at the kept brightness, after `dim`.
+    pub fn undim(&mut self) {
+        self.dim(self.brightness);
+    }
+
     pub fn log_state(&self, name: &str) {
         log::info!(
             target: "power",
-            "state={name} cpu_mhz_running={} screen_live={} parts={:?} dsi_down={} {}",
+            "state={name} cpu_mhz_running={} screen_live={} parts={:?} dsi_down={} touch_signals={} {}",
             self.hw.cpu_mhz(),
             self.screen_live(),
             self.parts,
             self.dsi_is_down(),
+            self.hw.touch_signals(),
             self.hw.mem_report()
         );
     }
@@ -255,7 +290,22 @@ impl<H: PowerHw> Power<H> {
                 };
             return;
         }
-        if self.hw.touch_read().ok {
+        let ok = self.hw.touch_read().ok;
+        self.touch_result(ok, now_us);
+    }
+
+    /// Another part of the base has read the touch controller: `ok` false
+    /// means it did not answer. Such a read counts as the check that `poll`
+    /// makes, so `poll` reads by itself only when nobody else does. A second
+    /// read would also take a touch away from the first reader.
+    pub fn touch_seen(&mut self, ok: bool, now_us: i64) {
+        if !self.parts.touch_asleep && self.hw.touch_present() {
+            self.touch_result(ok, now_us);
+        }
+    }
+
+    fn touch_result(&mut self, ok: bool, now_us: i64) {
+        if ok {
             if self.touch_fails > 0 {
                 log::info!(target: "power", "touch: answers again after {} failed reads", self.touch_fails);
             }
@@ -307,6 +357,110 @@ impl<H: PowerHw> Power<H> {
         log::info!(target: "power", "{} enable high", radio_key());
     }
 
+    /// An app's request: let the radio chip run, or hold it off. Every return
+    /// to the full state keeps the last request. While the radio chip runs,
+    /// the low state does not lower the CPU clock and does not sleep: nobody
+    /// has shown that the bus to the radio chip survives either.
+    pub fn set_radio(&mut self, on: bool) {
+        self.radio_wanted = on;
+        if on {
+            if let Some(report) = self.leave_auto_sleep() {
+                log::info!(target: "power", "{report}");
+            }
+            if self.parts.dfs {
+                self.dfs(false);
+            }
+            self.radio_on();
+        } else {
+            self.radio_off();
+        }
+    }
+
+    /// True: an app asked for the radio chip.
+    pub fn radio_wanted(&self) -> bool {
+        self.radio_wanted
+    }
+
+    /// Let the low state put the chip to sleep, or not. For tests.
+    pub fn set_low_may_sleep(&mut self, on: bool) {
+        self.low_may_sleep = on;
+    }
+
+    /// The low state of a board that stands alone: the screen is off, the
+    /// video chain is down, the CPU clock drops while idle and the chip sleeps
+    /// while every task waits. The touch controller stays awake, because its
+    /// interrupt line is what ends the state. `restore` leaves it.
+    pub fn low_enter(&mut self) {
+        let mode = if !self.parts.radio_off {
+            None
+        } else if self.low_may_sleep {
+            Some(AutoSleep::On)
+        } else {
+            Some(AutoSleep::Off)
+        };
+        self.low_enter_as(mode);
+    }
+
+    /// `low_enter` with the choice made: None keeps the CPU clock up,
+    /// `Some(AutoSleep::Off)` lets it drop, the others also let the chip sleep.
+    pub fn low_enter_as(&mut self, mode: Option<AutoSleep>) {
+        self.dsi_down();
+        let name = match mode {
+            None => "low (clock kept, no sleep)",
+            Some(AutoSleep::Off) => "low (clock drops, no sleep)",
+            Some(AutoSleep::On) => "low (clock drops, chip sleeps)",
+            Some(AutoSleep::OnWakeAtRest) => "low (test: wake level at rest)",
+        };
+        // The console stops in the sleeps, so every line comes before them.
+        self.log_state(name);
+        match mode {
+            None => {}
+            Some(AutoSleep::Off) => {
+                self.parts.dfs = self.hw.dfs(true).ok;
+            }
+            Some(mode) => {
+                self.hw.flush_console();
+                let err = self.hw.auto_sleep(mode);
+                self.parts.auto_sleep = err.ok;
+                // After the switch: the platform reports the sleep time and
+                // the sleep counts, which run from boot, only while the
+                // sleeps are on.
+                self.low_start = self.hw.mode_times().map(|t| (t, self.hw.now_us()));
+                if !err.ok {
+                    log::error!(target: "power", "low state: no automatic sleep: {err}");
+                }
+            }
+        }
+    }
+
+    /// End the chip's own sleeps. Returns a line for the log with what the
+    /// chip did in the low state; the caller logs it when the screen is back.
+    fn leave_auto_sleep(&mut self) -> Option<String> {
+        if !self.parts.auto_sleep {
+            return None;
+        }
+        // Read the counters first: the platform stops counting sleeps with
+        // the sleep itself.
+        let end = self.hw.mode_times();
+        let now = self.hw.now_us();
+        let err = self.hw.auto_sleep(AutoSleep::Off);
+        self.parts.auto_sleep = false;
+        Some(match (self.low_start.take(), end) {
+            (Some((start, since)), Some(end)) => format!(
+                "low state for {} ms: {} ms in the sleep mode ({} sleeps, {} refused), awake {} ms at the idle clock and {} ms at the full clock; sleep off: {err}",
+                (now - since) / 1000,
+                (end.light_sleep_us - start.light_sleep_us) / 1000,
+                end.sleeps.wrapping_sub(start.sleeps),
+                end.refused.wrapping_sub(start.refused),
+                (end.slow_us - start.slow_us) / 1000,
+                (end.fast_us - start.fast_us) / 1000,
+            ),
+            _ => {
+                format!("low state: the time asleep is not counted in this build; sleep off: {err}")
+            }
+        })
+    }
+
     /// Tear down the panel's video chain and release its supply. Frees the
     /// frame buffer and the locks that keep the CPU at full speed, which DFS
     /// and automatic light sleep need.
@@ -337,6 +491,9 @@ impl<H: PowerHw> Power<H> {
     /// platform's own log lines.
     pub fn dfs(&mut self, on: bool) {
         let err = self.hw.dfs(on);
+        if on {
+            self.hw.dump_clock_locks();
+        }
         self.parts.dfs = on && err.ok;
         log::info!(target: "power", "dfs {}: {err} cpu_mhz={}", if on { "on" } else { "off" }, self.hw.cpu_mhz());
     }
@@ -351,10 +508,13 @@ impl<H: PowerHw> Power<H> {
     /// Everything back on, then a full redraw. Logs the time from `woke_at_us`
     /// (a `now_us` reading) to the end of the redraw.
     pub fn restore(&mut self, label: &str, woke_at_us: i64) {
+        let slept = self.leave_auto_sleep();
         if self.parts.dfs {
             self.dfs(false);
         }
-        self.radio_on();
+        if self.radio_wanted {
+            self.radio_on();
+        }
         self.dsi_up();
         self.touch_wake();
         self.panel_wake();
@@ -366,6 +526,9 @@ impl<H: PowerHw> Power<H> {
             (self.hw.now_us() - woke_at_us) / 1000,
             drawn / 1000
         );
+        if let Some(report) = slept {
+            log::info!(target: "power", "{report}");
+        }
     }
 
     /// Arm the wake sources of a sleep that lasts `secs` at most (0 means
@@ -376,7 +539,14 @@ impl<H: PowerHw> Power<H> {
         let secs = if secs == 0 { SLEEP_MAX_S } else { secs };
         let (name, armed) = match kind {
             SleepKind::Light { .. } => ("light", self.hw.arm_light_sleep(secs)),
-            SleepKind::Deep { tag } => ("deep", self.hw.arm_deep_sleep(secs, tag)),
+            SleepKind::Deep { tag } => {
+                let keep = DeepKeep {
+                    tag,
+                    brightness: self.brightness,
+                    radio_on: self.radio_wanted,
+                };
+                ("deep", self.hw.arm_deep_sleep(secs, keep))
+            }
         };
         log::info!(target: "power", "{name} sleep wake sources: {}", armed.report);
         if !armed.timer.ok {
@@ -394,6 +564,9 @@ impl<H: PowerHw> Power<H> {
     /// caller restores the screen. A deep sleep does not return: its wake is a
     /// reset, and the next boot's `BootInfo` hands back the tag.
     pub fn sleep(&mut self, armed: ArmedSleep) -> LightSleep {
+        if let Some(report) = self.leave_auto_sleep() {
+            log::info!(target: "power", "{report}");
+        }
         self.panel_sleep();
         self.touch_sleep();
         let keep_dsi = match armed.kind {
@@ -475,6 +648,12 @@ mod tests {
 
     use super::*;
     use crate::fake::{Call, FakeHw};
+
+    const KEEP_9: DeepKeep = DeepKeep {
+        tag: 9,
+        brightness: 100,
+        radio_on: true,
+    };
 
     fn power() -> Power<FakeHw> {
         Power::new(FakeHw::default())
@@ -718,7 +897,8 @@ mod tests {
                 panel_asleep: true,
                 touch_asleep: true,
                 radio_off: true,
-                dfs: false
+                dfs: false,
+                ..Parts::default()
             }
         );
         p.dsi_down();
@@ -729,7 +909,8 @@ mod tests {
                 panel_asleep: false,
                 touch_asleep: true,
                 radio_off: true,
-                dfs: false
+                dfs: false,
+                ..Parts::default()
             }
         );
         assert!(p.dsi_is_down());
@@ -741,7 +922,8 @@ mod tests {
                 panel_asleep: false,
                 touch_asleep: true,
                 radio_off: true,
-                dfs: true
+                dfs: true,
+                ..Parts::default()
             }
         );
     }
@@ -873,7 +1055,10 @@ mod tests {
         assert_eq!(
             take(&mut p),
             vec![
-                Call::ArmDeepSleep { secs: 5, tag: 9 },
+                Call::ArmDeepSleep {
+                    secs: 5,
+                    keep: KEEP_9
+                },
                 Call::Backlight(0),
                 Call::Panel(PanelCmd::DisplayOff),
                 Call::Panel(PanelCmd::SleepIn),
@@ -896,7 +1081,7 @@ mod tests {
             take(&mut p)[0],
             Call::ArmDeepSleep {
                 secs: SLEEP_MAX_S,
-                tag: 0
+                keep: DeepKeep { tag: 0, ..KEEP_9 }
             }
         );
     }
@@ -904,11 +1089,20 @@ mod tests {
     #[test]
     fn a_deep_sleep_is_refused_when_the_timer_does_not_arm_and_the_board_stays_up() {
         let mut p = power();
-        p.hw_mut().fail.push(Call::ArmDeepSleep { secs: 5, tag: 9 });
+        p.hw_mut().fail.push(Call::ArmDeepSleep {
+            secs: 5,
+            keep: KEEP_9,
+        });
         assert_eq!(p.deep_sleep(5, 9), SleepRefused);
         assert_eq!(
             take(&mut p),
-            vec![Call::ArmDeepSleep { secs: 5, tag: 9 }, Call::DisarmSleep]
+            vec![
+                Call::ArmDeepSleep {
+                    secs: 5,
+                    keep: KEEP_9
+                },
+                Call::DisarmSleep
+            ]
         );
         assert!(p.screen_live());
     }
@@ -931,9 +1125,164 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "Parts {{ panel_asleep: false, touch_asleep: false, {}_off: false, dfs: false }}",
+                "Parts {{ panel_asleep: false, touch_asleep: false, {}_off: false, dfs: false, auto_sleep: false }}",
                 radio_key()
             )
+        );
+    }
+
+    #[test]
+    fn a_board_that_starts_with_the_radio_off_keeps_it_off_over_a_restore() {
+        let mut p = power();
+        p.start_with_radio_off();
+        assert_eq!(take(&mut p), vec![Call::Radio(false)]);
+        assert!(p.parts.radio_off && !p.radio_wanted());
+        p.panel_sleep();
+        p.restore("test", 0);
+        assert!(!take(&mut p).contains(&Call::Radio(true)));
+        assert!(p.parts.radio_off);
+    }
+
+    #[test]
+    fn a_radio_that_an_app_asked_for_comes_back_after_a_state_that_held_it_off() {
+        let mut p = power();
+        p.start_with_radio_off();
+        p.set_radio(true);
+        assert!(!p.parts.radio_off && p.radio_wanted());
+        p.radio_off();
+        take(&mut p);
+        p.restore("test", 0);
+        assert!(take(&mut p).contains(&Call::Radio(true)));
+        p.set_radio(false);
+        p.restore("test", 0);
+        assert!(p.parts.radio_off);
+    }
+
+    #[test]
+    fn the_low_state_takes_the_video_chain_down_and_lets_the_chip_sleep_with_touch_awake() {
+        let mut p = power();
+        p.start_with_radio_off();
+        p.set_low_may_sleep(true);
+        p.panel_sleep();
+        take(&mut p);
+        p.low_enter();
+        assert_eq!(
+            take(&mut p),
+            vec![
+                Call::DsiDown,
+                Call::FlushConsole,
+                Call::AutoSleep(AutoSleep::On)
+            ]
+        );
+        assert!(p.parts.auto_sleep && !p.parts.touch_asleep);
+
+        p.restore("test", 0);
+        let calls = take(&mut p);
+        assert_eq!(
+            calls[0],
+            Call::AutoSleep(AutoSleep::Off),
+            "awake before anything else"
+        );
+        assert!(calls.contains(&Call::DsiUp) && !calls.contains(&Call::TouchWake));
+        assert!(!p.parts.auto_sleep && p.screen_live());
+    }
+
+    #[test]
+    fn the_low_state_does_not_sleep_when_it_may_not_and_keeps_the_clock_up_with_the_radio_on() {
+        let mut p = power();
+        p.start_with_radio_off();
+        p.set_low_may_sleep(false);
+        p.low_enter();
+        assert!(p.hw().calls.contains(&Call::Dfs(true)));
+        assert!(p.parts.dfs && !p.parts.auto_sleep);
+        p.restore("test", 0);
+        assert!(!p.parts.dfs);
+
+        p.set_low_may_sleep(true);
+        p.set_radio(true);
+        take(&mut p);
+        p.low_enter();
+        let calls = take(&mut p);
+        assert!(calls.contains(&Call::DsiDown));
+        assert!(
+            !calls
+                .iter()
+                .any(|c| matches!(c, Call::Dfs(_) | Call::AutoSleep(_)))
+        );
+    }
+
+    #[test]
+    fn a_radio_request_in_the_low_state_ends_the_sleep_first() {
+        let mut p = power();
+        p.start_with_radio_off();
+        p.set_low_may_sleep(true);
+        p.low_enter();
+        take(&mut p);
+        p.set_radio(true);
+        assert_eq!(
+            take(&mut p),
+            vec![Call::AutoSleep(AutoSleep::Off), Call::Radio(true)]
+        );
+    }
+
+    #[test]
+    fn a_commanded_sleep_from_the_low_state_ends_the_chip_s_own_sleep_first() {
+        let mut p = power();
+        p.start_with_radio_off();
+        p.set_low_may_sleep(true);
+        p.low_enter();
+        take(&mut p);
+        p.light_sleep(5, false).unwrap();
+        let calls = take(&mut p);
+        let off = calls
+            .iter()
+            .position(|c| *c == Call::AutoSleep(AutoSleep::Off));
+        let sleep = calls.iter().position(|c| *c == Call::LightSleep);
+        assert!(off.is_some() && off < sleep);
+    }
+
+    #[test]
+    fn a_read_by_the_input_glue_counts_as_the_check_so_poll_does_not_read_too() {
+        let mut p = power();
+        p.touch_seen(true, 0);
+        assert!(poll_for(&mut p, 900).is_empty());
+        p.touch_seen(true, 900_000);
+        assert!(
+            poll_for(&mut p, 900).is_empty(),
+            "each read moves the check"
+        );
+        assert_eq!(poll_for(&mut p, 500), vec![Call::TouchRead]);
+    }
+
+    #[test]
+    fn a_failed_read_by_the_input_glue_starts_the_recovery() {
+        let mut p = power();
+        p.hw_mut().fail.push(Call::TouchRead);
+        p.touch_seen(false, 0);
+        let calls = poll_for(&mut p, 1000);
+        assert!(calls.contains(&Call::TouchWake), "{calls:?}");
+        assert!(calls.contains(&Call::TouchRecover), "{calls:?}");
+    }
+
+    #[test]
+    fn a_deep_sleep_keeps_the_brightness_and_the_radio_request() {
+        extern crate std;
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let mut p = power();
+        p.start_with_radio_off();
+        p.set_brightness(40);
+        take(&mut p);
+        let _ = catch_unwind(AssertUnwindSafe(|| p.deep_sleep(5, 7)));
+        assert_eq!(
+            p.hw().calls[0],
+            Call::ArmDeepSleep {
+                secs: 5,
+                keep: DeepKeep {
+                    tag: 7,
+                    brightness: 40,
+                    radio_on: false
+                }
+            }
         );
     }
 }

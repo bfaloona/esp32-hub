@@ -11,10 +11,11 @@ use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
 use p4_hub_base::boot::BootRecord;
 use p4_hub_base::hal::{
-    Armed, BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw, ResetClass,
+    Armed, AutoSleep, BootInfo, DeepKeep, DeepWake, LightSleep, ModeTimes, Outcome, PanelCmd,
+    PowerHw, ResetClass,
 };
 
-use super::bringup::{self, Backlight, Dsi, FlushDone, SharedTouch, err_name, outcome};
+use super::bringup::{self, Backlight, Dsi, FlushDone, SharedTouch, err_name, outcome, touch_line};
 
 const RADIO_ENABLE_GPIO: Option<i32> = match &BOARD.radio {
     Some(radio) => Some(radio.enable_gpio),
@@ -38,6 +39,8 @@ struct DeepSleepRecord {
     magic: u32,
     /// A caller's tag, handed back by `boot_info` (the power test's step).
     tag: u32,
+    brightness: u32,
+    radio_on: u32,
     /// Wall time (RTC-backed) at which the wake timer fires, in microseconds.
     wake_at_us: u64,
 }
@@ -48,8 +51,76 @@ const RECORD_MAGIC: u32 = 0x5045_5752; // "PEWR"
 static mut RECORD: DeepSleepRecord = DeepSleepRecord {
     magic: 0,
     tag: 0,
+    brightness: 0,
+    radio_on: 0,
     wake_at_us: 0,
 };
+
+/// One call to `esp_pm_configure`. `idle_mhz`: the CPU clock while idle.
+fn pm_configure(idle_mhz: i32, light_sleep: bool) -> esp_err_t {
+    let cfg = esp_pm_config_t {
+        max_freq_mhz: BOARD.chip.cpu_max_mhz,
+        min_freq_mhz: idle_mhz,
+        light_sleep_enable: light_sleep,
+    };
+    unsafe { esp_pm_configure((&cfg as *const esp_pm_config_t).cast()) }
+}
+
+/// The text that `esp_pm_dump_locks` prints, read into memory: the console
+/// does not work while the chip sleeps by itself.
+fn pm_dump_text() -> Option<String> {
+    unsafe {
+        let mut buf: *mut core::ffi::c_char = ptr::null_mut();
+        let mut len: usize = 0;
+        let out = open_memstream(&mut buf, &mut len);
+        if out.is_null() {
+            return None;
+        }
+        esp_pm_dump_locks(out.cast());
+        fclose(out);
+        if buf.is_null() {
+            return None;
+        }
+        let text =
+            String::from_utf8_lossy(core::slice::from_raw_parts(buf.cast(), len)).into_owned();
+        free(buf.cast());
+        Some(text)
+    }
+}
+
+/// Read the mode times out of the profiling text of ESP-IDF v5.5 (`pm_impl.c`,
+/// `esp_pm_impl_dump_stats`): one line for each mode with its name, its clock
+/// and its time in microseconds, then a line with the two sleep counts. None:
+/// the text has no such lines, because CONFIG_PM_PROFILING is off.
+fn parse_mode_times(text: &str) -> Option<ModeTimes> {
+    let mut times = ModeTimes::default();
+    let mut found = false;
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let Some(first) = words.next() else { continue };
+        if let Some(sleeps) = first.strip_prefix("light_sleep_counts:") {
+            times.sleeps = sleeps.parse().ok()?;
+            times.refused = words
+                .next()?
+                .strip_prefix("light_sleep_reject_counts:")?
+                .parse()
+                .ok()?;
+            continue;
+        }
+        let slot = match first {
+            "SLEEP" => &mut times.light_sleep_us,
+            "APB_MIN" => &mut times.slow_us,
+            "APB_MAX" | "CPU_MAX" => &mut times.fast_us,
+            _ => continue,
+        };
+        // The clock is printed as "360M" or, for two digits, as "40 M": the
+        // time is the word after the one that ends in M.
+        words.find(|word| word.ends_with('M'))?;
+        *slot += words.next()?.parse::<i64>().ok()?;
+        found = true;
+    }
+    found.then_some(times)
+}
 
 /// The boot record (`p4_hub_base::boot`). `.rtc_noinit` is in LP memory, and
 /// neither the bootloader nor the start-up code writes to it: `.rtc.data`
@@ -112,6 +183,8 @@ pub struct EspPower {
     touch: SharedTouch,
     backlight: Backlight,
     redraw: fn(),
+    /// True while the test mode of `auto_sleep` is on.
+    wake_at_rest: bool,
 }
 
 impl EspPower {
@@ -129,6 +202,7 @@ impl EspPower {
             touch,
             backlight,
             redraw,
+            wake_at_rest: false,
         }
     }
 }
@@ -216,22 +290,61 @@ impl PowerHw for EspPower {
     /// Needs CONFIG_PM_ENABLE. The drop shows in the `pm:` config line and in
     /// the lock list, where no driver lock is held.
     fn dfs(&mut self, on: bool) -> Outcome {
-        let max = BOARD.chip.cpu_max_mhz;
-        let cfg = esp_pm_config_t {
-            max_freq_mhz: max,
-            min_freq_mhz: if on { BOARD.chip.cpu_idle_mhz } else { max },
-            light_sleep_enable: false,
-        };
-        let err = unsafe { esp_pm_configure((&cfg as *const esp_pm_config_t).cast()) };
-        if on {
-            // Lists every PM lock and whether it is held: a held lock keeps the CPU at full speed.
-            unsafe {
-                let out = (*__getreent())._stdout;
-                esp_pm_dump_locks(out.cast());
-                fflush(out);
-            }
+        outcome(pm_configure(
+            if on {
+                BOARD.chip.cpu_idle_mhz
+            } else {
+                BOARD.chip.cpu_max_mhz
+            },
+            false,
+        ))
+    }
+
+    /// Lists every PM lock and whether it is held: a held lock keeps the CPU
+    /// at full speed.
+    fn dump_clock_locks(&mut self) {
+        unsafe {
+            let out = (*__getreent())._stdout;
+            esp_pm_dump_locks(out.cast());
+            fflush(out);
+        }
+    }
+
+    /// Needs CONFIG_FREERTOS_USE_TICKLESS_IDLE. ESP-IDF arms a timer for each
+    /// of these sleeps itself (`vApplicationSleep` in `pm_impl.c`), so none
+    /// starts without a wake source; the touch line is the second one.
+    fn auto_sleep(&mut self, mode: AutoSleep) -> Outcome {
+        if mode == AutoSleep::Off {
+            let err = pm_configure(BOARD.chip.cpu_max_mhz, false);
+            touch_line::wake_source(false, self.wake_at_rest);
+            self.wake_at_rest = false;
+            return outcome(err);
+        }
+        let at_rest = mode == AutoSleep::OnWakeAtRest;
+        let line = touch_line::wake_source(true, at_rest);
+        if line != ESP_OK {
+            touch_line::wake_source(false, at_rest);
+            return outcome(line);
+        }
+        self.wake_at_rest = at_rest;
+        let err = pm_configure(BOARD.chip.cpu_idle_mhz, true);
+        if err != ESP_OK {
+            touch_line::wake_source(false, at_rest);
+            self.wake_at_rest = false;
         }
         outcome(err)
+    }
+
+    fn mode_times(&mut self) -> Option<ModeTimes> {
+        parse_mode_times(&pm_dump_text()?)
+    }
+
+    fn touch_signals(&self) -> u32 {
+        touch_line::signals()
+    }
+
+    fn touch_stand_in(&mut self, ms: u32) -> Outcome {
+        outcome(touch_line::stand_in(ms))
     }
 
     fn redraw(&mut self) {
@@ -298,7 +411,7 @@ impl PowerHw for EspPower {
 
     /// A timer and the wake line (ext1: only LP pins wake the chip from deep
     /// sleep).
-    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) -> Armed {
+    fn arm_deep_sleep(&mut self, timer_secs: u32, keep: DeepKeep) -> Armed {
         unsafe {
             let timer = arm_timer(timer_secs);
             let pull = rtc_gpio_pullup_en(WAKE_GPIO);
@@ -308,7 +421,9 @@ impl PowerHw for EspPower {
             ));
             let rec = &raw mut RECORD;
             (*rec).magic = RECORD_MAGIC;
-            (*rec).tag = tag;
+            (*rec).tag = keep.tag;
+            (*rec).brightness = keep.brightness;
+            (*rec).radio_on = keep.radio_on.into();
             (*rec).wake_at_us = wall_us() + u64::from(timer_secs) * 1_000_000;
             Armed {
                 timer: outcome(timer),
@@ -365,7 +480,11 @@ pub fn boot_info() -> BootInfo {
         let valid = (*rec).magic == RECORD_MAGIC && reason == esp_reset_reason_t_ESP_RST_DEEPSLEEP;
         (*rec).magic = 0;
         valid.then(|| DeepWake {
-            tag: (*rec).tag,
+            keep: DeepKeep {
+                tag: (*rec).tag,
+                brightness: (*rec).brightness.min(100),
+                radio_on: (*rec).radio_on != 0,
+            },
             wake_at_us: (*rec).wake_at_us,
         })
     };

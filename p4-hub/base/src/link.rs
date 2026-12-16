@@ -343,7 +343,11 @@ mod tests {
                 b"SLEEP DEEP\n",
                 Call::ArmDeepSleep {
                     secs: power::SLEEP_MAX_S,
-                    tag: 0,
+                    keep: crate::hal::DeepKeep {
+                        tag: 0,
+                        brightness: 100,
+                        radio_on: true,
+                    },
                 },
             ),
         ] {
@@ -374,7 +378,11 @@ mod tests {
             rig.power.hw().calls[0],
             Call::ArmDeepSleep {
                 secs: power::SLEEP_MAX_S,
-                tag: 0
+                keep: crate::hal::DeepKeep {
+                    tag: 0,
+                    brightness: 100,
+                    radio_on: true
+                }
             }
         );
     }

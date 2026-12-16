@@ -19,6 +19,7 @@ pub mod fake;
 pub mod fault_test;
 pub mod fonts;
 pub mod hal;
+pub mod idle;
 #[cfg(feature = "link")]
 pub mod link;
 pub mod power;

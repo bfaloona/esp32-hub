@@ -31,6 +31,10 @@ impl Sys for Esp {
         delay_ms(ms)
     }
 
+    fn wait_touch(ms: u32) {
+        bringup::touch_line::wait(ms)
+    }
+
     fn mem_report() -> String {
         mem_report()
     }
@@ -75,6 +79,8 @@ pub fn start() -> BootInfo {
 /// Bring up the board. `redraw` draws the whole screen and returns when it is
 /// on the panel. `skip_optional` leaves the touch controller alone.
 pub fn board_up(redraw: fn(), skip_optional: bool) -> Hardware<EspPower, Screen, SharedTouch> {
+    // The task that brings the board up runs the main loop.
+    bringup::touch_line::set_waiter();
     let board = bringup::init(skip_optional);
     Hardware {
         power: EspPower::new(

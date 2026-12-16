@@ -56,6 +56,7 @@ pub const BOARD: Board = Board {
         scl_gpio: 46,
         reset_gpio: 40,
         int_gpio: 42,
+        int_rests_high: true,
         addresses: &[0x5D, 0x14],
         bus_hz: 400_000,
         // Measured: a wake 1 to 15 ms after the sleep command fails every
