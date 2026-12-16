@@ -124,11 +124,11 @@ The parts no firmware can switch (about 1 to 7 mA) set the floor of both sleep l
 | `STATUS` | None | `STATUS screen=on bright=100 up=6 int_kb=263 psram_kb=31365` |
 | `SCREEN ON` or `SCREEN OFF` | Panel, touch and backlight on, or off | `OK SCREEN` |
 | `BRIGHT n` | Backlight 1 to 100 %, kept while the screen is off | `OK BRIGHT` |
-| `SLEEP LIGHT` | Screen off, then light sleep until the wake line or a UART byte | `OK SLEEP`, sent before sleeping |
-| `SLEEP DEEP` | Screen off, then deep sleep until the wake line | `OK SLEEP`, sent before sleeping |
+| `SLEEP LIGHT` | Screen off, then light sleep until the wake line, a UART byte or the wake timer (10 minutes) | `OK SLEEP`, sent before sleeping, or `ERR sleep` |
+| `SLEEP DEEP` | Screen off, then deep sleep until the wake line or the wake timer (10 minutes) | `OK SLEEP`, sent before sleeping, or `ERR sleep` |
 | `WAKE` | Screen on | `OK WAKE` |
 
-Errors: `ERR unknown`, `ERR arg`, `ERR long` (over 32 bytes). Lines are ASCII, end in `\n`, and are case-insensitive. The module has no dependencies and no allocation, so the core board's esp-hal firmware can share it.
+Errors: `ERR unknown`, `ERR arg`, `ERR long` (over 32 bytes), and `ERR sleep` (the board could not arm its wake timer and did not sleep). The wake timer and `ERR sleep` came on 2026-12-16: see RT-18 (display firmware fault recovery). Lines are ASCII, end in `\n`, and are case-insensitive. The module has no dependencies and no allocation, so the core board's esp-hal firmware can share it.
 
 Proof: five host tests (parsing, rejects, state changes, replies, the line reader) pass in `display/sim` (`cargo test`). On the board, the power test feeds nine lines through the same reader and handler: 9 of 9 passed, and `SCREEN OFF` and `WAKE` switched the real panel (RUN). No second device was wired.
 
@@ -308,7 +308,7 @@ The firmware now turns off that log target (`esp_log_level_set` in `main.rs`). T
 - That the CPU runs at 40 MHz while idle. The log shows the PM configuration (360 MHz max, 40 MHz min) and a lock list where no driver lock is held; any log line itself runs at 360 MHz.
 - Wake by GPIO9 and by a UART1 byte. Both were armed and accepted, but only the timer woke the board: nothing is wired to J2 or J11.
 - That the C6 stays off during deep sleep (see Q4, control from the core board).
-- That `SLEEP LIGHT` and `SLEEP DEEP` work over the link. The power test called the same sleep functions on a timer; the self-test sent no sleep command. Also, the firmware sends `OK SLEEP` before it sleeps, so a light sleep that the chip refuses still answers `OK SLEEP` (the refusal shows only in the P4's own log).
+- That `SLEEP LIGHT` and `SLEEP DEEP` work over the link. The power test called the same sleep functions on a timer; the self-test sent no sleep command. Also, the firmware sends `OK SLEEP` before it sleeps, so a light sleep that the chip refuses still answers `OK SLEEP` (the refusal shows only in the P4's own log). Update 2026-12-16 (RT-18, display firmware fault recovery): both commands ran through the link's command handler on the board, and after such a refusal the screen now comes back on. No command has yet come over the wire from a second board.
 
 ## Measurements for the owner
 

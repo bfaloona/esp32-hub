@@ -23,23 +23,25 @@ Files of the base:
 | File in `base/src` | What it holds | Cargo feature |
 |---|---|---|
 | `board/mod.rs`, `board/crowpanel_adv7_v12.rs` | The board module | `board-crowpanel-adv7-v12` (default) |
-| `hal.rs` | `PowerHw`, the trait for the hardware under the power state machine | |
-| `power.rs` | The power state machine: which part is off, the order to turn parts off and on, the log lines | |
+| `hal.rs` | `PowerHw`, the trait for the hardware under the power state machine; what the chip reports at start (`BootInfo`, with the reset reason's name and class) | |
+| `power.rs` | The power state machine: which part is off, the order to turn parts off and on, the log lines; the sleep calls, which start a sleep only when its wake timer is armed; the health check of the touch controller | |
+| `boot.rs` | The boot record: a count of boots and of abnormal resets in a row, kept in memory that survives a reset | |
 | `app.rs` | The interface between the base and one app | |
-| `fonts.rs` | The parser of the font file | |
+| `fonts.rs` | The parser of the font file. It checks every length and offset, and returns the reason when it refuses a file | |
 | `shell.rs` | LVGL start, display and touch glue, the main loop; the traits `Sys`, `ScreenPort` and `TouchPort` | `lvgl` |
 | `link.rs` | The optional link to the LoRa add-on: maps each command to calls on the power state machine; the trait `LinkPort` for the UART | `link` |
 | `power_test.rs` | A test mode that steps through the power states on a timer | `power-test` |
+| `fault_test.rs` | The fault test: which fault this build makes, and when | `fault-test` |
 | `fake.rs` | Fake hardware for host tests | `fake`, and every test build |
 
 Files of the platform layer:
 
 | File in `firmware/src/platform` | What it holds |
 |---|---|
-| `mod.rs` | Start of the runtime and the logger, time, delay, memory figures, the font partition |
+| `mod.rs` | Start of the runtime and the logger, time, delay, memory figures, the font partition, the task watchdog, the main task's stack figure |
 | `bringup.rs` | Supplies, the touch bus and controller, the backlight PWM, the MIPI-DSI panel, the draw buffer and the flush |
 | `parts.rs` | The calls that create the panel driver and the touch driver. The one file outside the board module that names a part. |
-| `power.rs` | `EspPower`, the real `PowerHw`: backlight, panel commands, touch sleep, the radio chip's enable pin, frequency scaling, light sleep, deep sleep |
+| `power.rs` | `EspPower`, the real `PowerHw`: backlight, panel commands, touch sleep, the radio chip's enable pin, frequency scaling, light sleep, deep sleep, the reset reason, the boot record's memory |
 | `link.rs` | `EspLink`, the UART under the link (feature `link`) |
 
 ### Call rules
@@ -110,9 +112,10 @@ What a move to esp-hal or another Rust system would still have to change outside
 | Item | Where | Why it stays |
 |---|---|---|
 | The panel driver and the touch driver are ESP-IDF components in C | `firmware/src/platform/parts.rs`, `firmware/Cargo.toml` | The exception to call rule 3. Another system needs drivers in Rust for the same chips. |
-| Log lines print ESP-IDF error names (`ESP_OK`) and the ESP-IDF reset reason number | `hal::Outcome::name`, `hal::BootInfo::reset_reason`, used in `power.rs` | The names keep the log lines as they were. Another platform layer fills them with its own words. |
+| Log lines print ESP-IDF error names (`ESP_OK`) and the ESP-IDF reset reason number | `hal::Outcome::name`, `hal::BootInfo::reset_reason`, used in `power.rs` | The names keep the log lines as they were. Another platform layer fills them with its own words. The reset reason also has a name and a class (`reset_name`, `reset_class`) that the platform layer gives, so the base's logic does not read the number. |
+| The task watchdog and the boot record's memory | `Sys::feed_watchdog`, `Sys::store_boot_record`, `hal::BootInfo::prior_record` | The watchdog is ESP-IDF's, set to reset the chip. The record sits in a linker section (`.rtc_noinit`) that ESP-IDF's start-up code leaves alone. Another system needs its own watchdog and a memory that a reset does not clear. |
 | The board module's numbers are in ESP-IDF's terms | `base/src/board` | GPIO numbers, the regulator's channel numbers, and the I2C and UART port numbers are the values that ESP-IDF calls take. |
-| The sleep model | `hal::PowerHw` (`arm_light_sleep`, `light_sleep`, `arm_deep_sleep`, `deep_sleep`) | It follows ESP-IDF: set the wake sources, then sleep; a deep sleep ends in a reset, with a record kept in RTC memory. |
+| The sleep model | `hal::PowerHw` (`arm_light_sleep`, `light_sleep`, `arm_deep_sleep`, `disarm_sleep`, `deep_sleep`) | It follows ESP-IDF: set the wake sources, then sleep; a deep sleep ends in a reset, with a record kept in RTC memory. |
 | The shell blocks in a delay between LVGL runs | `shell.rs`, `Sys::delay_ms` | It fits a thread on FreeRTOS. An async system such as Embassy needs another loop. |
 | The shell turns off one log target by name | `shell.rs`, `Sys::mute_log` | It relies on a logger with a level for each target, as ESP-IDF has. |
 | The base and the demo allocate; the demo uses `std::ffi::CString` and `std::rc::Rc` | `demo/src/lib.rs` | A bare-metal system needs an allocator. The demo's two `std` items have equals in `alloc`. |
@@ -148,6 +151,57 @@ A possible gap in the board module: `Backlight` describes a PWM pin only. If the
 | (none) | The demo on the base. The board stands alone: no UART is opened. |
 | `link` | The link to the LoRa add-on on a UART. A byte on the UART wakes the board from light sleep. |
 | `power-test` | The test mode that steps through the power states on a timer. It turns on `link`, because its first step is a self-test of the link. `P4_POWER_TEST_FROM=N` at build time starts at step N. |
+| `fault-test` | The fault test: one fault, chosen at build time with `P4_FAULT=name`. See "Fault test". |
+
+The line `power: build: ...` in the boot log names the features of the image that runs.
+
+## What the board does when something fails
+
+| Fault | What the board does |
+|---|---|
+| The main task hangs (a loop that never ends, or a wait that never returns) | The task watchdog resets the chip after 5 s. The next boot logs `reset reason 6 (task watchdog)`. |
+| An LVGL assert, a Rust panic, an abort | The chip resets. The next boot logs `reset reason 4 (panic)`. |
+| The touch controller does not answer at start | The board runs without touch and looks for the controller again every 10 s. |
+| The touch controller stops answering while it must be awake | After 3 failed reads the wake signal goes out again. After 6 the controller is reset and looked for at both addresses. |
+| The font partition holds no valid font file | The log names the reason, and the board runs with the fonts in the image. |
+| The link's UART does not open (feature `link`) | The board runs without the link. |
+| Three abnormal resets in a row (panic, a watchdog, a brownout) | The next boot is a safe boot: no flash fonts, no touch, no link. A run of 30 s clears the count. |
+| The wake timer of a sleep cannot be armed | The sleep does not start. Over the link the reply is `ERR sleep`. |
+| Nobody wakes a sleeping board | The wake timer ends every sleep: 10 minutes unless the caller names a shorter time. After a light sleep that the link asked for, the screen comes back on. |
+
+The backlight, the panel and the draw buffer are required: a failure there is a panic, and after three of them the safe boot still needs those parts. A board with a dead panel resets in a loop.
+
+`boot.rs` counts the resets in memory that a reset does not clear. A power-on starts the count again. A reset by the serial adapter's pin, which every flash and every serial capture makes, counts as a power-on.
+
+## Fault test
+
+The feature `fault-test` builds an image that makes one fault. `P4_FAULT=name` at build time picks the fault:
+
+```
+P4_FAULT=spin p4-hub/scripts/build.sh --features fault-test
+```
+
+A fault at a set time happens 5 s after the first frame, on the first three boots after a power-on, and never on a safe boot. So every run ends with a board that works.
+
+| Name | The fault |
+|---|---|
+| `spin` | The main task loops forever. |
+| `block` | The main task waits forever. |
+| `lv-assert` | An LVGL call with a null object. |
+| `panic` | A Rust panic. |
+| `restart` | A restart that the firmware asks for (not abnormal). |
+| `resets` | A panic on boot 1, a hang on boot 2, a restart on boot 3. |
+| `touch-absent` | The touch controller does not answer. |
+| `touch-late` | The touch controller answers only from the third search. |
+| `touch-stuck` | Twice, the controller misses its wake signal; the second time it misses the repeat too. |
+| `touch-cycle` | 50 sleep and wake cycles of the touch controller, with a count of failed reads. |
+| `font-cut`, `font-count`, `font-offset` | The font file ends inside its table, has a wrong count, or has an entry that lies outside the file. |
+| `sleep-no-timer` | The wake timer cannot be armed. The image then asks for each kind of sleep, and with `link` sends both sleep commands. |
+| `sleep-no-line` | The wake line cannot be armed. The image asks for a light sleep of 5 s. |
+| `sleep-long` | Not a fault: a light sleep of 12 s, longer than the watchdog's 5 s. |
+| `link-sleep` | Not a fault, needs `link`: `SLEEP LIGHT` and then `SLEEP DEEP` with nothing to wake the board. Build with a short `P4_SLEEP_MAX_S`. |
+
+`P4_SLEEP_MAX_S=N` at build time sets the longest sleep (default 600 s) for any build.
 
 ## Host tests
 
@@ -157,7 +211,7 @@ The power state machine, the link's command mapping and the power test mode run 
 just p4-base
 ```
 
-It runs the lints, the tests and a build without `std`. `just ci` includes it. To run the tests alone: `cargo test --manifest-path p4-hub/base/Cargo.toml --features power-test`. The link protocol's own tests run with the workspace tests (`just test`).
+It runs the lints, the tests and a build without `std`. `just ci` includes it. To run the tests alone: `cargo test --manifest-path p4-hub/base/Cargo.toml --features power-test,fault-test`. The tests put failures into the fake hardware: a touch controller that is absent or stops answering, a wake timer that does not arm, a light sleep that the chip refuses, and font files that are cut or corrupt. The link protocol's own tests run with the workspace tests (`just test`).
 
 ## Simulator
 
