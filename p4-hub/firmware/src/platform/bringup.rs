@@ -8,6 +8,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
+use p4_hub_base::hal::Outcome;
 
 /// The live panel, read by the LVGL flush callback. Null while the panel is torn down.
 static PANEL: AtomicPtr<esp_lcd_panel_t> = AtomicPtr::new(ptr::null_mut());
@@ -21,6 +22,14 @@ pub(crate) fn err_name(err: esp_err_t) -> &'static str {
     unsafe { CStr::from_ptr(esp_err_to_name(err)) }
         .to_str()
         .unwrap_or("?")
+}
+
+/// An error code as the base logic sees it: ok or not, with the ESP-IDF name.
+pub(crate) fn outcome(err: esp_err_t) -> Outcome {
+    Outcome {
+        ok: err == ESP_OK,
+        name: err_name(err),
+    }
 }
 
 pub(crate) fn ok(what: &str, err: esp_err_t) {
@@ -79,8 +88,7 @@ impl Backlight {
         Backlight
     }
 
-    /// Returns the ESP-IDF error name, for the log line.
-    pub fn set_percent(&self, percent: u32) -> &'static str {
+    pub fn set_percent(&self, percent: u32) -> Outcome {
         let duty = (BOARD.backlight.duty)(percent);
         let err = unsafe {
             let e = ledc_set_duty(
@@ -97,7 +105,7 @@ impl Backlight {
                 e
             }
         };
-        err_name(err)
+        outcome(err)
     }
 }
 

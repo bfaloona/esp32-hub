@@ -62,6 +62,7 @@ pub const BOARD: Board = Board {
     // the only control.
     radio: Some(Radio {
         label: "C6",
+        key: "c6",
         enable_gpio: 32,
     }),
     // UART1 on header J2, 3.3 V levels.

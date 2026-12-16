@@ -101,6 +101,8 @@ pub struct Touch {
 pub struct Radio {
     /// The name for log lines.
     pub label: &'static str,
+    /// The name in lower case, for log lines.
+    pub key: &'static str,
     /// High lets the chip run; low holds it off.
     pub enable_gpio: i32,
 }

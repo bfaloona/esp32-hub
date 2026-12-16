@@ -8,8 +8,8 @@
 //! wake and ends the test. Set `P4_POWER_TEST_FROM=N` at build time to start
 //! at step N, for example after a hang.
 
+use crate::Power;
 use crate::link::LineReader;
-use crate::power::Power;
 
 const HOLD_S: i64 = 6;
 const SHOW_S: i64 = 4;
@@ -126,7 +126,7 @@ impl PowerTest {
                     power.touch_sleep();
                 }
                 if step >= 4 {
-                    power.c6_off();
+                    power.radio_off();
                 }
                 if step >= 5 {
                     power.dsi_down();

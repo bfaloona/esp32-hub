@@ -24,7 +24,12 @@ use p4_hub_base::board::BOARD;
 use p4_hub_base::fonts::FontBlob;
 use p4_hub_demo as ui;
 
-use platform::{bringup as board, power};
+use lv_bevy_ecs::sys as lv;
+use p4_hub_base::hal::PowerHw;
+use platform::power::EspPower;
+use platform::{bringup as board, mem_report, now_us};
+
+type Power = p4_hub_base::power::Power<EspPower>;
 
 const HOR_RES: usize = BOARD.panel.width as usize;
 const VER_RES: usize = BOARD.panel.height as usize;
@@ -62,25 +67,16 @@ fn flush_report() -> String {
     format!("calls={n}, total_ms={:.1}", us as f32 / 1000.0)
 }
 
-fn now_us() -> i64 {
-    unsafe { esp_timer_get_time() }
-}
-
-fn mem_report() -> String {
-    unsafe {
-        format!(
-            "internal free={} KB (min {} KB, largest {} KB), psram free={} KB (min {} KB)",
-            heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024,
-            heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024,
-            heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024,
-            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024,
-            heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024,
-        )
-    }
-}
-
 fn set_backlight(percent: u32) -> &'static str {
-    board::Backlight.set_percent(percent)
+    board::Backlight.set_percent(percent).name
+}
+
+/// Invalidate the whole screen and draw it now.
+fn redraw() {
+    unsafe {
+        lv::lv_obj_invalidate(lv::lv_screen_active());
+        lv::lv_refr_now(ptr::null_mut());
+    }
 }
 
 fn link_init() {
@@ -109,15 +105,14 @@ fn link_init() {
     }
 }
 
-fn link_status(power: &power::Power) -> link::Status {
-    unsafe {
-        link::Status {
-            screen_on: power.screen_live(),
-            brightness: power.brightness(),
-            uptime_s: (now_us() / 1_000_000) as u32,
-            internal_free_kb: (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024) as u32,
-            psram_free_kb: (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024) as u32,
-        }
+fn link_status(power: &Power) -> link::Status {
+    let (internal_free_kb, psram_free_kb) = power.hw().free_kb();
+    link::Status {
+        screen_on: power.screen_live(),
+        brightness: power.brightness(),
+        uptime_s: (now_us() / 1_000_000) as u32,
+        internal_free_kb,
+        psram_free_kb,
     }
 }
 
@@ -126,7 +121,7 @@ fn link_status(power: &power::Power) -> link::Status {
 /// state; each of its calls does nothing when the part is already in that state.
 fn handle_link_line(
     result: Result<link::Command, link::LinkError>,
-    power: &mut power::Power,
+    power: &mut Power,
 ) -> link::Reply {
     use link::{Command, SleepKind};
     let reply = link::reply(result, || link_status(power));
@@ -161,7 +156,7 @@ fn handle_link_line(
     reply
 }
 
-fn link_poll(reader: &mut link::LineReader, power: &mut power::Power) {
+fn link_poll(reader: &mut link::LineReader, power: &mut Power) {
     let mut buf = [0u8; 64];
     let n = unsafe { uart_read_bytes(LINK_UART, buf.as_mut_ptr().cast(), buf.len() as u32, 0) };
     for b in &buf[..n.max(0) as usize] {
@@ -206,7 +201,9 @@ fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     let boot_us = now_us();
-    let deep_wake = power::boot_report();
+    let boot = platform::power::boot_info();
+    p4_hub_base::power::log_boot(&boot);
+    let deep_wake = boot.deep_wake;
 
     let board = board::init();
     log::info!(target: "ui", "board up: panel, touch, backlight");
@@ -252,12 +249,13 @@ fn main() {
         FLUSH_US.fetch_add((now_us() - t0) as u32, Ordering::Relaxed);
     });
 
-    let mut power = power::Power::new(
+    let mut power = Power::new(EspPower::new(
         board.dsi,
         board.flush_done,
         board.touch.raw(),
         board.backlight,
-    );
+        redraw,
+    ));
     let mut touch = board.touch;
     let _touch_dev = InputDevice::<Pointer>::new(move || {
         let (state, data) = match touch.read() {
@@ -285,17 +283,17 @@ fn main() {
     board.backlight.set_percent(100);
     log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
     log::info!(target: "ui", "touch demo ready (Rust, LVGL 9.5 via lv_bevy_ecs)");
-    let draw_us = power::draw_now();
+    let draw_us = power.draw_now();
     log::info!(target: "perf", "first frame: app start to drawn {} ms (draw {} ms)", (now_us() - boot_us) / 1000, draw_us / 1000);
-    if let Some((_, wake_at_us)) = deep_wake {
-        power::report_deep_wake(wake_at_us);
+    if let Some(wake) = deep_wake {
+        power.report_deep_wake(wake.wake_at_us);
     }
     power.log_state("full");
 
     link_init();
     let mut link_reader = link::LineReader::default();
     #[cfg(feature = "power-test")]
-    let mut test = power_test::PowerTest::new(now_us(), deep_wake.map(|(step, _)| step));
+    let mut test = power_test::PowerTest::new(now_us(), deep_wake.map(|wake| wake.tag));
 
     loop {
         link_poll(&mut link_reader, &mut power);

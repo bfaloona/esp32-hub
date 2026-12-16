@@ -12,5 +12,15 @@ publish = false
 default = ["board-crowpanel-adv7-v12"]
 # The board to build for. Exactly one.
 board-crowpanel-adv7-v12 = []
+# The fake hardware, for the host tests of other crates.
+fake = []
+# The UART link to the LoRa add-on (the core board). Off by default: the base
+# stands alone.
+link = ["dep:hub-link"]
+# A test mode that steps through the power states on a timer. Its first step
+# is a self-test of the link.
+power-test = ["link"]
 
 [dependencies]
+hub-link = { path = "../../crates/hub-link", optional = true }
+log = "0.4"

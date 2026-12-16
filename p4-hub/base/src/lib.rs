@@ -11,4 +11,25 @@
 extern crate alloc;
 
 pub mod board;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
 pub mod fonts;
+pub mod hal;
+#[cfg(feature = "link")]
+pub mod link;
+pub mod power;
+#[cfg(feature = "power-test")]
+pub mod power_test;
+
+/// Parses a build-time number, for example `option_env!("P4_DRAW_LINES")`.
+#[allow(dead_code)]
+pub(crate) const fn parse_usize(s: &str) -> usize {
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut n = 0;
+    while i < b.len() {
+        n = n * 10 + (b[i] - b'0') as usize;
+        i += 1;
+    }
+    n
+}
