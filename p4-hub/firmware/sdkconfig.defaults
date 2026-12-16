@@ -41,3 +41,15 @@ CONFIG_PM_ENABLE=y
 # `rst:0xc (SW_CPU_RESET)` and a boot that logs "reset reason 6 (task watchdog)"
 # (RT-18, display firmware fault recovery, item RB-1).
 CONFIG_ESP_TASK_WDT_PANIC=y
+
+# The low state of the idle policy lets the chip sleep by itself while every
+# task waits (automatic light sleep). ESP-IDF only does that with a tickless
+# idle; without this line `esp_pm_configure` refuses the request. The sleep
+# itself is switched on only while the panel's video chain is down.
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+
+# Counts the time the chip spends asleep and at each CPU clock, and how many
+# sleeps it took or refused. Nobody measures the current yet, so this count is
+# the proof that the low state is reached: the firmware logs it at each return
+# (`power: low state for ... ms: asleep ... ms`).
+CONFIG_PM_PROFILING=y
