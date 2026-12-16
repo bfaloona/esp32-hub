@@ -14,7 +14,7 @@ Which faults leave the display board dark or in a reset loop, and does the base 
 - Every sleep has a wake timer. A sleep whose timer cannot be armed does not start, and the link answers `ERR sleep`.
 - The touch controller lost its wake when the wake signal came 15 ms or less after the sleep command. The firmware now waits, checks the controller once a second, and resets it when it stops answering.
 - Still open: a board with a dead panel resets in a loop, because the panel is a required part.
-- Found in the last run: one wake from deep sleep in eight on this firmware hung in the touch driver at start. The watchdog reset the board after 5 s and the next boot was good (see "A hang at start after a deep sleep").
+- Found in the last run: one wake from deep sleep in nine on this firmware hung in the touch driver at start. The watchdog reset the board after 5 s and the next boot was good (see "A hang at start after a deep sleep").
 
 ## Method
 
@@ -59,15 +59,15 @@ The task watchdog's time is 5 s, and a light sleep stops the main task for longe
 
 ## A hang at start after a deep sleep
 
-In the last run of the power test, the boot after the deep sleep stopped in the touch driver's start: the log ends at the driver's first line, the watchdog names the main task with both idle tasks running, and the chip resets 5 s later (`final/power-test.log`). The next boot was good. Nine other wakes from deep sleep were good: two on the firmware before this work, one in `g4/link-sleep.log`, and six in a row after the hang (`dw/deep-1.log` to `-6.log`).
+In the last run of the power test, the boot after the deep sleep stopped in the touch driver's start: the log ends at the driver's first line, the watchdog names the main task with both idle tasks running, and the chip resets 5 s later (`final/power-test.log`). The next boot was good. Ten other wakes from deep sleep were good: two on the firmware before this work (`baseline/power-test-1.log`, `-2.log`), and eight on this firmware (`g4/link-sleep.log`, `final/early-power-test.log`, and six in a row after the hang, `dw/deep-1.log` to `-6.log`).
 
-Likely cause: the touch driver's first read waits on the I2C bus with no time limit. On each of the seven good wakes on this firmware the first bus address fails and the second one answers, so the controller is in a different state there than after a power-on. Whether the firmware before this work has the same hang is not known: its two wakes are too few to tell. A hang there now costs 5 s and one abnormal reset.
+Likely cause: the touch driver's first read waits on the I2C bus with no time limit. On each of the ten good wakes the first bus address fails and the second one answers, so the controller is in a different state there than after a power-on. The two wakes on the firmware before this work show the same pattern, so that state is not new. Whether that firmware also has the hang is not known: two wakes are too few to tell. A hang there now costs 5 s and one abnormal reset.
 
 Not fixed here: the wait is inside a library (`local/display-fw-fork-items.md`, LIB-5).
 
 ## The normal build against the baseline
 
-Baseline: commit `2d6aa3e`, the firmware before this work. Final: the head of this work. Logs: `local/display-fw-1/baseline/` and `final/`.
+Baseline: commit `2d6aa3e`, the firmware before this work. Final: the normal build at commit `fa7aa65`; the power test and the deep sleep wakes at commit `b70c80e`, one small change earlier. Logs: `local/display-fw-1/baseline/` and `final/`.
 
 | Figure | Baseline | Final | Within the limit |
 |---|---|---|---|
@@ -84,7 +84,7 @@ Baseline: commit `2d6aa3e`, the firmware before this work. Final: the head of th
 | First frame, power test build | 2891 and 2897 ms | 2896 ms | Yes |
 
 - FIND-1: the first frame is 20 ms slower. About 16 ms is before the draw: the new log lines at start (`build:`, `boot record:`, the reset reason's name) go out on a 115200 baud console that blocks. The draw itself is 4 ms slower. Moving the `build:` and `boot record:` lines to after the first frame would win the 16 ms back, at the cost of not seeing them when a boot dies early.
-- FIND-2: `returned from link screen on` is 4 ms slower, in both runs after the change. The cause is not found. The step wakes the panel and the touch controller 0.2 s after it put them to sleep.
+- FIND-2: `returned from link screen on` is 4 ms slower, in both runs after the change. Likely cause: the fix for PW-5 (touch wake fails sometimes). In this step the wake of the touch controller comes about 50 ms after its sleep, and the new wait holds it until 50 ms have passed: the log line `touch wake` comes 52 ms after `touch sleep` in the baseline and 56 ms after it now.
 
 ## Library items
 
@@ -97,7 +97,7 @@ The touch driver component (`espressif/esp_lcd_touch_gt911` 1.1.3) has three ite
 - OPEN-3: the font file has no checksum (a later goal changes the file's format).
 - OPEN-4: the chip can refuse a light sleep after `OK SLEEP` went out.
 - OPEN-5: the safe boot skips all three optional parts. It does not find which part is at fault. If touch or the link is the fault, it comes back after 30 s with the part, and the row starts again.
-- OPEN-6: the hang at start after a deep sleep, one wake in eight on this firmware.
+- OPEN-6: the hang at start after a deep sleep, one wake in nine on this firmware.
 
 ## For the owner
 

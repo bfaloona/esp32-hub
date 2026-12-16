@@ -391,7 +391,8 @@ impl<P: Sys> Shell<P> {
             let t0 = now_us();
             // A flush is progress of the main task, and the first frame has
             // hundreds of them with no pass of the main loop. Once a second
-            // is enough: a feed in every flush cost 22 ms of the first frame.
+            // is enough, and a feed in every flush cost about 4 ms of the
+            // first frame.
             if t0 - fed_us.get() > WATCHDOG_FEED_US {
                 fed_us.set(t0);
                 P::feed_watchdog();
