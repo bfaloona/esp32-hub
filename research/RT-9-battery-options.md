@@ -129,7 +129,7 @@ PWR-3 with small-battery option a1 fits best. It has one main pack, one charger 
 | Check | Why |
 |---|---|
 | Does the M2 have a power path? | Option a1 depends on it. |
-| What does the CrowPanel 430 mA figure mean? | Decides whether any design can feed the display from a cell on its BAT port. |
+| What does the CrowPanel 430 mA figure mean? | Decides whether any design can feed the display from a cell on its BAT port. Answered 2026-12-15 in `RT-17-display-board-power.md` (display board power): it is the TP4059 charge current, set by a 2 kΩ PROG resistor. On a cell, the board runs at the cell voltage through a P-FET. |
 | What is the core board's lowest average draw? | Decides whether a power-bank style board turns off its 5 V output in core mode. |
 
 ## Model (B) survey (2026-12-13)
