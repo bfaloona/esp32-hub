@@ -51,9 +51,9 @@ const FRAME_RUN: &str = match option_env!("P4_FRAME_RUN") {
     None => "read",
 };
 /// The scripted finger starts this long after the first frame: the run's
-/// page is on show and drawn by then.
+/// page is on show and drawn by then. The TrueType page needs about 12 s.
 #[cfg(feature = "frame-test")]
-const DRAG_START_US: i64 = 8_000_000;
+const DRAG_START_US: i64 = 14_000_000;
 
 /// Functions of the platform that need no state. A trait with no `self`, so
 /// each call compiles to a direct call: LVGL reads the time so often during a
