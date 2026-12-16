@@ -22,6 +22,24 @@ pub enum Fault {
     Panic,
     /// A restart that the firmware asks for.
     Restart,
+    /// The touch controller does not answer: the platform layer asks at two
+    /// bus addresses where nothing is.
+    TouchAbsent,
+    /// The touch controller answers only from the third try on.
+    TouchLate,
+    /// Not a fault: put the touch controller to sleep and wake it 50 times
+    /// with different gaps, and count the reads that fail after each wake.
+    TouchCycle,
+    /// The touch controller misses its wake signal: the platform layer leaves
+    /// out the first one, then the third and the fourth. The first round shows
+    /// the second wake signal, the second round the reset.
+    TouchStuck,
+    /// The font blob ends inside its table.
+    FontCut,
+    /// The font blob's count is far too large.
+    FontCount,
+    /// The first font's offset points past the end of the blob.
+    FontOffset,
     /// One kind of reset on each boot: a panic, then a watchdog timeout, then
     /// a restart. Shows what the boot record keeps over each.
     Resets,
@@ -53,6 +71,20 @@ const fn pick(name: &str) -> Fault {
         Fault::Panic
     } else if same(name, "restart") {
         Fault::Restart
+    } else if same(name, "touch-absent") {
+        Fault::TouchAbsent
+    } else if same(name, "touch-late") {
+        Fault::TouchLate
+    } else if same(name, "touch-cycle") {
+        Fault::TouchCycle
+    } else if same(name, "touch-stuck") {
+        Fault::TouchStuck
+    } else if same(name, "font-cut") {
+        Fault::FontCut
+    } else if same(name, "font-count") {
+        Fault::FontCount
+    } else if same(name, "font-offset") {
+        Fault::FontOffset
     } else if same(name, "resets") {
         Fault::Resets
     } else if same(name, "none") {
@@ -66,6 +98,53 @@ pub const FAULT: Fault = match option_env!("P4_FAULT") {
     Some(name) => pick(name),
     None => Fault::None,
 };
+
+impl Fault {
+    /// True for a fault that the shell makes at a set time. The others change
+    /// what a part does for the whole run.
+    const fn timed(self) -> bool {
+        matches!(
+            self,
+            Fault::Spin
+                | Fault::Block
+                | Fault::LvAssert
+                | Fault::Panic
+                | Fault::Restart
+                | Fault::TouchCycle
+                | Fault::TouchStuck
+        )
+    }
+}
+
+/// The font blob with this build's fault in it, or as it is.
+pub fn corrupt(fault: Fault, blob: &'static [u8]) -> &'static [u8] {
+    // The header and the start of the table, copied so that it can change.
+    let head = || blob[..blob.len().min(64)].to_vec();
+    match fault {
+        Fault::FontCut => &blob[..blob.len().min(20)],
+        Fault::FontCount if blob.len() >= 8 => {
+            let mut bytes = head();
+            bytes[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+            bytes.leak()
+        }
+        Fault::FontOffset if blob.len() >= 12 => {
+            let mut bytes = head();
+            bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
+            bytes[8..12].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+            bytes.leak()
+        }
+        _ => blob,
+    }
+}
+
+/// The touch cycle test: milliseconds asleep before each wake. The list runs
+/// until `TOUCH_CYCLES` cycles are done. Before the fix every gap up to 15 ms failed and
+/// every gap from 20 ms on passed.
+pub const TOUCH_GAPS_MS: [u32; 10] = [1, 5, 8, 10, 12, 15, 20, 52, 250, 1000];
+pub const TOUCH_CYCLES: usize = 50;
+/// Reads after each wake, and the time between two of them.
+pub const TOUCH_READS: u32 = 25;
+pub const TOUCH_READ_GAP_MS: u32 = 20;
 
 /// The fault happens this long after the main loop starts.
 const AT_US: i64 = 5_000_000;
@@ -95,7 +174,7 @@ impl FaultTest {
         log::info!(target: "fault", "test: fault {fault:?}, {}", if armed { "armed" } else { "not armed on this boot" });
         FaultTest {
             fault,
-            at_us: (armed && fault != Fault::None).then_some(now + AT_US),
+            at_us: (armed && fault.timed()).then_some(now + AT_US),
         }
     }
 
@@ -135,6 +214,26 @@ mod tests {
         assert_eq!(pick("restart"), Fault::Restart);
         assert_eq!(pick("resets"), Fault::Resets);
         assert_eq!(pick("none"), Fault::None);
+    }
+
+    #[test]
+    fn each_font_fault_gives_a_blob_that_the_parser_refuses() {
+        use crate::fonts::{FontBlob, FontError, tests::pack};
+        let good: &'static [u8] =
+            pack(&[("latin", &[0, 1, 0, 0, 9, 9]), ("cjk", b"OTTO..")]).leak();
+        assert!(FontBlob::parse(corrupt(Fault::None, good)).is_ok());
+        assert_eq!(
+            FontBlob::parse(corrupt(Fault::FontCut, good)).err(),
+            Some(FontError::Table(2))
+        );
+        assert_eq!(
+            FontBlob::parse(corrupt(Fault::FontCount, good)).err(),
+            Some(FontError::Count(u32::MAX))
+        );
+        assert_eq!(
+            FontBlob::parse(corrupt(Fault::FontOffset, good)).err(),
+            Some(FontError::Range { index: 0 })
+        );
     }
 
     #[test]

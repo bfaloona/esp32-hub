@@ -76,10 +76,51 @@ fn build_variant() -> String {
 
 /// Make the fault that this build was given (cargo feature `fault-test`).
 #[cfg(feature = "fault-test")]
-fn make_fault<P: Sys>(fault: crate::fault_test::Fault) {
-    use crate::fault_test::Fault;
+fn make_fault<P: Sys, H: PowerHw>(fault: crate::fault_test::Fault, power: &mut Power<H>) {
+    use crate::fault_test::{self as ft, Fault};
     match fault {
-        Fault::None | Fault::Resets => {}
+        Fault::TouchStuck => {
+            for round in 1..=2 {
+                log::info!(target: "fault", "touch stuck: round {round}");
+                power.touch_sleep();
+                P::delay_ms(100);
+                power.touch_wake_now();
+                for _ in 0..100 {
+                    P::delay_ms(20);
+                    P::feed_watchdog();
+                    power.poll(P::now_us());
+                }
+            }
+            log::info!(target: "fault", "touch stuck: done");
+        }
+        Fault::TouchCycle => {
+            // The driver prints one error line for each failed read, and the
+            // console is slow: count here and keep it quiet.
+            P::mute_log(c"GT911");
+            P::mute_log(c"lcd_panel.io.i2c");
+            P::mute_log(c"i2c.master");
+            let (mut failed_reads, mut bad_cycles) = (0, 0);
+            for (cycle, gap_ms) in ft::TOUCH_GAPS_MS
+                .iter()
+                .cycle()
+                .take(ft::TOUCH_CYCLES)
+                .enumerate()
+            {
+                P::feed_watchdog();
+                let failed = power.touch_cycle(*gap_ms, ft::TOUCH_READS, ft::TOUCH_READ_GAP_MS);
+                if failed > 0 {
+                    bad_cycles += 1;
+                    log::warn!(target: "fault", "touch cycle {cycle}: asleep {gap_ms} ms, {failed} of {} reads failed", ft::TOUCH_READS);
+                }
+                failed_reads += failed;
+            }
+            log::info!(
+                target: "fault",
+                "touch cycle: {} cycles, {bad_cycles} with failed reads, {failed_reads} of {} reads failed",
+                ft::TOUCH_CYCLES,
+                ft::TOUCH_CYCLES as u32 * ft::TOUCH_READS
+            );
+        }
         Fault::Restart => P::restart(),
         Fault::Spin => loop {
             core::hint::spin_loop();
@@ -92,7 +133,43 @@ fn make_fault<P: Sys>(fault: crate::fault_test::Fault) {
             lv::lv_obj_add_event_cb(ptr::null_mut(), None, 0, ptr::null_mut());
         },
         Fault::Panic => panic!("fault test: panic on purpose"),
+        // The other faults change what a part does for the whole run.
+        _ => {}
     }
+}
+
+/// Parse the font blob. None, with the reason logged: the board runs without
+/// the flash fonts.
+fn load_fonts(source: FontSource) -> Option<FontBlob> {
+    let Some(bytes) = source.bytes else {
+        log::warn!(target: "ui", "no font blob: {} is not there", source.place);
+        return None;
+    };
+    #[cfg(feature = "fault-test")]
+    let bytes = crate::fault_test::corrupt(crate::fault_test::FAULT, bytes);
+    match FontBlob::parse(bytes) {
+        Ok(fonts) => Some(fonts),
+        Err(why) => {
+            log::warn!(target: "ui", "font blob in {} refused: {why}; running without the flash fonts", source.place);
+            None
+        }
+    }
+}
+
+/// Open the link's port. The board runs without the link when the port does
+/// not open, or when this boot skips the optional parts.
+#[cfg(feature = "link")]
+fn open_link(
+    open: fn() -> Result<alloc::boxed::Box<dyn crate::link::LinkPort>, &'static str>,
+    skip: bool,
+) -> alloc::boxed::Box<dyn crate::link::LinkPort> {
+    if skip {
+        return alloc::boxed::Box::new(crate::link::NoPort);
+    }
+    open().unwrap_or_else(|step| {
+        log::error!(target: "link", "not open ({step} failed): running without the link");
+        alloc::boxed::Box::new(crate::link::NoPort)
+    })
 }
 
 /// Log the main task's stack high-water mark.
@@ -130,9 +207,10 @@ pub struct Hardware<H: PowerHw, S: ScreenPort, T: TouchPort> {
     pub touch: T,
     /// Finds the font blob. Called once.
     pub fonts: fn() -> FontSource,
-    /// Opens the link's UART. Called once, after the first frame.
+    /// Opens the link's UART. Called once, after the first frame. Err: the
+    /// name of the step that failed.
     #[cfg(feature = "link")]
-    pub link: fn() -> alloc::boxed::Box<dyn crate::link::LinkPort>,
+    pub link: fn() -> Result<alloc::boxed::Box<dyn crate::link::LinkPort>, &'static str>,
 }
 
 // Flush timing: calls and microseconds inside the flush callback.
@@ -300,11 +378,18 @@ impl<P: Sys> Shell<P> {
             }
         });
 
-        let source = (hw.fonts)();
-        let fonts = source.bytes.and_then(FontBlob::parse);
-        if fonts.is_none() {
-            log::warn!(target: "ui", "no font blob in {}", source.place);
+        if record.skip_optional() {
+            log::warn!(
+                target: "power",
+                "boot: {} abnormal resets in a row: this boot runs without the flash fonts, touch and the link",
+                record.abnormal
+            );
         }
+        let fonts = if record.skip_optional() {
+            None
+        } else {
+            load_fonts((hw.fonts)())
+        };
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,
             power: power.clone(),
@@ -325,7 +410,7 @@ impl<P: Sys> Shell<P> {
         let mut healthy = false;
 
         #[cfg(feature = "link")]
-        let mut link = crate::link::Link::new((hw.link)());
+        let mut link = crate::link::Link::new(open_link(hw.link, record.skip_optional()));
         #[cfg(feature = "power-test")]
         let mut test =
             crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.tag));
@@ -347,13 +432,14 @@ impl<P: Sys> Shell<P> {
                     log::info!(target: "power", "boot record: healthy run, {} abnormal in a row cleared", record.abnormal);
                 }
             }
+            power.borrow_mut().poll(now_us());
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
             test.tick(now_us(), &mut power.borrow_mut(), &mut link);
             #[cfg(feature = "fault-test")]
             if let Some(fault) = fault.due(now_us()) {
-                make_fault::<P>(fault);
+                make_fault::<P, H>(fault, &mut power.borrow_mut());
             }
             let live = power.borrow().screen_live();
             // While the panel is off, LVGL does not run: there is nothing to show,

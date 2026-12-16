@@ -71,9 +71,9 @@ pub fn start() -> BootInfo {
 }
 
 /// Bring up the board. `redraw` draws the whole screen and returns when it is
-/// on the panel.
-pub fn board_up(redraw: fn()) -> Hardware<EspPower, Screen, SharedTouch> {
-    let board = bringup::init();
+/// on the panel. `skip_optional` leaves the touch controller alone.
+pub fn board_up(redraw: fn(), skip_optional: bool) -> Hardware<EspPower, Screen, SharedTouch> {
+    let board = bringup::init(skip_optional);
     Hardware {
         power: EspPower::new(
             board.dsi,
@@ -86,7 +86,7 @@ pub fn board_up(redraw: fn()) -> Hardware<EspPower, Screen, SharedTouch> {
         touch: board.touch,
         fonts,
         #[cfg(feature = "link")]
-        link: || Box::new(link::EspLink::open()),
+        link: || link::EspLink::open().map(|port| Box::new(port) as _),
     }
 }
 

@@ -25,6 +25,7 @@ pub enum Call {
     TouchSleep,
     TouchWake,
     TouchRead,
+    TouchRecover,
     Radio(bool),
     DsiDown,
     DsiUp,
@@ -46,6 +47,8 @@ pub struct FakeHw {
     pub now_us: i64,
     /// How long one light sleep lasts.
     pub sleep_us: i64,
+    /// True: the touch controller does not answer until a recover call works.
+    pub touch_absent: bool,
 }
 
 impl FakeHw {
@@ -98,7 +101,18 @@ impl PowerHw for FakeHw {
     }
 
     fn touch_read(&mut self) -> Outcome {
-        self.call(Call::TouchRead)
+        let read = self.call(Call::TouchRead);
+        if self.touch_absent { FAIL } else { read }
+    }
+
+    fn touch_present(&self) -> bool {
+        !self.touch_absent
+    }
+
+    fn touch_recover(&mut self) -> Outcome {
+        let recovered = self.call(Call::TouchRecover);
+        self.touch_absent = !recovered.ok;
+        recovered
     }
 
     fn radio_enable(&mut self, on: bool) {

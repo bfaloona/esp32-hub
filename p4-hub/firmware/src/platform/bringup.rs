@@ -110,41 +110,124 @@ impl Backlight {
     }
 }
 
-/// The touch controller. The one holder of its driver handle: the input glue
-/// and the power code share this struct, so neither can keep a handle that the
-/// other has replaced.
-pub struct Touch {
+/// What the base hears when the board runs without its touch controller.
+const TOUCH_ABSENT: Outcome = Outcome {
+    ok: false,
+    name: "absent",
+};
+
+/// The touch controller's driver. Dropping it deletes the driver and its bus
+/// device.
+struct Touch {
     handle: esp_lcd_touch_handle_t,
+    io: esp_lcd_panel_io_handle_t,
+}
+
+impl Drop for Touch {
+    fn drop(&mut self) {
+        unsafe {
+            esp_lcd_touch_del(self.handle);
+            esp_lcd_panel_io_del(self.io);
+        }
+    }
+}
+
+/// The touch controller's place on the board: the bus, and the driver if the
+/// controller answered. The one holder of the driver handle.
+struct TouchSlot {
+    bus: i2c_master_bus_handle_t,
+    touch: Option<Touch>,
+    /// True: this boot runs without touch on purpose, and does not look for it.
+    skipped: bool,
 }
 
 /// The touch controller as shared by the input glue and the power code. Both
-/// run on the main task, one at a time.
+/// run on the main task, one at a time. The board runs without the controller
+/// when it does not answer: every call then reports "absent".
 #[derive(Clone)]
-pub struct SharedTouch(Rc<RefCell<Touch>>);
+pub struct SharedTouch(Rc<RefCell<TouchSlot>>);
 
 impl SharedTouch {
+    fn call(&self, f: unsafe extern "C" fn(esp_lcd_touch_handle_t) -> esp_err_t) -> Outcome {
+        match &self.0.borrow().touch {
+            Some(touch) => outcome(unsafe { f(touch.handle) }),
+            None => TOUCH_ABSENT,
+        }
+    }
+
+    pub fn present(&self) -> bool {
+        self.0.borrow().touch.is_some()
+    }
+
     pub fn sleep(&self) -> Outcome {
-        outcome(unsafe { esp_lcd_touch_enter_sleep(self.0.borrow().handle) })
+        self.call(esp_lcd_touch_enter_sleep)
     }
 
     pub fn wake(&self) -> Outcome {
-        outcome(unsafe { esp_lcd_touch_exit_sleep(self.0.borrow().handle) })
+        #[cfg(feature = "fault-test")]
+        {
+            use core::sync::atomic::AtomicU32;
+            use p4_hub_base::fault_test::{FAULT, Fault};
+            static WAKES: AtomicU32 = AtomicU32::new(0);
+            // Leave out the first wake signal, then the third and the fourth.
+            if FAULT == Fault::TouchStuck
+                && matches!(WAKES.fetch_add(1, Ordering::Relaxed), 0 | 2 | 3)
+            {
+                return outcome(ESP_OK);
+            }
+        }
+        self.call(esp_lcd_touch_exit_sleep)
     }
 
     /// Read the controller's data and discard it.
     pub fn read_data(&self) -> Outcome {
-        outcome(unsafe { esp_lcd_touch_read_data(self.0.borrow().handle) })
+        self.call(esp_lcd_touch_read_data)
+    }
+
+    /// Delete the driver, reset the controller by its reset pin and look for
+    /// it again at each address. The reset can move the controller to its
+    /// other address, so the old driver cannot stay.
+    pub fn recover(&self) -> Outcome {
+        let mut slot = self.0.borrow_mut();
+        if slot.skipped {
+            return TOUCH_ABSENT;
+        }
+        slot.touch = None;
+        slot.touch = Touch::probe(slot.bus);
+        match slot.touch {
+            Some(_) => outcome(ESP_OK),
+            None => TOUCH_ABSENT,
+        }
     }
 }
 
 impl TouchPort for SharedTouch {
     fn read(&mut self) -> Option<(u16, u16)> {
-        self.0.borrow_mut().read()
+        self.0.borrow_mut().touch.as_mut()?.read()
     }
 }
 
+/// The bus addresses to ask for the touch controller.
+fn probe_addresses() -> &'static [u32] {
+    #[cfg(feature = "fault-test")]
+    {
+        use core::sync::atomic::AtomicU32;
+        use p4_hub_base::fault_test::{FAULT, Fault};
+        // Two addresses where the board has no part.
+        const NOTHING: &[u32] = &[0x2A, 0x2B];
+        static TRIES: AtomicU32 = AtomicU32::new(0);
+        let tries = TRIES.fetch_add(1, Ordering::Relaxed);
+        if FAULT == Fault::TouchAbsent || (FAULT == Fault::TouchLate && tries < 2) {
+            return NOTHING;
+        }
+    }
+    BOARD.touch.addresses
+}
+
 impl Touch {
-    fn init(bus: i2c_master_bus_handle_t) -> Self {
+    /// Look for the controller at each address. Creating the driver pulses the
+    /// controller's reset pin. None: no address answered.
+    fn probe(bus: i2c_master_bus_handle_t) -> Option<Self> {
         let cfg = esp_lcd_touch_config_t {
             x_max: BOARD.panel.width as u16,
             y_max: BOARD.panel.height as u16,
@@ -152,7 +235,8 @@ impl Touch {
             int_gpio_num: BOARD.touch.int_gpio,
             ..Default::default()
         };
-        for &addr in BOARD.touch.addresses {
+        let addresses = probe_addresses();
+        for &addr in addresses {
             let mut io_cfg = esp_lcd_panel_io_i2c_config_t {
                 dev_addr: addr,
                 control_phase_bytes: 1,
@@ -165,21 +249,20 @@ impl Touch {
             let mut io: esp_lcd_panel_io_handle_t = ptr::null_mut();
             let mut handle: esp_lcd_touch_handle_t = ptr::null_mut();
             unsafe {
-                ok(
-                    "touch io",
-                    esp_lcd_new_panel_io_i2c_v2(bus, &io_cfg, &mut io),
-                );
+                let err = esp_lcd_new_panel_io_i2c_v2(bus, &io_cfg, &mut io);
+                if err != ESP_OK {
+                    log::error!("touch bus device at 0x{addr:02x}: {}", err_name(err));
+                    continue;
+                }
                 if parts::new_touch(BOARD.touch.part, io, &cfg, &mut handle) == ESP_OK {
                     log::info!("{} at 0x{addr:02x}", BOARD.touch.label);
-                    return Touch { handle };
+                    return Some(Touch { handle, io });
                 }
                 esp_lcd_panel_io_del(io);
             }
         }
-        panic!(
-            "{} not found at {:02x?}",
-            BOARD.touch.label, BOARD.touch.addresses
-        );
+        log::error!("{} not found at {addresses:02x?}", BOARD.touch.label);
+        None
     }
 
     /// One touch point, or None when nothing touches the screen.
@@ -378,16 +461,22 @@ fn panel(
 }
 
 /// Bring up the supplies, the touch controller, the backlight and the panel, in
-/// the order of the board maker's C demo.
-pub fn init() -> Board {
+/// the order of the board maker's C demo. The board runs without the touch
+/// controller when it does not answer, or when `skip_touch` says not to look.
+pub fn init(skip_touch: bool) -> Board {
     // The PHY supply is taken in `dsi_up`. The pad supply stays on for the whole
     // run, so its handle is dropped.
     ldo(&BOARD.io_supply);
     let bus = i2c_bus();
-    let touch = SharedTouch(Rc::new(RefCell::new(Touch::init(bus))));
+    let touch = SharedTouch(Rc::new(RefCell::new(TouchSlot {
+        bus,
+        touch: if skip_touch { None } else { Touch::probe(bus) },
+        skipped: skip_touch,
+    })));
     let backlight = Backlight::init();
     // queueQUEUE_TYPE_BINARY_SEMAPHORE is 3.
     let flush_done = FlushDone(unsafe { xQueueGenericCreate(1, 0, 3) });
+    assert!(!flush_done.0.is_null(), "flush semaphore alloc failed");
     let dsi = dsi_up(flush_done);
     Board {
         dsi,

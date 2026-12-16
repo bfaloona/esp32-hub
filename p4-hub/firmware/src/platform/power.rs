@@ -10,9 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
 use p4_hub_base::boot::BootRecord;
-use p4_hub_base::hal::{
-    BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw, ResetClass,
-};
+use p4_hub_base::hal::{BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw, ResetClass};
 
 use super::bringup::{self, Backlight, Dsi, FlushDone, SharedTouch, err_name, outcome};
 
@@ -60,7 +58,11 @@ static mut RECORD: DeepSleepRecord = DeepSleepRecord {
 static mut BOOT_RECORD: MaybeUninit<BootRecord> = MaybeUninit::uninit();
 
 pub fn store_boot_record(record: BootRecord) {
-    unsafe { (&raw mut BOOT_RECORD).cast::<BootRecord>().write_volatile(record) };
+    unsafe {
+        (&raw mut BOOT_RECORD)
+            .cast::<BootRecord>()
+            .write_volatile(record)
+    };
 }
 
 fn wall_us() -> u64 {
@@ -158,6 +160,14 @@ impl PowerHw for EspPower {
 
     fn touch_read(&mut self) -> Outcome {
         self.touch.read_data()
+    }
+
+    fn touch_present(&self) -> bool {
+        self.touch.present()
+    }
+
+    fn touch_recover(&mut self) -> Outcome {
+        self.touch.recover()
     }
 
     fn radio_enable(&mut self, on: bool) {
@@ -311,7 +321,11 @@ pub fn boot_info() -> BootInfo {
         reset_reason: reason,
         reset_name,
         reset_class,
-        prior_record: unsafe { (&raw const BOOT_RECORD).cast::<BootRecord>().read_volatile() },
+        prior_record: unsafe {
+            (&raw const BOOT_RECORD)
+                .cast::<BootRecord>()
+                .read_volatile()
+        },
         wake_source: wake_cause_name(cause),
         deep_wake,
     }

@@ -98,6 +98,10 @@ pub trait PowerHw {
     fn touch_wake(&mut self) -> Outcome;
     /// One touch read, to check that the controller answers.
     fn touch_read(&mut self) -> Outcome;
+    /// False: the board runs without its touch controller.
+    fn touch_present(&self) -> bool;
+    /// Reset the touch controller and look for it again. Ok: it answers.
+    fn touch_recover(&mut self) -> Outcome;
     /// Let the radio chip run, or hold it off.
     fn radio_enable(&mut self, on: bool);
     /// Tear down the panel's video chain and release its supply.

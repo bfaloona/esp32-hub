@@ -21,6 +21,22 @@ use crate::hal::{BootInfo, Outcome, PanelCmd, PowerHw};
 const SLEEP_OUT_WAIT_MS: u32 = 120;
 const SLEEP_IN_WAIT_MS: u32 = 5;
 
+/// The touch controller ignores a wake that comes too soon after its sleep
+/// command, and then stays asleep: on the board every wake up to 15 ms after
+/// the command failed, and every wake from 20 ms on worked (research RT-18,
+/// display firmware fault recovery, item PW-5).
+const TOUCH_MIN_ASLEEP_US: i64 = 50_000;
+/// How often the touch controller is asked whether it still answers, and how
+/// soon after a wake, a failed read or a failed search.
+const TOUCH_CHECK_US: i64 = 1_000_000;
+const TOUCH_CHECK_AFTER_WAKE_US: i64 = 50_000;
+const TOUCH_RECHECK_US: i64 = 100_000;
+const TOUCH_SEARCH_US: i64 = 10_000_000;
+/// Failed reads in a row before the wake signal is sent again, and before the
+/// controller is reset and looked for again.
+const TOUCH_FAILS_TO_WAKE: u32 = 3;
+const TOUCH_FAILS_TO_RESET: u32 = 6;
+
 /// The radio chip's short name for log lines.
 fn radio_key() -> &'static str {
     BOARD.radio.as_ref().map_or("radio", |r| r.key)
@@ -52,6 +68,12 @@ pub struct Power<H: PowerHw> {
     dsi_up: bool,
     brightness: u32,
     pub parts: Parts,
+    /// When the touch controller got its sleep command.
+    touch_slept_us: i64,
+    /// When `poll` next asks the touch controller, and how many reads in a row
+    /// have failed.
+    touch_check_us: i64,
+    touch_fails: u32,
 }
 
 impl<H: PowerHw> Power<H> {
@@ -62,6 +84,9 @@ impl<H: PowerHw> Power<H> {
             dsi_up: true,
             brightness: 100,
             parts: Parts::default(),
+            touch_slept_us: 0,
+            touch_check_us: 0,
+            touch_fails: 0,
         }
     }
 
@@ -144,7 +169,10 @@ impl<H: PowerHw> Power<H> {
             return;
         }
         let err = self.hw.touch_sleep();
+        // Also after a failed command: the controller's state is then not
+        // known, and the wake signal and the checks after it put it right.
         self.parts.touch_asleep = true;
+        self.touch_slept_us = self.hw.now_us();
         log::info!(target: "power", "touch sleep: {err}");
     }
 
@@ -152,10 +180,82 @@ impl<H: PowerHw> Power<H> {
         if !self.parts.touch_asleep {
             return;
         }
+        let asleep_us = self.hw.now_us() - self.touch_slept_us;
+        if asleep_us < TOUCH_MIN_ASLEEP_US {
+            self.hw
+                .delay_ms(((TOUCH_MIN_ASLEEP_US - asleep_us + 999) / 1000) as u32);
+        }
         let err = self.hw.touch_wake();
         let read = self.hw.touch_read();
         self.parts.touch_asleep = false;
+        // One good read is not proof: `poll` asks again over the next second.
+        self.touch_fails = 0;
+        self.touch_check_us = self.hw.now_us() + TOUCH_CHECK_AFTER_WAKE_US;
         log::info!(target: "power", "touch wake: {err}, first read {read}");
+    }
+
+    /// Call from the main loop. While the touch controller should be awake,
+    /// ask it now and then whether it answers. If it stops: send the wake
+    /// signal again, then reset it and look for it again. A board that started
+    /// without its touch controller looks for it again here too. Touch is how
+    /// a user wakes the screen, so it must not stay lost.
+    pub fn poll(&mut self, now_us: i64) {
+        if self.parts.touch_asleep || now_us < self.touch_check_us {
+            return;
+        }
+        if !self.hw.touch_present() {
+            let found = self.hw.touch_recover();
+            if found.ok {
+                log::info!(target: "power", "touch: found");
+            }
+            self.touch_check_us = now_us
+                + if found.ok {
+                    TOUCH_CHECK_US
+                } else {
+                    TOUCH_SEARCH_US
+                };
+            return;
+        }
+        if self.hw.touch_read().ok {
+            if self.touch_fails > 0 {
+                log::info!(target: "power", "touch: answers again after {} failed reads", self.touch_fails);
+            }
+            self.touch_fails = 0;
+            self.touch_check_us = now_us + TOUCH_CHECK_US;
+            return;
+        }
+        self.touch_fails += 1;
+        self.touch_check_us = now_us + TOUCH_RECHECK_US;
+        if self.touch_fails == TOUCH_FAILS_TO_WAKE {
+            let err = self.hw.touch_wake();
+            log::warn!(target: "power", "touch: {TOUCH_FAILS_TO_WAKE} reads failed, wake signal sent again: {err}");
+        } else if self.touch_fails >= TOUCH_FAILS_TO_RESET {
+            let err = self.hw.touch_recover();
+            log::warn!(target: "power", "touch: {} reads failed, reset and looked for again: {err}", self.touch_fails);
+            self.touch_fails = 0;
+        }
+    }
+
+    /// The wake of the touch controller alone, for the fault test.
+    #[cfg(feature = "fault-test")]
+    pub fn touch_wake_now(&mut self) {
+        self.touch_wake();
+    }
+
+    /// One sleep and wake of the touch controller for the touch cycle test:
+    /// asleep for `gap_ms`, then `reads` reads `read_gap_ms` apart. Returns how
+    /// many reads failed.
+    #[cfg(feature = "fault-test")]
+    pub fn touch_cycle(&mut self, gap_ms: u32, reads: u32, read_gap_ms: u32) -> u32 {
+        self.touch_sleep();
+        self.hw.delay_ms(gap_ms);
+        self.touch_wake();
+        let mut failed = 0;
+        for _ in 0..reads {
+            self.hw.delay_ms(read_gap_ms);
+            failed += u32::from(!self.hw.touch_read().ok);
+        }
+        failed
     }
 
     /// Hold the radio chip off.
@@ -373,6 +473,7 @@ mod tests {
         assert_eq!(
             take(&mut p),
             vec![
+                Call::Delay(50),
                 Call::TouchWake,
                 Call::TouchRead,
                 Call::Panel(PanelCmd::SleepOut),
@@ -384,6 +485,117 @@ mod tests {
         );
         assert!(p.screen_live());
         assert_eq!(p.parts, Parts::default());
+    }
+
+    #[test]
+    fn a_wake_waits_until_the_touch_controller_has_been_asleep_long_enough() {
+        let mut p = power();
+        p.touch_sleep();
+        p.hw_mut().now_us += 20_000;
+        take(&mut p);
+        p.restore("test", 0);
+        assert_eq!(take(&mut p)[..2], [Call::Delay(30), Call::TouchWake]);
+
+        p.touch_sleep();
+        p.hw_mut().now_us += 50_000;
+        take(&mut p);
+        p.restore("test", 0);
+        assert_eq!(take(&mut p)[0], Call::TouchWake, "no wait after 50 ms");
+    }
+
+    /// Run `poll` every 10 ms for `ms`, and return the hardware calls.
+    fn poll_for(p: &mut Power<FakeHw>, ms: i64) -> alloc::vec::Vec<Call> {
+        for _ in 0..ms / 10 {
+            p.hw_mut().now_us += 10_000;
+            let now = p.hw().now_us();
+            p.poll(now);
+        }
+        take(p)
+    }
+
+    #[test]
+    fn poll_asks_the_touch_controller_once_a_second_and_soon_after_a_wake() {
+        let mut p = power();
+        assert_eq!(
+            poll_for(&mut p, 2000),
+            vec![Call::TouchRead, Call::TouchRead]
+        );
+        p.touch_sleep();
+        take(&mut p);
+        assert_eq!(poll_for(&mut p, 3000), vec![], "asleep: not asked");
+        p.restore("test", 0);
+        take(&mut p);
+        assert_eq!(
+            poll_for(&mut p, 60),
+            vec![Call::TouchRead],
+            "50 ms after the wake"
+        );
+    }
+
+    #[test]
+    fn three_failed_reads_send_the_wake_signal_again() {
+        let mut p = power();
+        p.hw_mut().fail.push(Call::TouchRead);
+        let calls = poll_for(&mut p, 250);
+        assert_eq!(
+            calls,
+            vec![
+                Call::TouchRead,
+                Call::TouchRead,
+                Call::TouchRead,
+                Call::TouchWake
+            ]
+        );
+        p.hw_mut().fail.clear();
+        assert_eq!(poll_for(&mut p, 100), vec![Call::TouchRead]);
+        assert_eq!(
+            poll_for(&mut p, 1000),
+            vec![Call::TouchRead],
+            "back to once a second"
+        );
+    }
+
+    #[test]
+    fn six_failed_reads_reset_the_touch_controller() {
+        let mut p = power();
+        p.hw_mut().fail.push(Call::TouchRead);
+        let calls = poll_for(&mut p, 550);
+        assert_eq!(calls.iter().filter(|c| **c == Call::TouchRead).count(), 6);
+        assert_eq!(calls.last(), Some(&Call::TouchRecover));
+        assert_eq!(
+            calls.iter().filter(|c| **c == Call::TouchWake).count(),
+            1,
+            "the wake signal came first"
+        );
+    }
+
+    #[test]
+    fn a_board_without_touch_looks_for_it_every_ten_seconds_and_goes_on_when_it_is_found() {
+        let mut p = power();
+        p.hw_mut().touch_absent = true;
+        p.hw_mut().fail.push(Call::TouchRecover);
+        assert_eq!(
+            poll_for(&mut p, 25_000),
+            vec![Call::TouchRecover, Call::TouchRecover, Call::TouchRecover]
+        );
+        p.hw_mut().fail.clear();
+        assert_eq!(
+            poll_for(&mut p, 10_000)[..2],
+            [Call::TouchRecover, Call::TouchRead]
+        );
+        assert!(p.hw().touch_present());
+    }
+
+    #[test]
+    fn sleep_and_wake_on_a_board_without_touch_do_not_stop_the_screen() {
+        let mut p = power();
+        p.hw_mut().touch_absent = true;
+        p.hw_mut().fail.extend([Call::TouchSleep, Call::TouchWake]);
+        p.panel_sleep();
+        p.touch_sleep();
+        p.restore("test", 0);
+        assert!(p.screen_live());
+        assert_eq!(take(&mut p).last(), Some(&Call::Backlight(100)));
     }
 
     #[test]
@@ -481,6 +693,7 @@ mod tests {
                 Call::Dfs(false),
                 Call::Radio(true),
                 Call::DsiUp,
+                Call::Delay(50),
                 Call::TouchWake,
                 Call::TouchRead,
                 // No panel command: the rebuilt panel starts awake.

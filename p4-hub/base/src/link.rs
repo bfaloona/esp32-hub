@@ -34,6 +34,19 @@ impl<P: LinkPort + ?Sized> LinkPort for Box<P> {
     }
 }
 
+/// A port with nothing behind it, for a board that runs without its link.
+pub struct NoPort;
+
+impl LinkPort for NoPort {
+    fn read(&mut self, _buf: &mut [u8]) -> usize {
+        0
+    }
+
+    fn write(&mut self, _bytes: &[u8]) {}
+
+    fn wait_sent(&mut self) {}
+}
+
 pub struct Link<P: LinkPort> {
     port: P,
     reader: LineReader,
@@ -208,6 +221,7 @@ mod tests {
             assert_eq!(
                 calls,
                 vec![
+                    Call::Delay(50),
                     Call::TouchWake,
                     Call::TouchRead,
                     Call::Panel(PanelCmd::SleepOut),
