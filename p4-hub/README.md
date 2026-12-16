@@ -190,7 +190,7 @@ Calls an app has (`Base` in `base/src/app.rs`):
 
 Limits: with the cargo feature `link`, the low state lowers the clock but the chip does not sleep (a UART loses bytes in a sleep). The test builds (`frame-test`, `power-test`, `fault-test`, `radio-test`) hold the board awake, so they do not dim.
 
-To see it: flash a normal build, open a serial monitor and wait. The log shows `idle: dimmed`, `idle: screen off` and `idle: low state` at 30 s, 2 min and 2 min 10 s. A touch then logs `idle: a touch ends ..., seen by the interrupt line` (or `a timed read` when only the fallback found the finger), and `returned from idle ...: screen drawn N ms after wake`.
+To see it: flash a normal build, open a serial monitor and wait. The log shows `idle: dimmed`, `idle: screen off` and `idle: low state` at 30 s, 2 min and 2 min 10 s. A touch then logs `returned from idle ...: screen drawn N ms after wake`, and `idle: a touch ended ..., seen by the interrupt line` (or `a timed read` when only the fallback found the finger).
 
 ### Power test
 
@@ -249,7 +249,7 @@ Flash a normal build afterward (`scripts/build.sh`, `scripts/flash.sh PORT`).
 |---|---|
 | The main task hangs (a loop that never ends, or a wait that never returns) | The task watchdog resets the chip after 5 s. The next boot logs `reset reason 6 (task watchdog)`. The main loop feeds the watchdog; so does the flush, once a second, while a long draw runs. |
 | An LVGL assert, a Rust panic, an abort | The chip resets. The next boot logs `reset reason 4 (panic)`. |
-| The touch controller does not answer at start | The board runs without touch and looks for the controller again every 10 s. |
+| The touch controller does not answer at start | The board runs without touch and looks for the controller again every 10 s. Until it answers, the idle policy stops at the dimmed state: a dark screen would have nothing to wake it. |
 | The touch controller stops answering while it must be awake | After 3 failed reads the wake signal goes out again. After 6 the controller is reset and looked for at both addresses. |
 | The font partition holds no valid font file (empty, cut short, a changed byte, another format version) | The log names the reason, and the board runs with the fonts in the image. |
 | The link's UART does not open (feature `link`) | The board runs without the link. |

@@ -33,6 +33,7 @@ The policy is base logic (`p4-hub/base/src/idle.rs`) with host tests. The main l
 - The base tells the app about each state change (`App::power_changed`).
 - Brightness returns to its value from before the dim.
 - The swallowed touch: the touch that wakes the screen must not press a button that the user cannot see. The base drops that touch until the finger lifts.
+- A board whose touch controller does not answer stops at the dimmed state. A dark screen would stay dark until a power cycle, because a touch is the only way back in a build without the link. A host test covers this; no board ran it.
 
 ### Why the touch controller stays awake
 
@@ -72,7 +73,7 @@ Hold-all-pads (FT-6, `gpio_force_hold_all` before deep sleep): the code is in th
 
 Logs: `local/display-fw-2-3-4/s3/` (not in git).
 
-Normal build, nobody at the board (`normal-2-idle.log`):
+Normal build, nobody at the board (`normal-3-idle.log`):
 
 ```
 touch: interrupt line on gpio42 armed, rest level 1
@@ -82,41 +83,39 @@ power: idle: low state after 10 s with the screen off
 pm: Frequency switching config: CPU_MAX: 360, APB_MAX: 90, APB_MIN: 40, Light sleep: ENABLED
 ```
 
-The three lines came 30.9, 121.0 and 131.0 s after reset. No return is in this log: only a touch ends the low state in a normal build.
+The three lines came 31.0, 120.9 and 131.0 s after reset. No return is in this log: only a touch ends the low state in a normal build.
 
-Power test build (`ptest-3.log` for steps 0 to 10, `ptest-4.log` for steps 11 to 13). Steps 9 to 11 run the idle policy with short times (dim after 2 s, off after 4 s, low after 2 s more) and end it with a stand-in for a touch.
+Power test build, one full run on the final code (`ptest-5.log`). Steps 9 to 11 run the idle policy with short times (dim after 2 s, off after 4 s, low after 2 s more) and end it with a stand-in for a touch.
 
 ```
 power: test: step 9 (idle policy to screen off)
 power: idle: dimmed to 10 after 2 s without a touch
 power: idle: screen off after 4 s without a touch
 power: test: state idle policy to screen off held for 6 s
-power: idle: a touch ends screen off, seen by the interrupt line
 power: returned from idle screen off: screen drawn 172 ms after wake (redraw 51 ms)
+power: idle: a touch ended screen off, seen by the interrupt line
 power: test: step 10 (idle policy to the low state)
 power: idle: low state after 2 s with the screen off
 power: test: state idle policy to the low state held for 6 s
-power: idle: a touch ends low, seen by the interrupt line
 power: dsi up in 157 ms
-power: returned from idle low: screen drawn 219 ms after wake (redraw 54 ms)
-power: low state for 6556 ms: asleep 6535 ms, awake 4 ms at the idle clock and 16 ms at the full clock, 27 sleeps, 0 refused; sleep off: ESP_OK
+power: returned from idle low: screen drawn 213 ms after wake (redraw 53 ms)
+power: low state for 6556 ms: 6534 ms in the sleep mode (27 sleeps, 0 refused), awake 4 ms at the idle clock and 16 ms at the full clock; sleep off: ESP_OK
+power: idle: a touch ended low, seen by the interrupt line
 power: test: step 11 (idle policy to the low state with the C6 on)
 power: state=low (clock kept, no sleep) [...] c6_off: false, dfs: false, auto_sleep: false
-power: returned from idle low: screen drawn 211 ms after wake (redraw 54 ms)
+power: returned from idle low: screen drawn 210 ms after wake (redraw 54 ms)
 power: test: step 12 (low state with the touch line's wake level at rest)
-power: low state for 5982 ms: 5323 ms in the sleep mode (0 sleeps, 1872 refused), awake 1 ms at the idle clock and 658 ms at the full clock; sleep off: ESP_OK
+power: low state for 5982 ms: 5320 ms in the sleep mode (0 sleeps, 1872 refused), awake 1 ms at the idle clock and 660 ms at the full clock; sleep off: ESP_OK
 power: test: step 13 (deep sleep)
-power: returned from deep sleep: screen drawn 3381 ms after the timer fired
+power: returned from deep sleep: screen drawn 3324 ms after the timer fired
 power: deep sleep kept: brightness 40, radio wanted false
 ```
 
-The step 10 line is from the run before the line's wording changed; the firmware now prints `6535 ms in the sleep mode (27 sleeps, 0 refused)`.
-
 - Step 10: in 6.6 s the chip slept 27 times and was awake for 20 ms. That is one sleep for each 250 ms wait of the main loop.
 - Step 12 is the control for the wake source. The test sets the touch line's wake level to the level the line rests at, so the wake is always there. The chip then refused all 1872 sleeps. This shows that the level on GPIO42 reaches the chip's wake logic. In this step the log's time stamps ran about 4 s ahead of the real time: ESP-IDF steps the tick count for each sleep it tries.
-- The earlier states (steps 0 to 8) against the figures from before this work: 181, 50, 51, 170, 176, 176, 218, 231, 178 and 215 ms now; 181, 50, 50, 170, 176, 178, 220, 234, 178 and 215 ms before. The link self-test passed 9 of 9.
+- The earlier states (steps 0 to 8) against the figures from before this work: 181, 50, 50, 171, 176, 176, 218, 231, 178 and 216 ms now; 181, 50, 50, 170, 176, 178, 220, 234, 178 and 215 ms before. The link self-test passed 9 of 9.
 - The frame time did not change: `render_avg_ms` 45.1 in three runs (44.9 before), 107 frames in 5 s, and the flush total 230.8 ms in both.
-- The boot did not get slower: app start to a drawn screen took 2548 to 2551 ms (2562 to 2567 ms before).
+- The boot did not get slower: app start to a drawn screen took 2547 to 2565 ms (2562 to 2567 ms before).
 
 ### What the stand-in for a touch skips
 
@@ -136,7 +135,7 @@ So touch wake is not proved by a finger. The finger test is the first check on t
 | The policy's logic: times, keep-awake, the swallowed touch, brightness back | Host tests against the fake hardware (`idle.rs`, `power.rs`, `power_test.rs`) | Strong for the logic |
 | The normal build dims, turns the screen off and enters the low state by itself | The three `idle:` lines at the three times, with nobody at the board | Strong that the firmware acts; the glass was not seen (ME-7, look at the screen) |
 | The screen comes back from screen off | The return line after a stand-in touch, 172 ms | Medium: see "What the stand-in for a touch skips" |
-| The screen comes back from the low state | The return line after a stand-in touch, 219 ms | Medium, for the same reason |
+| The screen comes back from the low state | The return line after a stand-in touch, 213 ms | Medium, for the same reason |
 | The chip sleeps in the low state | The profiling counters: 6535 of 6556 ms in the sleep mode, 27 sleeps, 0 refused | Strong that the chip entered light sleep; the current is not measured (ME-1, current per state) |
 | The clock is at 40 MHz between the sleeps | The counters put the awake time at the idle clock (4 ms) and at the full clock (16 ms) | Medium: a counter, not a clock reading |
 | The level on the touch line reaches the wake logic | Step 12: 0 sleeps, 1872 refused with the wake level at rest | Strong for the pin; says nothing about the controller |
@@ -376,8 +375,8 @@ The states of the idle policy (2026-12-16). In all of them the C6 is off and the
 | Active, backlight 100 % | About 0.51 to 0.93 A, plus the parts not counted | Not asleep | Not asleep | The "Full on" row less the C6 (10 to 21 mA) |
 | Dimmed to 10 % | About 0.17 to 0.25 A | A touch | No wait: brightness only | The "Dimmed" row less the C6 |
 | Screen off | About 30 to 39 mA, plus the parts not counted | A touch (interrupt line, or the read every 250 ms) | 172 ms (stand-in touch) | The "Backlight off, panel asleep" row less the C6; the lower end has the GT911 in Green mode (3.3 mA) |
-| Low state | About 4 to 13 mA | A touch, the same two ways; each sleep also ends by a timer after 250 ms at most | 219 ms (stand-in touch) | The light sleep row plus the GT911 in Green mode (about 2.5 mA at 5 V) or scanning (about 6 mA) |
-| Low state with the radio chip on | About 43 to 60 mA, more while a radio is in use | The same | 211 ms (stand-in touch) | The "Backlight off, panel asleep" row: the clock stays at 360 MHz and the C6 runs |
+| Low state | About 4 to 13 mA | A touch, the same two ways; each sleep also ends by a timer after 250 ms at most | 213 ms (stand-in touch) | The light sleep row plus the GT911 in Green mode (about 2.5 mA at 5 V) or scanning (about 6 mA) |
+| Low state with the radio chip on | About 43 to 60 mA, more while a radio is in use | The same | 210 ms (stand-in touch) | The "Backlight off, panel asleep" row: the clock stays at 360 MHz and the C6 runs |
 
 ## Board draw by part
 
@@ -493,7 +492,7 @@ A USB power meter between the 5 V supply and the board is enough for most of the
 | ME-6 | A wake by GPIO9 low (J11 pin 5 to ground) and by a byte on J2, in light sleep and in deep sleep | Proves the two wake paths that only the timer proved so far |
 | ME-7 | Look at the screen through one power test run, and leave a normal build alone for 3 minutes | Proves each return shows the picture, not only that the redraw finished, and that the screen dims at 30 s and goes dark at 2 min |
 | ME-8 | The voltage on `VDDPST_5` (capacitor C60) at power-on before the app starts, and in deep sleep | Shows when the link UART pins are at 3.3 V, and so when the S3 may drive its TX pin high |
-| ME-9 | Finger wake with the screen off, with a normal build and a serial monitor. Let the board idle for 2 min (screen off) and touch it. Let it idle for 2 min 15 s (low state) and touch it. Read the `idle: a touch ends ...` line each time. | `seen by the interrupt line` proves the GT911 moves its line with the screen off. `seen by a timed read` means only the 250 ms read found the finger. No line and a dark screen means touch wake does not work. Needs no meter. |
+| ME-9 | Finger wake with the screen off, with a normal build and a serial monitor. Let the board idle for 2 min (screen off) and touch it. Let it idle for 2 min 15 s (low state) and touch it. Read the `idle: a touch ended ...` line each time. | `seen by the interrupt line` proves the GT911 moves its line with the screen off. `seen by a timed read` means only the 250 ms read found the finger. No line and a dark screen means touch wake does not work. Needs no meter. |
 
 ## Features that remain
 
