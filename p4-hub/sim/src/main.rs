@@ -1,5 +1,5 @@
 //! Mac simulator for the display board UI (RT-6 proof P-4). It runs the same
-//! `ui.rs` as the board build, on LVGL 9.5 through lv_bevy_ecs, at 1024x600.
+//! demo app as the board build, on LVGL 9.5 through lv_bevy_ecs, at 1024x600.
 //!
 //! Usage:
 //!   p4-hub-sim                 open a window; the mouse is the finger
@@ -7,9 +7,8 @@
 //!   p4-hub-sim --drag-test     time a scripted drag on the Read page
 //! Fonts for the Scripts page come from `p4-hub/fonts/fonts.bin` (see ../README.md).
 
-#[path = "../../firmware/src/ui.rs"]
-mod ui;
-
+use p4_hub_base::fonts::FontBlob;
+use p4_hub_demo as ui;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -83,10 +82,10 @@ impl log::Log for StderrLogger {
     fn flush(&self) {}
 }
 
-fn fonts() -> Option<ui::FontBlob> {
+fn fonts() -> Option<FontBlob> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/fonts.bin");
     let bytes = std::fs::read(path).ok()?;
-    ui::FontBlob::parse(Box::leak(bytes.into_boxed_slice()))
+    FontBlob::parse(Box::leak(bytes.into_boxed_slice()))
 }
 
 /// Runs LVGL timers for `ms` of wall time.

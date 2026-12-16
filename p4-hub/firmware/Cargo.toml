@@ -17,6 +17,7 @@ power-test = []
 
 [dependencies]
 p4-hub-base = { path = "../base" }
+p4-hub-demo = { path = "../demo" }
 # The link protocol, shared with the core board firmware.
 hub-link = { path = "../../crates/hub-link" }
 esp-idf-svc = { version = "0.54", features = ["critical-section"] }

@@ -8,7 +8,6 @@ mod board;
 mod power;
 #[cfg(feature = "power-test")]
 mod power_test;
-mod ui;
 
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -23,6 +22,8 @@ use lv_bevy_ecs::{
     support::LvRgb565,
 };
 use p4_hub_base::board::BOARD;
+use p4_hub_base::fonts::FontBlob;
+use p4_hub_demo as ui;
 
 const HOR_RES: usize = BOARD.panel.width as usize;
 const VER_RES: usize = BOARD.panel.height as usize;
@@ -170,7 +171,7 @@ fn link_poll(reader: &mut link::LineReader, power: &mut power::Power) {
 }
 
 /// Maps the font blob that `espflash write-bin` put in the unused ota_1 partition.
-fn font_blob() -> Option<ui::FontBlob> {
+fn font_blob() -> Option<FontBlob> {
     unsafe {
         let part = esp_partition_find_first(
             esp_partition_type_t_ESP_PARTITION_TYPE_APP,
@@ -196,7 +197,7 @@ fn font_blob() -> Option<ui::FontBlob> {
             return None;
         }
         // Mapped for the whole run.
-        ui::FontBlob::parse(core::slice::from_raw_parts(data.cast::<u8>(), size))
+        FontBlob::parse(core::slice::from_raw_parts(data.cast::<u8>(), size))
     }
 }
 

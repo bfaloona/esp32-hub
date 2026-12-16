@@ -17,6 +17,8 @@ embedded-graphics = "0.8"
 embedded-graphics-simulator = { version = "0.8", default-features = false }
 log = "0.4"
 lv_bevy_ecs = { version = "0.12.0", default-features = false, features = ["rust-alloc"] }
+p4-hub-base = { path = "../base" }
+p4-hub-demo = { path = "../demo" }
 
 [profile.dev.package.lightvgl-sys]
 opt-level = 2

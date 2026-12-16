@@ -1,5 +1,4 @@
-//! The demo UI, shared by the board build and the Mac simulator
-//! (`p4-hub/sim` includes this file by path).
+//! The demo UI, shared by the board build and the Mac simulator.
 //!
 //! Pages: Controls (the touch demo), Read (RT-6 proofs P-2, P-3, P-5: a long
 //! wrapped text with touch scroll and an auto-scroll timing test) and Scripts
@@ -19,6 +18,7 @@ use lv_bevy_ecs::{
     sys,
     widgets::{Button, Label, Obj, RawObj, Slider, Switch, Wdg},
 };
+use p4_hub_base::fonts::FontBlob;
 
 /// What the UI needs from the platform it runs on.
 #[derive(Clone, Copy)]
@@ -30,30 +30,6 @@ pub struct Platform {
     pub mem_report: fn() -> String,
     /// Flush figures since the last call (time spent pushing pixels), then reset.
     pub flush_report: fn() -> String,
-}
-
-/// TrueType fonts by name, as packed by `local/p4-fonts/tools/build_fonts.py`.
-pub struct FontBlob(pub Vec<(String, &'static [u8])>);
-
-impl FontBlob {
-    /// Parses the "P4FT" blob: u32 count, then (u32 offset, u32 size, 16-byte name) each.
-    pub fn parse(blob: &'static [u8]) -> Option<Self> {
-        if blob.len() < 8 || &blob[..4] != b"P4FT" {
-            return None;
-        }
-        let u32_at = |i: usize| u32::from_le_bytes(blob[i..i + 4].try_into().unwrap()) as usize;
-        let count = u32_at(4);
-        let mut fonts = Vec::new();
-        for n in 0..count {
-            let e = 8 + n * 24;
-            let (off, len) = (u32_at(e), u32_at(e + 4));
-            let name = String::from_utf8_lossy(&blob[e + 8..e + 24])
-                .trim_end_matches('\0')
-                .to_string();
-            fonts.push((name, blob.get(off..off + len)?));
-        }
-        Some(FontBlob(fonts))
-    }
 }
 
 const TEXT: u32 = 0xe8e8e8;
