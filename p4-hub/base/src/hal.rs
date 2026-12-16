@@ -143,6 +143,23 @@ pub struct BootInfo {
     pub deep_wake: Option<DeepWake>,
 }
 
+/// What the radio proof found (cargo feature `radio-test`). A count of None:
+/// that scan did not run or failed.
+#[cfg(feature = "radio-test")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RadioProof {
+    /// The radio chip answered on its bus.
+    pub answered: bool,
+    /// Networks in one Wi-Fi scan.
+    pub wifi_networks: Option<u32>,
+    /// The access point was up for the whole window.
+    pub wifi_sent: bool,
+    /// Advertisers in one BLE scan.
+    pub ble_advertisers: Option<u32>,
+    /// The advertisement was up for the whole window.
+    pub ble_sent: bool,
+}
+
 /// The hardware under the power state machine. Each method does one thing and
 /// keeps no policy: order, state and log lines belong to `power::Power`.
 pub trait PowerHw {
@@ -171,6 +188,17 @@ pub trait PowerHw {
     fn touch_recover(&mut self) -> Outcome;
     /// Let the radio chip run, or hold it off.
     fn radio_enable(&mut self, on: bool);
+    /// The level on the radio chip's enable pin, read back from the pad.
+    /// None: the board has no such pin.
+    fn radio_enable_level(&self) -> Option<bool>;
+    /// Start the radio proof on a thread of its own: reach the radio chip,
+    /// scan once with each radio, then send with both for `window_s`. The
+    /// radio chip must run already.
+    #[cfg(feature = "radio-test")]
+    fn radio_proof_start(&mut self, window_s: u32) -> Outcome;
+    /// The result, once: None while the proof runs.
+    #[cfg(feature = "radio-test")]
+    fn radio_proof_poll(&mut self) -> Option<RadioProof>;
     /// Tear down the panel's video chain and release its supply.
     fn dsi_down(&mut self);
     fn dsi_up(&mut self);

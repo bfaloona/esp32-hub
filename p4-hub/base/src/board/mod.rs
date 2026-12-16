@@ -123,6 +123,20 @@ pub struct Radio {
     pub key: &'static str,
     /// High lets the chip run; low holds it off.
     pub enable_gpio: i32,
+    /// The bus to the chip.
+    pub sdio: Sdio,
+}
+
+/// An SDIO bus as the board wires it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sdio {
+    /// The chip's SDIO host that the pins belong to.
+    pub slot: u8,
+    pub clock_khz: u32,
+    pub clk_gpio: i32,
+    pub cmd_gpio: i32,
+    /// D0 to D3. The count is the bus width.
+    pub data_gpios: [i32; 4],
 }
 
 /// The UART of the optional link to the LoRa add-on.

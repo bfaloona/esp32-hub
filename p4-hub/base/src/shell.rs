@@ -617,6 +617,8 @@ impl<P: Sys> Shell<P> {
         #[cfg(feature = "power-test")]
         let mut test =
             crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.keep.tag));
+        #[cfg(feature = "radio-test")]
+        let mut radio_test = crate::radio_test::RadioTest::new(now_us());
         #[cfg(feature = "fault-test")]
         let mut fault_test = crate::fault_test::FaultTest::new(now_us(), &record);
 
@@ -657,6 +659,8 @@ impl<P: Sys> Shell<P> {
                 &mut link,
                 &mut idle.borrow_mut(),
             );
+            #[cfg(feature = "radio-test")]
+            radio_test.tick(now_us(), &mut power.borrow_mut(), &mut idle.borrow_mut());
             #[cfg(feature = "fault-test")]
             if let Some(fault) = fault_test.due(now_us()) {
                 make_fault::<P, H>(

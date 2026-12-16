@@ -5,6 +5,8 @@ mod bringup;
 mod link;
 mod parts;
 mod power;
+#[cfg(feature = "radio-test")]
+mod radio;
 
 use core::ffi::CStr;
 use core::ptr;

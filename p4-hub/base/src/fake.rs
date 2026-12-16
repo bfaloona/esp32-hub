@@ -32,10 +32,15 @@ pub enum Call {
     Dfs(bool),
     AutoSleep(AutoSleep),
     TouchStandIn(u32),
+    /// The radio proof started with this window in seconds.
+    RadioProof(u32),
     Redraw,
     ArmLightSleep(u32),
     LightSleep,
-    ArmDeepSleep { secs: u32, keep: DeepKeep },
+    ArmDeepSleep {
+        secs: u32,
+        keep: DeepKeep,
+    },
     DisarmSleep,
     FlushConsole,
 }
@@ -56,6 +61,9 @@ pub struct FakeHw {
     pub wake_line_fails: bool,
     /// True: the light sleep ends by another source than the timer.
     pub woken_by_line: bool,
+    /// What the radio proof reports at the next poll.
+    #[cfg(feature = "radio-test")]
+    pub radio_proof: Option<crate::hal::RadioProof>,
 }
 
 impl FakeHw {
@@ -137,6 +145,23 @@ impl PowerHw for FakeHw {
 
     fn radio_enable(&mut self, on: bool) {
         self.call(Call::Radio(on));
+    }
+
+    fn radio_enable_level(&self) -> Option<bool> {
+        self.calls.iter().rev().find_map(|call| match call {
+            Call::Radio(on) => Some(*on),
+            _ => None,
+        })
+    }
+
+    #[cfg(feature = "radio-test")]
+    fn radio_proof_start(&mut self, window_s: u32) -> Outcome {
+        self.call(Call::RadioProof(window_s))
+    }
+
+    #[cfg(feature = "radio-test")]
+    fn radio_proof_poll(&mut self) -> Option<crate::hal::RadioProof> {
+        self.radio_proof.take()
     }
 
     fn dsi_down(&mut self) {

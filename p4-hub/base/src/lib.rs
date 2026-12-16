@@ -25,6 +25,8 @@ pub mod link;
 pub mod power;
 #[cfg(feature = "power-test")]
 pub mod power_test;
+#[cfg(feature = "radio-test")]
+pub mod radio_test;
 #[cfg(feature = "lvgl")]
 pub mod shell;
 

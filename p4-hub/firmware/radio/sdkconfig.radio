@@ -1,0 +1,40 @@
+# Settings of the radio proof (`build.sh --features radio-test`). build.sh adds
+# this file to sdkconfig.defaults for that build only: a normal build has no
+# radio code.
+#
+# The radio is an ESP32-C6 on SDIO that runs Espressif's esp-hosted firmware.
+# The P4 has no radio, so Wi-Fi calls go through esp_wifi_remote and BLE uses
+# the NimBLE host with the C6 as its controller.
+
+# The chip on the other end of the bus.
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+
+# The bus and its pins, as the board module has them (board V1.1 and later).
+# esp-hosted takes them from here; the radio proof compares them with the
+# board module before its first call and stops on a difference.
+CONFIG_ESP_HOSTED_P4_DEV_BOARD_NONE=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=40000
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=18
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=19
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=17
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=16
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=15
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=14
+# The C6's enable pin: esp-hosted pulses it to restart the C6 at each start
+# of the bus. The component's default (54) is not wired to the C6 here.
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=32
+CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+# The receive mode the C6 firmware uses by default.
+CONFIG_ESP_HOSTED_SDIO_OPTIMIZATION_RX_STREAMING_MODE=y
+
+# BLE: the NimBLE host on the P4, no controller on the P4, HCI through
+# esp-hosted to the controller in the C6.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_CONTROLLER_DISABLED=y
+CONFIG_BT_NIMBLE_TRANSPORT_UART=n
+CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE=y
+CONFIG_ESP_HOSTED_NIMBLE_HCI_VHCI=y

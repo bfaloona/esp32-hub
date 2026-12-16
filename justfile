@@ -64,10 +64,10 @@ p4-base:
     # The base is its own project (p4-hub/README.md). The power-test feature
     # turns on the link too, so one run covers all the base logic.
     manifest=p4-hub/base/Cargo.toml
-    cargo clippy --manifest-path $manifest --features power-test,fault-test --all-targets --locked --quiet -- -D warnings
-    cargo test --manifest-path $manifest --features power-test,fault-test --locked --quiet
+    cargo clippy --manifest-path $manifest --features power-test,fault-test,radio-test --all-targets --locked --quiet -- -D warnings
+    cargo test --manifest-path $manifest --features power-test,fault-test,radio-test --locked --quiet
     if rustup target list --installed | grep -q '^thumbv7em-none-eabi$'; then
-        cargo check --manifest-path $manifest --features power-test,fault-test --target thumbv7em-none-eabi --locked --quiet
+        cargo check --manifest-path $manifest --features power-test,fault-test,radio-test --target thumbv7em-none-eabi --locked --quiet
     else
         echo "SKIPPED: run 'rustup toolchain install' to add the thumbv7em-none-eabi target."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1

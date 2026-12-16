@@ -21,6 +21,10 @@ power-test = ["link", "p4-hub-base/power-test", "frame-test"]
 # The frame time run: the demo opens its Read page 3 s after start and scrolls
 # it for 5 s, then logs `perf: autoscroll done`. Off in a normal build.
 frame-test = ["p4-hub-demo/frame-test", "p4-hub-base/frame-test"]
+# The radio proof: one run after start that reaches the radio chip, scans and
+# sends with Wi-Fi and BLE. Only scripts/build.sh builds it: the feature needs
+# the C components and settings in radio/.
+radio-test = ["p4-hub-base/radio-test"]
 # A test that makes one fault on purpose. P4_FAULT=name at build time picks it.
 # With `link`, the sleep faults also go through the link's commands.
 fault-test = ["p4-hub-base/fault-test"]
@@ -44,6 +48,7 @@ debug = true
 opt-level = "z"
 
 # Only the panel and touch drivers come from C; LVGL 9.5 comes from lv_bevy_ecs.
+# radio/components.toml repeats these two entries for the radio proof build.
 [[package.metadata.esp-idf-sys.extra_components]]
 remote_component = { name = "espressif/esp_lcd_ek79007", version = "1.0.2" }
 bindings_header = "bindings.h"

@@ -152,6 +152,26 @@ impl<H: PowerHw> Power<H> {
         &mut self.hw
     }
 
+    /// Which parts are off.
+    pub fn parts(&self) -> Parts {
+        self.parts
+    }
+
+    pub fn radio_enable_level(&self) -> Option<bool> {
+        self.hw.radio_enable_level()
+    }
+
+    /// A test: start the radio proof. The radio chip must run.
+    #[cfg(feature = "radio-test")]
+    pub fn radio_proof_start(&mut self, window_s: u32) -> Outcome {
+        self.hw.radio_proof_start(window_s)
+    }
+
+    #[cfg(feature = "radio-test")]
+    pub fn radio_proof_poll(&mut self) -> Option<crate::hal::RadioProof> {
+        self.hw.radio_proof_poll()
+    }
+
     /// A test: make the touch interrupt line signal after `ms`.
     pub fn touch_stand_in(&mut self, ms: u32) -> Outcome {
         self.hw.touch_stand_in(ms)

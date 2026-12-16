@@ -15,5 +15,20 @@ gen="$fw/target/sdkconfig.paths"
 mkdir -p "${gen:h}"
 print -r -- "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"$fw/partitions.csv\"" > "$gen"
 export ESP_IDF_SDKCONFIG_DEFAULTS="$fw/sdkconfig.defaults;$gen"
+if [[ " $* " == *radio-test* ]]; then
+  # The radio proof adds C components and settings that a normal build must
+  # not have (esp-hosted starts itself before main). It gets its own output
+  # folder, so a change of build does not compile ESP-IDF again, and its own
+  # copy of the component lock file, which ESP-IDF writes beside Cargo.toml.
+  export CARGO_TARGET_DIR="$fw/target/radio"
+  mkdir -p "$CARGO_TARGET_DIR"
+  sed "s|@FW@|$fw|g" "$fw/radio/components.toml" > "$CARGO_TARGET_DIR/components.toml"
+  export ESP_IDF_SYS_EXTRA_COMPONENTS_FILE="$CARGO_TARGET_DIR/components.toml"
+  export ESP_IDF_SDKCONFIG_DEFAULTS="$ESP_IDF_SDKCONFIG_DEFAULTS;$fw/radio/sdkconfig.radio"
+  lock="$fw/components_esp32p4.lock"
+  cp "$lock" "$CARGO_TARGET_DIR/normal.lock"
+  [[ -f "$fw/radio/components_esp32p4.lock" ]] && cp "$fw/radio/components_esp32p4.lock" "$lock"
+  trap 'cp "$lock" "$fw/radio/components_esp32p4.lock"; cp "$CARGO_TARGET_DIR/normal.lock" "$lock"' EXIT
+fi
 # --locked: the build fails when Cargo.lock does not fit, where it would change it unseen.
 cargo +esp -Z unstable-options -C "$fw" build --release --locked "$@"

@@ -273,6 +273,22 @@ impl PowerHw for EspPower {
             unsafe { gpio_hold_dis(gpio) };
         }
         set_output(gpio, on);
+        // So that `radio_enable_level` reads the pad.
+        unsafe { gpio_input_enable(gpio) };
+    }
+
+    fn radio_enable_level(&self) -> Option<bool> {
+        RADIO_ENABLE_GPIO.map(|gpio| unsafe { gpio_get_level(gpio) } != 0)
+    }
+
+    #[cfg(feature = "radio-test")]
+    fn radio_proof_start(&mut self, window_s: u32) -> Outcome {
+        super::radio::start(window_s)
+    }
+
+    #[cfg(feature = "radio-test")]
+    fn radio_proof_poll(&mut self) -> Option<p4_hub_base::hal::RadioProof> {
+        super::radio::poll()
     }
 
     fn dsi_down(&mut self) {

@@ -72,6 +72,14 @@ pub const BOARD: Board = Board {
         label: "C6",
         key: "c6",
         enable_gpio: 32,
+        // Board V1.1 and later (V1.0 has other pins and one data line).
+        sdio: Sdio {
+            slot: 1,
+            clock_khz: 40_000,
+            clk_gpio: 18,
+            cmd_gpio: 19,
+            data_gpios: [17, 16, 15, 14],
+        },
     }),
     // UART1 on header J2, 3.3 V levels.
     link: LinkUart {

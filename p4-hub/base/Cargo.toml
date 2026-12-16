@@ -25,6 +25,9 @@ link = ["dep:hub-link"]
 power-test = ["link"]
 # Only names the build in the boot log: the app runs a frame time test at start.
 frame-test = []
+# A test mode that proves the radio chip once after start: it answers, and
+# both radios receive and send. P4_RADIO_WINDOW_S sets how long they send.
+radio-test = []
 # A test mode that makes one fault on purpose, picked at build time with
 # P4_FAULT.
 fault-test = []
