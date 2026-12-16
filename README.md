@@ -10,7 +10,19 @@ This P4 hub firmware is the repo's main project since 2026-12-15. Two rules shap
 - What belongs to one board (pins, parts) sits in one board module, so that other boards can be added.
 - Only one layer calls ESP-IDF, so that a later move to another Rust system rewrites that layer only.
 
-The work is early. The board starts, draws a demo UI with three pages, and steps through its power states in a test. Recovery from faults, storage, Wi-Fi and BLE are not built, and Wi-Fi and BLE are not tested on the board. The code is in `display/`: see [display/README.md](display/README.md). The plan is in [docs/projects.md](docs/projects.md).
+The work is early. The board starts, draws a demo UI with three pages, recovers from the faults that were tested, and dims and sleeps by itself. A test build proved that the board's radio chip answers on Wi-Fi and BLE. Storage, an updater, and Wi-Fi and BLE as features are not built. The code is in `p4-hub/`: see [p4-hub/README.md](p4-hub/README.md). The plan and the priorities are in [docs/projects.md](docs/projects.md).
+
+## Where things are
+
+Work on the main project unless a task names another one. [docs/projects.md](docs/projects.md), "Priorities and where work goes", has the rules.
+
+| Folder | Project | Priority |
+|---|---|---|
+| `p4-hub/` | The P4 hub firmware | Main |
+| `crates/hub-link` | The link protocol, used by the P4 hub firmware and by the LoRa add-on | Main, shared |
+| `firmware/`, `crates/hub-logic`, `crates/hub-sim`, `crates/hub-mcair`, `fuzz/`, `scripts/sim.sh` | The core board hub firmware (the LoRa add-on) | Kept, not the focus |
+| `docs/roadmap.md`, `docs/architecture.md`, `docs/user-manual.md` | The two-board offline survival hub | Kept, not the focus |
+| `research/` | Research for all three projects; `research/topics.md` says which | Shared |
 
 ## The two other projects
 

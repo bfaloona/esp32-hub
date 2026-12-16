@@ -1,6 +1,6 @@
 # What this repo holds
 
-Status: draft, 2026-12-15, for the owner's review. It records the owner's statements of 2026-12-15. It decides nothing that the roadmap lists as open.
+Status: the owner's statements of 2026-12-15, with the state of the work on 2026-12-16. It decides nothing that the roadmap lists as open.
 
 This repo is the P4 hub repo. Its main project is PRJ-1, the P4 hub firmware. The repo began as one product, a hub with two boards and a LoRa radio, and two projects from that time stay here until they move to a repo of their own.
 
@@ -12,6 +12,17 @@ This repo is the P4 hub repo. Its main project is PRJ-1, the P4 hub firmware. Th
 - Take reasonable measures to isolate the base from ESP-IDF, so that a later move to esp-hal or another Rust system stays possible.
 - PRJ-1 (the P4 hub firmware) takes over this repo. The LoRa part is an add-on.
 - No other repo is created now. PRJ-2 (the core board hub firmware) and PRJ-3 (the two-board offline survival hub) stay as they are, to move later. No date is set.
+
+## Priorities and where work goes
+
+The owner asked on 2026-12-16 for rules that keep the three projects from being mixed up. The repo stays one repo.
+
+- **Priority.** PRJ-1 (the P4 hub firmware) is the work. PRJ-2 (the core board hub firmware) and PRJ-3 (the two-board hub) get work only when the owner asks for it by name.
+- **Folders.** The root folder `firmware/` belongs to PRJ-2 (the core board hub firmware), not to the main project. The main project's firmware is `p4-hub/firmware`. The table in [`../README.md`](../README.md), "Where things are", maps each folder to its project.
+- **This file holds the priorities.** A decision that a task prompt or a session note records goes into this file in the same piece of work. Where an older document differs from this file, this file is right.
+- **Branches.** New work starts from `main`. A branch is named for its project and topic: `p4-hub/reader-view`, `core/battery-reading`, `docs/roadmap`. Do not put work for one project on a branch named for another. The branch `poc/core-esp-hal` holds work of both kinds from before this rule.
+- **Research numbers.** A new research file takes the next free RT number in [`../research/topics.md`](../research/topics.md), and its row there is added in the same commit, so two sessions do not pick the same number.
+- **A document from before 2026-12-15** that says "the hub" means PRJ-3 (the two-board hub).
 
 ## The projects
 
@@ -48,7 +59,7 @@ The owner's list of 2026-12-15 for a hub project that is not tied to one board. 
 
 ## PRJ-1: P4 hub firmware
 
-A multi-purpose base firmware in Rust for the display board. When the base is complete, an app built on it starts on a board that works: the screen, touch, fonts, power, storage and radio are there, and the board recovers from faults by itself. Recovery, storage and radio are missing on 2026-12-15. The owner on 2026-12-15: "the final goal of this repo is somewhat up in the air. I'm leaning toward a multi-purpose base firmware for the board in rust, mainly because that directly supports the larger more specific goals I started with." Later that day he fixed the plan above.
+A multi-purpose base firmware in Rust for the display board. When the base is complete, an app built on it starts on a board that works: the screen, touch, fonts, power, storage and radio are there, and the board recovers from faults by itself. On 2026-12-16 recovery and power are built, the radio is proved in a test build, and storage is missing. The owner on 2026-12-15: "the final goal of this repo is somewhat up in the air. I'm leaning toward a multi-purpose base firmware for the board in rust, mainly because that directly supports the larger more specific goals I started with." Later that day he fixed the plan above.
 
 Fixed points:
 
@@ -74,13 +85,13 @@ Fixed points:
 
 ### Layers of the base
 
-| Layer | What it gives an app | State on 2026-12-15 | Planned work |
+| Layer | What it gives an app | State on 2026-12-16 | Planned work |
 |---|---|---|---|
 | Board bring-up | Panel, touch, backlight, supplies | Exists, in the platform layer (`platform/bringup.rs`), with its facts in the board module | Separated from the demo 2026-12-15 |
-| Recovery | A hang or a failed part ends in a reset or a degraded run, never a dark board or a reboot loop | Missing: a hang does not reset the board | Next |
+| Recovery | A hang or a failed part ends in a reset or a degraded run, never a dark board or a reboot loop | Since 2026-12-16 a hang, an assert and a panic reset the chip, and a missing touch controller, a corrupt font file and three abnormal resets in a row do not stop the board (RT-18, display fault recovery). A dead panel is still a reset loop. | The dead panel case: not yet planned |
 | Power | Dim, screen off, sleep, wake on touch; an app can ask to stay awake | Since 2026-12-16 the base dims after 30 s, turns the screen off after 2 min and then sleeps by itself, and an app can hold it awake (RT-17, display board power, "Stand-alone power"). A finger has not yet proved the touch wake, and no current is measured. | The owner's finger and meter checks |
 | Fonts | TrueType text in many scripts; the scripts are a build-time choice | Since 2026-12-16 a build picks a font set, and the font file has its own partition and is checked before use (RT-19, display firmware flash layout, fonts and boot time) | The owner's look at each script on the glass |
-| UI building blocks | Pages, a long-text reader view, input handling | The shell (LVGL start, input, main loop) is in the base; pages and views are demo code only | The reader view after SD card read |
+| UI building blocks | Pages, a long-text reader view, input handling | The shell (LVGL start, input, main loop) is in the base; pages and views are demo code only. The render budget for a reader view is measured (RT-20, display firmware render and touch baseline). | The reader view after SD card read |
 | Storage | SD card, a settings store | Missing | Not yet planned |
 | Radio | Wi-Fi and BLE through the ESP32-C6 | Proved on 2026-12-16 in a test build: the C6 answers over SDIO with esp-hosted 2.12.3, and one Wi-Fi scan and one BLE scan each found devices (RT-3, Rust on the ESP32-P4, "Radio proof on the board"). That it sends waits for the owner's phone check. The normal build has no radio code, and an app has no network call yet. | Wi-Fi and BLE as features: not yet planned |
 | Update path | A second app slot and a way to fill it | The flash layout has two app slots of 4 MB since 2026-12-16, and the fonts have their own partition (RT-19, display firmware flash layout, fonts and boot time). Nothing fills the second slot yet. | The updater: not yet planned |
@@ -93,10 +104,10 @@ One partition table change costs a full reflash, so the table should change once
 ### Order of work
 
 1. Separate the base from the demo, the board module from the rest, and the ESP-IDF calls from the rest, with no change in behavior. Done 2026-12-15.
-2. Recovery.
-3. Flash layout, font sets, and two boot costs: the PSRAM memory test and LVGL's info-level logging.
-4. Power that the board manages by itself, and the proof that Wi-Fi and BLE answer.
-5. A render and touch baseline with TrueType fonts.
+2. Recovery. Done 2026-12-16 (RT-18, display fault recovery).
+3. Flash layout, font sets, and two boot costs: the PSRAM memory test and LVGL's info-level logging. Done 2026-12-16 (RT-19, display firmware flash layout, fonts and boot time).
+4. Power that the board manages by itself, and the proof that Wi-Fi and BLE answer. Done 2026-12-16, but for the owner's finger, phone and meter checks and one deep sleep trial (RT-17, display board power).
+5. A render and touch baseline with TrueType fonts. Measured 2026-12-16; a last set of board checks is open (RT-20, display firmware render and touch baseline).
 6. Then, in an order still to decide: SD card read, the settings store, the reader view, Wi-Fi through the C6, an updater.
 
 ### Existing projects

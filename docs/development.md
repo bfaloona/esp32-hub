@@ -270,5 +270,5 @@ The push of the tag starts one more CI run.
 
 | Topic | State |
 |---|---|
-| Branch and merge rules | TBD (Brandon to fill) |
+| Branch and merge rules | Branch names: see [projects.md](projects.md), "Priorities and where work goes". Merge rules: TBD (Brandon to fill) |
 | Supported development platforms other than macOS | TBD (Brandon to fill) |
