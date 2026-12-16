@@ -149,6 +149,11 @@ P-3: a 5-second automatic scroll of the 196 KB text, 6 px every 10 ms.
 | A | 60 lines, PSRAM | 10.8 | 89.4 ms | Not logged |
 | B | Two full screens, PSRAM | 1.4 to 1.8 | 556 to 715 ms | 4.3 to 4.5 s |
 
+Update 2026-12-16, from RT-20 (display firmware render and touch baseline), on today's base firmware:
+
+- P-3 (frame time): 44.8 ms a frame with the bitmap font (107 to 108 frames in 5 s). The same text in a TrueType font (Noto Sans through Tiny TTF, 24 px) takes 68.5 ms a frame, and 48.5 ms without kerning. The letters take about 37 of the 45 ms, the copy to the panel 2 ms.
+- P-5 (memory), internal RAM free: 531 KB after board init, 284 KB after the UI is built, 270 KB after the scroll test, and 180 KB with every page shown, the TrueType page included (161 KB with the font set that has every script). PSRAM free: about 31 MB.
+
 On build A, software text drawing takes most of each frame. The DMA2D copy to the panel took 228 ms of the 5 s. On build B the cause of the slow frames was not found. Layout after each scroll step took 0 ms, so the time goes to drawing. The two builds use different buffer setups, so the table compares the two stacks as built, not LVGL 8 against LVGL 9.
 
 Costs of build A:

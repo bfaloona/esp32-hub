@@ -151,12 +151,14 @@ A possible gap in the board module: `Backlight` describes a PWM pin only. If the
 |---|---|
 | (none) | The demo on the base. The board stands alone: no UART is opened. |
 | `link` | The link to the LoRa add-on on a UART. A byte on the UART wakes the board from light sleep. |
-| `frame-test` | The frame time run: 3 s after start the demo opens its Read page and scrolls it for 5 s, then logs `perf: autoscroll done` with the frame times. A normal build does not run it. |
+| `frame-test` | The frame time run: 3 s after start the demo opens its Read page, and 1 s later it scrolls the page for 5 s, then logs `perf: autoscroll done` with the frame times. It also adds a fourth page, TrueType: the Read page's text in a TrueType font of the font set. A normal build has neither. See "Frame time run". |
 | `power-test` | The test mode that steps through the power states on a timer. It turns on `link`, because its first step is a self-test of the link, and `frame-test`, because its timing counts on that run. `P4_POWER_TEST_FROM=N` at build time starts at step N. |
 | `radio-test` | The radio proof: one run after start that reaches the radio chip and uses Wi-Fi and BLE. Only `scripts/build.sh` builds it. See "Radio test". |
 | `fault-test` | The fault test: one fault, chosen at build time with `P4_FAULT=name`. See "Fault test". |
 
 The line `power: build: ...` in the boot log names the features of the image that runs. The line `ui: fonts: set "NAME" ...` names the font set in the font partition and its scripts.
+
+### Frame time run
 
 To measure frame times, build and flash the frame time run, then read the `perf:` lines of the boot log:
 
@@ -164,6 +166,27 @@ To measure frame times, build and flash the frame time run, then read the `perf:
 scripts/build.sh --features frame-test
 scripts/flash.sh PORT
 ```
+
+The build setting `P4_FRAME_RUN` picks what runs (`P4_FRAME_RUN=ttf scripts/build.sh --features frame-test`). The boot log's `power: build:` line names it.
+
+| `P4_FRAME_RUN` | Run |
+|---|---|
+| `read` (the default) | The scroll on the Read page (bitmap font). |
+| `ttf` | The scroll on the TrueType page. The page is built when it is first shown, two paragraphs in each step, and logs `perf: page TrueType built` with its layout time (about 9 s). |
+| `ttf-mixed` | The same, with a line in each other script of the font set between the sentences. |
+| `pages` | Each page once, for the memory lines. |
+| `read-drag`, `ttf-drag` | The page, then ten scripted drags from 14 s after the first frame. The script stands in for the touch controller (`base/src/drag_test.rs`). Each drag logs `perf: drag start: ... first step at N ms`, and the line `perf: drag stand-in done` gives the times the finger went down. |
+
+Lines to read:
+
+| Line | What it gives |
+|---|---|
+| `perf: autoscroll done` | Frames in the 5 s, `render_avg_ms` and `render_max_ms`. Judge by `render_avg_ms`: the 33 ms refresh period caps the frame rate at 30. |
+| `perf: autoscroll flush` | Calls and time of the copy to the panel. In this build also the time inside LVGL's handler and the touch input read. |
+| `perf: page NAME first show` and `mem: after the first show of NAME` | In every build: the time from the request to the page's first draw, and the free memory then. |
+| `mem: after the fonts` | In every build: free memory after the font file is checked. |
+
+Two more build settings, for trials: `P4_DRAW_LINES=N` sets the draw buffer's height in lines (100 by default), and `P4_TOUCH_READ_MS=N` sets how often LVGL reads the touch input (33 ms by default). RT-20 (display firmware render and touch baseline, `research/RT-20-display-render-baseline.md`) has the figures for both.
 
 ## Power by itself
 
