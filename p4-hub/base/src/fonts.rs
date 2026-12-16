@@ -26,10 +26,16 @@ use core::fmt;
 const MAGIC: &[u8; 4] = b"P4FT";
 /// The format this parser reads. `build_fonts.py` writes the same number.
 pub const FORMAT_VERSION: u32 = 2;
-/// The magic, the version, the length, the checksum, the count, the set name.
-const HEADER_LEN: u64 = 36;
+/// Where each header field starts.
+pub(crate) const VERSION_AT: usize = 4;
+pub(crate) const LENGTH_AT: usize = 8;
+const CHECKSUM_AT: usize = 12;
+const COUNT_AT: usize = 16;
+const SET_NAME_AT: usize = 20;
+/// The header ends after the set name.
+const HEADER_LEN: u64 = (SET_NAME_AT + NAME_LEN) as u64;
 /// The checksum covers the file from here on.
-const CHECKED_FROM: usize = 16;
+const CHECKED_FROM: usize = COUNT_AT;
 /// One table entry: u32 offset, u32 length, 16-byte name.
 const ENTRY_LEN: u64 = 24;
 const NAME_LEN: usize = 16;
@@ -143,6 +149,11 @@ pub fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// The little-endian u32 at `at`. `bytes` must hold it.
+pub(crate) fn le_u32(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
 fn name_at(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
         .trim_end_matches('\0')
@@ -167,13 +178,12 @@ impl FontBlob {
         if &blob[..4] != MAGIC {
             return Err(FontError::Magic);
         }
-        let u32_at =
-            |i: usize| u32::from_le_bytes([blob[i], blob[i + 1], blob[i + 2], blob[i + 3]]);
-        let version = u32_at(4);
+        let u32_at = |i: usize| le_u32(blob, i);
+        let version = u32_at(VERSION_AT);
         if version != FORMAT_VERSION {
             return Err(FontError::Version(version));
         }
-        let stated = u32_at(8);
+        let stated = u32_at(LENGTH_AT);
         let total = u64::from(stated);
         if total < HEADER_LEN || total > blob.len() as u64 {
             return Err(FontError::Length {
@@ -183,13 +193,13 @@ impl FontBlob {
         }
         // Inside the slice, so the cast cannot cut.
         let blob = &blob[..total as usize];
-        let (stated, found) = (u32_at(12), crc32(&blob[CHECKED_FROM..]));
+        let (stated, found) = (u32_at(CHECKSUM_AT), crc32(&blob[CHECKED_FROM..]));
         if stated != found {
             return Err(FontError::Checksum { stated, found });
         }
         // The checksum proves the bytes are the ones the build tool wrote. The
         // checks below guard against a tool that wrote a wrong table.
-        let count = u32_at(16);
+        let count = u32_at(COUNT_AT);
         if count == 0 || u64::from(count) > MAX_FONTS {
             return Err(FontError::Count(count));
         }
@@ -212,7 +222,7 @@ impl FontBlob {
             fonts.push((name_at(&blob[entry + 8..entry + 8 + NAME_LEN]), font));
         }
         Ok(FontBlob {
-            set: name_at(&blob[20..20 + NAME_LEN]),
+            set: name_at(&blob[SET_NAME_AT..SET_NAME_AT + NAME_LEN]),
             fonts,
         })
     }
@@ -268,9 +278,9 @@ pub(crate) mod tests {
     /// Write the length and the checksum that fit the bytes.
     pub(crate) fn seal(blob: &mut [u8]) {
         let len = blob.len() as u32;
-        put_u32(blob, 8, len);
+        put_u32(blob, LENGTH_AT, len);
         let crc = crc32(&blob[CHECKED_FROM..]);
-        put_u32(blob, 12, crc);
+        put_u32(blob, CHECKSUM_AT, crc);
     }
 
     const TTF: &[u8] = &[0, 1, 0, 0, 0xAA, 0xBB, 0xCC, 0xDD];
@@ -377,7 +387,7 @@ pub(crate) mod tests {
     fn another_format_version_is_refused() {
         for version in [0, 1, 3, u32::MAX] {
             assert_eq!(
-                parse(sealed_with(4, version)).err(),
+                parse(sealed_with(VERSION_AT, version)).err(),
                 Some(FontError::Version(version))
             );
         }
@@ -394,7 +404,7 @@ pub(crate) mod tests {
         let len = good().len() as u32;
         for stated in [0, HEADER_LEN as u32 - 1, len + 1, u32::MAX] {
             let mut blob = good();
-            put_u32(&mut blob, 8, stated);
+            put_u32(&mut blob, LENGTH_AT, stated);
             assert_eq!(
                 parse(blob).err(),
                 Some(FontError::Length { stated, have: len }),
@@ -403,7 +413,7 @@ pub(crate) mod tests {
         }
         // Shorter than the file but inside it: the checksum does not fit.
         let mut blob = good();
-        put_u32(&mut blob, 8, len - 1);
+        put_u32(&mut blob, LENGTH_AT, len - 1);
         assert!(matches!(
             parse(blob).err(),
             Some(FontError::Checksum { .. })
@@ -420,7 +430,7 @@ pub(crate) mod tests {
             (u32::MAX, FontError::Count(u32::MAX)),
         ] {
             assert_eq!(
-                parse(sealed_with(16, count)).err(),
+                parse(sealed_with(COUNT_AT, count)).err(),
                 Some(want),
                 "count {count}"
             );

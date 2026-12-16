@@ -12,7 +12,7 @@ default = ["window"]
 # An interactive SDL window. Without it the binary only writes screenshots.
 window = ["embedded-graphics-simulator/with-sdl"]
 # The demo's auto-scroll at start, as the board's frame time run has it.
-boot-autoscroll = ["p4-hub-demo/boot-autoscroll"]
+frame-test = ["p4-hub-demo/frame-test"]
 
 [dependencies]
 embedded-graphics = "0.8"

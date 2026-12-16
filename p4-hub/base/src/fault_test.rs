@@ -147,14 +147,19 @@ impl Fault {
 
 /// The font file with this build's fault in it, or as it is.
 pub fn corrupt(fault: Fault, blob: &'static [u8]) -> &'static [u8] {
-    if blob.len() < 12 {
+    use crate::fonts::{LENGTH_AT, VERSION_AT, le_u32};
+    if blob.len() < LENGTH_AT + 4 {
         return blob;
     }
     // The length the header gives, held inside the bytes that are there.
-    let stated = u32::from_le_bytes([blob[8], blob[9], blob[10], blob[11]]) as usize;
+    let stated = le_u32(blob, LENGTH_AT) as usize;
     let file = &blob[..stated.min(blob.len())];
-    // The header, copied so that it can change.
-    let head = || blob[..blob.len().min(64)].to_vec();
+    // The start of the file with one header field changed.
+    let head_with = |at: usize, value: u32| -> &'static [u8] {
+        let mut bytes = blob[..blob.len().min(64)].to_vec();
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        bytes.leak()
+    };
     match fault {
         Fault::FontCut => &file[..file.len() / 2],
         Fault::FontCrc => {
@@ -164,16 +169,8 @@ pub fn corrupt(fault: Fault, blob: &'static [u8]) -> &'static [u8] {
             }
             bytes.leak()
         }
-        Fault::FontVersion => {
-            let mut bytes = head();
-            bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
-            bytes.leak()
-        }
-        Fault::FontLength => {
-            let mut bytes = head();
-            bytes[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
-            bytes.leak()
-        }
+        Fault::FontVersion => head_with(VERSION_AT, 1),
+        Fault::FontLength => head_with(LENGTH_AT, u32::MAX),
         _ => blob,
     }
 }

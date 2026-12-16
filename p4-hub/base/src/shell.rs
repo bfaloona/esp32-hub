@@ -195,20 +195,14 @@ fn load_fonts<P: Sys>(source: FontSource) -> Option<FontBlob> {
     let t0 = P::now_us();
     match FontBlob::parse(bytes) {
         Ok(fonts) => {
-            let mut scripts = String::new();
-            let mut total = 0;
-            for (script, font) in fonts.iter() {
-                if !scripts.is_empty() {
-                    scripts.push_str(", ");
-                }
-                scripts.push_str(script);
-                total += font.len();
-            }
+            let scripts: alloc::vec::Vec<_> = fonts.iter().map(|(script, _)| script).collect();
+            let total: usize = fonts.iter().map(|(_, font)| font.len()).sum();
             log::info!(
                 target: "ui",
-                "fonts: set \"{}\" from the partition {}: {scripts} ({} KB, checked in {} ms)",
+                "fonts: set \"{}\" from the partition {}: {} ({} KB, checked in {} ms)",
                 fonts.set(),
                 source.place,
+                scripts.join(", "),
                 total / 1024,
                 (P::now_us() - t0) / 1000
             );
@@ -259,7 +253,7 @@ pub trait TouchPort: 'static {
     fn read(&mut self) -> Option<(u16, u16)>;
 }
 
-/// The bytes of the font blob, and the name of the place they come from.
+/// The bytes of the font file, and the name of the place they come from.
 pub struct FontSource {
     pub bytes: Option<&'static [u8]>,
     pub place: &'static str,
@@ -270,7 +264,7 @@ pub struct Hardware<H: PowerHw, S: ScreenPort, T: TouchPort> {
     pub power: H,
     pub screen: S,
     pub touch: T,
-    /// Finds the font blob. Called once.
+    /// Finds the font file. Called once.
     pub fonts: fn() -> FontSource,
     /// Opens the link's UART. Called once, after the first frame. Err: the
     /// name of the step that failed.

@@ -213,7 +213,7 @@ fn build(base: Rc<dyn Base>, title: &str) {
         );
         sys::lv_timer_create(Some(stats_tick), 1000, ptr::null_mut());
         // Run the P-3 auto-scroll once after boot, so frame times need no tap.
-        #[cfg(feature = "boot-autoscroll")]
+        #[cfg(feature = "frame-test")]
         {
             let t = sys::lv_timer_create(Some(boot_autoscroll), 3000, ptr::null_mut());
             sys::lv_timer_set_repeat_count(t, 1);
@@ -487,7 +487,7 @@ fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
     (status, box_ptr)
 }
 
-#[cfg(feature = "boot-autoscroll")]
+#[cfg(feature = "frame-test")]
 unsafe extern "C" fn boot_autoscroll(_t: *mut sys::lv_timer_t) {
     show_page(1);
     start_autoscroll();
@@ -659,22 +659,22 @@ unsafe extern "C" fn stats_tick(_t: *mut sys::lv_timer_t) {
 /// line shows only when the board's font file carries that script. The line
 /// with no script shows always: no font set has Thai, so it shows what text in
 /// an absent script looks like.
-pub const SCRIPT_LINES: [(&str, &str, &str); 11] = [
-    ("English", "The bridge is open again.", "latin"),
+pub const SCRIPT_LINES: [(&str, &str, Option<&str>); 11] = [
+    ("English", "The bridge is open again.", Some("latin")),
     (
         "Accented Latin",
         "Ça va? Señor Müller, Ångström, Dvořák",
-        "latin",
+        Some("latin"),
     ),
-    ("Cyrillic", "Мост снова открыт.", "latin"),
-    ("Chinese", "桥又开通了。", "cjk"),
-    ("Emoji", "🌉 ✅ 📡 🔋", "emoji"),
-    ("Hebrew", "הגשר פתוח שוב!", "hebrew"),
-    ("Arabic", "مرحبا بكم 3", "arabic"),
-    ("Mixed", "Robin: שלום 3 hops", "hebrew"),
-    ("Devanagari", "नमस्ते", "devanagari"),
-    ("Thai (no font)", "สวัสดี", ""),
-    ("U+202E name", "Eve\u{202E}lived", "latin"),
+    ("Cyrillic", "Мост снова открыт.", Some("latin")),
+    ("Chinese", "桥又开通了。", Some("cjk")),
+    ("Emoji", "🌉 ✅ 📡 🔋", Some("emoji")),
+    ("Hebrew", "הגשר פתוח שוב!", Some("hebrew")),
+    ("Arabic", "مرحبا بكم 3", Some("arabic")),
+    ("Mixed", "Robin: שלום 3 hops", Some("hebrew")),
+    ("Devanagari", "नमस्ते", Some("devanagari")),
+    ("Thai (no font)", "สวัสดี", None),
+    ("U+202E name", "Eve\u{202E}lived", Some("latin")),
 ];
 
 fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
@@ -728,7 +728,7 @@ fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
     note.set_pos(30, 8);
     let lines = SCRIPT_LINES
         .iter()
-        .filter(|(_, _, script)| script.is_empty() || fonts.has(script));
+        .filter(|(_, _, script)| script.is_none_or(|s| fonts.has(s)));
     for (i, (name, text, _)) in lines.enumerate() {
         let y = 44 + i as i32 * 42;
         let mut n = label(page, name, f20());

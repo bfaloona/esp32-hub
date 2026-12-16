@@ -11,7 +11,7 @@ use crate::fonts::FontBlob;
 
 /// What the base gives an app. The screen to build on is LVGL's active screen.
 pub trait Base {
-    /// The TrueType fonts of the board, if it has a font blob.
+    /// The TrueType fonts of the board, if it has a font file.
     fn fonts(&self) -> Option<&FontBlob>;
     /// Monotonic time since start, in microseconds.
     fn now_us(&self) -> i64;

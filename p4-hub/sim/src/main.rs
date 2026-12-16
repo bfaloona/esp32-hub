@@ -123,10 +123,16 @@ fn main() {
     log::set_logger(&StderrLogger).unwrap();
     log::set_max_level(log::LevelFilter::Info);
     let args: Vec<String> = std::env::args().collect();
-    let shots = args
-        .iter()
-        .position(|a| a == "--shots")
-        .map(|i| PathBuf::from(&args[i + 1]));
+    // The value after the option `name`.
+    let arg_value = |name: &str| {
+        let at = args.iter().position(|a| a == name)?;
+        Some(
+            args.get(at + 1)
+                .unwrap_or_else(|| panic!("{name} needs a value"))
+                .as_str(),
+        )
+    };
+    let shots = arg_value("--shots").map(PathBuf::from);
 
     lv_init();
     lv_tick_set_cb(|| (now_us() / 1000) as u32);
@@ -150,10 +156,7 @@ fn main() {
     let input = Input::default();
     let _touch = input.register();
 
-    let font_set = args
-        .iter()
-        .position(|a| a == "--font-set")
-        .map_or("default", |i| args[i + 1].as_str());
+    let font_set = arg_value("--font-set").unwrap_or("default");
     let base = Rc::new(SimBase {
         fonts: fonts(font_set),
     });

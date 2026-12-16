@@ -11,7 +11,7 @@ publish = false
 [features]
 # Open the Read page 3 s after start and run the auto-scroll once, so a frame
 # time run needs no finger. Off in a normal build.
-boot-autoscroll = []
+frame-test = []
 
 [dependencies]
 log = "0.4"
