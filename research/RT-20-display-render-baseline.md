@@ -13,7 +13,7 @@ How fast does the base firmware draw a scrolling text, with a bitmap font and wi
 - Drawing the letters takes 37 of the 45 ms. The copy to the panel takes 2 ms. Bidirectional text support takes 3 ms.
 - LVGL needs about 6 s to lay out 196 KB of TrueType text before the first draw, and about 3 s without kerning. Done in one step, that work ran past the 5 s watchdog and reset the board.
 - A drag starts to scroll 24 to 36 ms after the finger's first move, on average. A shorter touch read period gave no clear gain. The period stays at 33 ms.
-- A larger draw buffer gains 3.3 ms a frame. That is below the 5 ms the owner set for Q-R2 (draw buffer size). The buffer stays at 100 lines.
+- A larger draw buffer gains about 3.3 ms a frame. That is below the 5 ms the owner set for Q-R2 (draw buffer size). The buffer stays at 100 lines.
 - Each TrueType font in use costs internal RAM for its caches. With every page shown, 180 KB of internal RAM is free with the default font set and 161 KB with every script.
 - No setting changed. The work added a test page, a scripted drag, timers and memory lines.
 
@@ -35,7 +35,7 @@ The build setting `P4_FRAME_RUN` picks the run:
 | `pages` | Each page shown once, for the memory figures |
 | `read-drag`, `ttf-drag` | The page, then a scripted drag (see "The start of a drag") |
 
-Each figure below is from three runs of one image, and the first boot after a flash is left out. The three runs of an image agree within 0.1 ms. Logs: `local/display-fw-2-3-4/s4/` (not in git).
+Each figure below is from three runs of one image, unless its row or note gives another count, and the first boot after a flash is left out. The three runs of an image agree within 0.1 ms. Logs: `local/display-fw-2-3-4/s4/` (not in git).
 
 ## Bitmap and TrueType
 
@@ -47,7 +47,7 @@ Each figure below is from three runs of one image, and the first boot after a fl
 | TrueType page, mixed scripts (Hebrew and emoji lines) | 69.3 ms | 81.2 ms | 70 | 350, 151 ms |
 | TrueType page, mixed scripts, font set with every script | 73.8 ms | 88.7 ms | 66 | 330, 142 ms |
 
-- The TrueType frame got slower during each run: 60.8, 67.1, 72.9 and 76.5 ms in the four full seconds of one run. The bitmap frame stays level. The cause is not proved. A likely cause is the kerning cache, which holds 256 letter pairs: the run without kerning is level.
+- The TrueType frame got slower during each run: 60.8, 67.1, 72.9 and 76.5 ms in the four full seconds of one run. The bitmap frame stays level. A likely cause is the kerning cache, which holds 256 letter pairs: the run without kerning is level.
 - The mixed-scripts run with every script adds Arabic, Devanagari and Chinese lines. It was run once, not three times.
 
 ### The first show of the TrueType page
@@ -56,10 +56,10 @@ LVGL lays a label's text out before it draws it: it measures each letter to find
 
 | | Read page (bitmap) | TrueType page | TrueType, kerning off |
 |---|---|---|---|
-| Layout of the 196 KB text | About 2.0 s, inside the first frame of the boot | About 6.1 s | About 3.2 s |
+| Layout of the 196 KB text | About 2.2 s, inside the first frame of the boot | About 6.1 s | About 3.2 s |
 | For each paragraph (about 1.7 KB) | About 22 ms | About 61 ms | About 32 ms |
 
-- The Read page's figure is a difference: the first frame of the boot takes 2571 ms with 100 paragraphs and 585 ms with 8.
+- The Read page's figure is a difference: the first frame of the boot takes 2571 ms with 100 paragraphs and 585 ms with 8, so 92 paragraphs take 1986 ms.
 - The TrueType page is built when it is first shown. The first version gave LVGL all 100 paragraphs in one step. The layout then ran for more than 5 s with no pass of the main loop, and the base's watchdog reset the board. The page now adds two paragraphs in each step of an LVGL timer, and the main loop runs between the steps.
 - Built in steps while on show, the page is complete 8.9 s after the request: 8751 ms inside 49 refreshes, of which 2693 ms is drawing the part on the screen again after each step. Built while another page is on show, it takes 6.3 s (`pages` run: 6162 ms in refreshes, 150 ms of it drawing).
 
@@ -76,7 +76,7 @@ LVGL's own profiler cannot give the split, and timers inside LVGL would be a lib
 | A short page (8 paragraphs) | 43.4 ms | 66.8 ms | The length of the text costs 1.2 to 1.7 ms a frame. The time goes to what is on the screen | |
 | Kerning off | Does not apply | 48.5 ms, longest 54.8 | Kerning costs 20.0 ms a frame. Without it, the TrueType font costs 3.9 ms more than the bitmap font | Whether a larger kerning cache would give the same gain with kerning on |
 
-The firmware's own timers (in the `frame-test` build) add three figures for the Read page's run:
+The firmware's own timers (in the `frame-test` build) add figures for the Read page's run:
 
 | Timer | In the 5 s run | For each frame |
 |---|---|---|
@@ -109,7 +109,7 @@ LVGL draws a frame in chunks of the draw buffer's height, and each chunk walks t
 | 110 | 220 KB | 4 | 41.4 ms | 250 KB |
 | 120 | 240 KB | 4 | 41.3 ms | 230 KB |
 
-- One chunk fewer gains 3.3 ms a frame. The owner's answer to Q-R2 (draw buffer size) allows a buffer above 200 KB only for a gain of 5 ms or more. Not kept.
+- One chunk fewer gains 3.2 to 3.4 ms a frame: the 100-line figure was 44.6 ms and 44.8 ms in two images. The owner's answer to Q-R2 (draw buffer size) allows a buffer above 200 KB only for a gain of 5 ms or more. Not kept.
 - Three chunks need 147 lines (294 KB), which is over the 290 KB of Q-R2 (draw buffer size).
 - 88 lines free 24 KB for 0.2 to 0.4 ms a frame. That count fits this demo's box of 440 lines and no other. Not kept.
 - The setting stays a build variable (`P4_DRAW_LINES`). A reader view can choose a text area whose height is a multiple of the buffer's line count.
@@ -128,7 +128,7 @@ The test is a scripted drag in the `frame-test` build. It stands in for the touc
 | 33 ms, TrueType page | 36.4 and 33.4 ms | 19.6 to 48.6 ms | 66.6 to 66.7 ms |
 
 - LVGL needs a move of 10 px before it scrolls, which is the script's second step, 16 ms after the first move. So 16 ms of each figure is the script.
-- A shorter period lowers the worst case by 16 to 21 ms. The average moved in one boot of two. The two boots at 33 ms differ by 12 ms, so where the read timer stands against the finger matters as much as the period.
+- A shorter period lowers the worst case by 16 to 21 ms. The average moved in one boot of two. The two Read page boots at 33 ms differ by 13 ms, so where the read timer stands against the finger matters as much as the period.
 - The period is not kept shorter. One frame takes 45 ms, and LVGL reads the input once between two frames whatever the period. With no finger on the screen, a shorter period wakes the main loop two or three times as often, which works against the idle savings of RT-17 (display board power). The owner can decide after a finger drag.
 - The simulator's scripted drag (`--drag-test`) runs the same UI: press to scroll begin 117 ms, of which 100 ms is its script's rest, and the slowest LVGL handler call 41 ms. It proves the drag path, not board timing.
 - The stand-in skips the touch controller, its interrupt line and the I2C read. The read itself takes 0.04 ms in the timer above, so the I2C time is not in these figures.
@@ -149,8 +149,8 @@ Free internal RAM at fixed points (`mem:` lines; the `pages` run shows each page
 | After the mixed-scripts TrueType scroll | 184 KB, lowest 177 KB | 175 KB, lowest 161 KB |
 
 - The largest free block of internal RAM is 180 KB after the UI is built and 90 to 110 KB with every page shown.
-- MM-3 (Tiny TTF caches): the TrueType page costs about 61 KB of internal RAM (its three fonts at 24 px and 100 labels), and the Scripts page 29 KB with the default set and 40 KB with every script. Tiny TTF bounds its caches by count, not by bytes: 128 glyph entries and 128 glyph bitmaps for each font (the last argument of `lv_tiny_ttf_create_data_ex`), and 256 kerning pairs (`LV_TINY_TTF_CACHE_KERNING_CNT`). No setting bounds them in bytes. An app bounds the cost by the count it asks for and by the number of fonts it creates: each size of each script is one font.
-- The firmware now logs `mem: after the fonts`, and for each page but the first `perf: page NAME first show` and `mem: after the first show of NAME`. The extra line at boot costs about 10 ms: the first frame is drawn 2573 to 2576 ms after app start, against 2565 ms before.
+- MM-3 (Tiny TTF caches): the TrueType page costs about 61 KB of internal RAM (its three fonts at 24 px and 100 labels), and the Scripts page 29 KB with the default set and 40 KB with every script. Tiny TTF bounds its caches by count, not by bytes: 128 glyph entries and 128 glyph bitmaps for each font (the last argument of `lv_tiny_ttf_create_data_ex`), and 256 kerning pairs (`LV_TINY_TTF_CACHE_KERNING_CNT`). An app bounds the cost by the count it asks for and by the number of fonts it creates: each size of each script is one font.
+- The firmware now logs `mem: after the fonts`, and for each page but the first `perf: page NAME first show` and `mem: after the first show of NAME`. Logged before the first frame, the line at boot cost about 10 ms (first frame 2573 to 2576 ms, against 2565 ms before). The firmware now takes the figures at that point and logs the line after the first frame. The frame test build then draws its first frame after 2556 to 2559 ms. The normal build was not measured again.
 
 ## Checks against the baseline
 
@@ -158,7 +158,7 @@ Free internal RAM at fixed points (`mem:` lines; the `pages` run shows each page
 |---|---|---|
 | Render time, Read page | 44.8 ms | 44.8 ms |
 | Flush time for each call | 0.431 ms | 0.429 to 0.431 ms |
-| First frame, normal build | 2565 ms | 2573 to 2576 ms (the new memory line) |
+| First frame, normal build | 2565 ms | 2573 to 2576 ms with the memory line before the first frame. Not measured again after the line moved; the frame test build gives 2556 to 2559 ms |
 | Power test: link self-test | 9 of 9 | 9 of 9 |
 | Power test: the ten wake times of the earlier states | 181, 50, 50, 171, 176, 176, 218, 231, 178, 216 ms | 183, 52, 53, 173, 178, 178, 220, 233, 180, 218 ms |
 | Power test: idle screen off, idle low, low with the radio chip on | 172, 213, 210 ms | 174, 215, 213 ms |
@@ -171,10 +171,10 @@ Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redr
 ## What this means for a reader view
 
 - **The budget.** The refresh period is 33 ms. A full text area of 984 by 440 px in 24 px letters costs 45 ms with a bitmap font, so a fast scroll runs at about 21 frames a second. Everything but the letters costs 7 ms.
-- **The letters cost the most.** They are 84 % of the bitmap frame. A view that draws fewer letters for each frame is the lever: a smaller text area, larger letters, or a scroll that moves less of the screen. The length of the whole text costs almost nothing.
-- **TrueType is close to the bitmap font without kerning, and far from it with kerning.** 48.5 ms against 68.5 ms. A reader view should start without kerning, or with a kerning cache sized for its text, and measure again.
+- **The letters cost the most.** They are 84 % of the bitmap frame. A view is faster when it draws fewer letters for each frame: a smaller text area, larger letters, or a scroll that moves less of the screen. The length of the whole text costs almost nothing.
+- **TrueType is close to the bitmap font without kerning, and far from it with kerning.** The TrueType frame takes 48.5 ms without kerning, 3.9 ms more than the bitmap font, and 68.5 ms with it. A reader view should start without kerning, or with a kerning cache sized for its text, and measure again.
 - **Lay the text out in parts.** A 196 KB text takes 3 to 6 s to lay out with a TrueType font. A view that gives LVGL the whole text at once blocks the screen for that time, and past 5 s the watchdog resets the board. A view should add text in steps, or only the part near the screen.
-- **One label or many makes no difference** to the frame time. Paragraph labels are fine.
+- **One label or many makes little difference.** One long label is 1.0 ms slower than 100 short ones. Paragraph labels are fine.
 - **The draw buffer.** Each chunk costs about 3 ms. A text area whose height is a multiple of the buffer's lines wastes none.
 - **Bidi costs 2.8 ms a frame** on text with no right-to-left letters. It must stay on for Hebrew and Arabic. A skip for lines without such letters belongs in LVGL.
 - **Memory.** Each font size of each script is a font with its own caches. Three fonts at one size cost about 60 KB of internal RAM. With every page of the demo shown and every script loaded, 161 KB is free and the largest block is 90 KB.
