@@ -81,8 +81,9 @@ impl Part {
             Part::Hotspot => Some(88_000 - 32_900),
             Part::Radio => Some(4_600),
             Part::Processor => Some(32_900),
-            // The low end of RT-17's sum at the display board's 5 V input, backlight at 100 %.
-            Part::DisplayBoard => Some(520_000),
+            // The middle of the RT-17 (display board power) sum at the board's 5 V input,
+            // backlight at 100 %.
+            Part::DisplayBoard => Some(735_000),
             Part::Screen => None,
         }
     }
@@ -123,8 +124,9 @@ impl Part {
                 "RT-17 (display board power) sums the parts' datasheets: about 0.52 to 0.95 A at \
                  the board's 5 V input with the backlight at 100 %, most of it the backlight. \
                  Elecrow's wiki says 8 to 10 W. Not measured, and the video stream has no \
-                 published figure, so the real figure is likely higher. With the screen off \
-                 and the chip in light sleep, the estimate is 1.5 to 10 mA."
+                 published figure, so the real figure is likely higher. The total uses the \
+                 middle, 735 mA, at 5 V; the battery current is higher still. With the screen \
+                 off and the chip in light sleep, the estimate is 1.5 to 10 mA."
             }
         }
     }
