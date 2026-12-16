@@ -15,6 +15,8 @@ use p4_hub_base::hal::{
     PowerHw, ResetClass,
 };
 
+use p4_hub_base::power::DEEP_HOLD_PADS;
+
 use super::bringup::{self, Backlight, Dsi, FlushDone, SharedTouch, err_name, outcome, touch_line};
 
 const RADIO_ENABLE_GPIO: Option<i32> = match &BOARD.radio {
@@ -471,6 +473,20 @@ impl PowerHw for EspPower {
                 // chip's pull-up wins.
                 gpio_hold_en(gpio);
             }
+            if DEEP_HOLD_PADS {
+                if option_env!("P4_DEEP_HOLD_PADS") == Some("control") {
+                    // The control run of the trial: hold the pin high. If
+                    // the wake reads low here too, the read proves nothing.
+                    if let Some(gpio) = RADIO_ENABLE_GPIO {
+                        gpio_hold_dis(gpio);
+                        gpio_set_level(gpio, 1);
+                    }
+                }
+                // Every digital pad keeps its level, the console's among
+                // them: the next boot prints nothing until `boot_info`
+                // releases the hold.
+                gpio_force_hold_all();
+            }
             esp_deep_sleep_start()
         }
     }
@@ -489,6 +505,16 @@ pub fn boot_info() -> BootInfo {
     let cause = unsafe { esp_sleep_get_wakeup_cause() };
     let reason = unsafe { esp_reset_reason() };
     let deep_wake = unsafe {
+        if DEEP_HOLD_PADS && reason == esp_reset_reason_t_ESP_RST_DEEPSLEEP {
+            // Read the pad while the hold still has it: low means the hold
+            // kept the radio chip off through the sleep.
+            let held = RADIO_ENABLE_GPIO.map(|gpio| {
+                gpio_input_enable(gpio);
+                gpio_get_level(gpio)
+            });
+            gpio_force_unhold_all();
+            log::info!(target: "power", "hold-all-pads: radio enable pin read {held:?} before the release");
+        }
         if let Some(gpio) = RADIO_ENABLE_GPIO {
             gpio_hold_dis(gpio);
         }

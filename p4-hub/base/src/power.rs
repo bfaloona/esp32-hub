@@ -39,6 +39,13 @@ fn radio_key() -> &'static str {
     BOARD.radio.as_ref().map_or("radio", |r| r.key)
 }
 
+/// A trial, off unless the build sets `P4_DEEP_HOLD_PADS`: a deep sleep holds
+/// every digital pad at its level, so the radio chip's enable pin stays where
+/// the base put it. The value `control` holds the pin high, as the check of
+/// the trial's read. Without the setting the pin floats in deep sleep on this chip
+/// revision and the radio chip's pull-up turns the radio chip on.
+pub const DEEP_HOLD_PADS: bool = option_env!("P4_DEEP_HOLD_PADS").is_some();
+
 /// Which parts are off. Whether the video chain is down is `Power::dsi_is_down`.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Parts {

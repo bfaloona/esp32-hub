@@ -89,8 +89,13 @@ fn build_variant() -> String {
     name.push_str(" +frame-test");
     #[cfg(feature = "power-test")]
     name.push_str(" +power-test");
+    #[cfg(feature = "radio-test")]
+    name.push_str(&format!(" +radio-test({} s)", crate::radio_test::WINDOW_S));
     #[cfg(feature = "fault-test")]
     name.push_str(&format!(" +fault-test({:?})", crate::fault_test::FAULT));
+    if crate::power::DEEP_HOLD_PADS {
+        name.push_str(" +deep-hold-pads");
+    }
     name
 }
 
