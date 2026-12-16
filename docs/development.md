@@ -226,12 +226,14 @@ The version is in two files: the root `Cargo.toml` (`[workspace.package]`) and `
 The script needs the GitHub CLI (`gh`), signed in to an account that can push tags.
 
 1. Set the version in the root `Cargo.toml` and in `firmware/Cargo.toml`.
-2. Update the three lock files. Each command changes only the hub's own entries:
+2. Update the five lock files. Each command changes only the hub's own entries. The last two are for the P4 hub crates, which use `hub-link` at the workspace's version:
 
    ```sh
    cargo update --workspace --offline
    cargo update --manifest-path firmware/Cargo.toml -p hub-firmware -p hub-logic --offline
    cargo +nightly update --manifest-path fuzz/Cargo.toml -p hub-logic --offline
+   cargo update --manifest-path p4-hub/base/Cargo.toml -p hub-link --offline
+   cargo update --manifest-path p4-hub/firmware/Cargo.toml -p hub-link --offline
    ```
 
 3. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, for example `## [0.1.0-beta.1] - 2027-01-15`. Add an empty `## [Unreleased]` section above it. Change the `[Unreleased]` link at the end of the file, and add a link for the version.
