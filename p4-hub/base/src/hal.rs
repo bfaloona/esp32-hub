@@ -49,10 +49,25 @@ pub struct DeepWake {
     pub wake_at_us: u64,
 }
 
+/// Why the chip started, as the recovery logic needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResetClass {
+    /// Power came on, or the reset pin was pulled.
+    PowerOn,
+    /// The firmware asked for it: a restart or the wake from a deep sleep.
+    Asked,
+    /// A panic, a watchdog, a brownout or an unknown cause.
+    Abnormal,
+}
+
 /// What the chip reports at start.
 #[derive(Clone, Copy, Debug)]
 pub struct BootInfo {
+    /// The platform's number for the reset reason.
     pub reset_reason: u32,
+    /// The reset reason in words, for the log.
+    pub reset_name: &'static str,
+    pub reset_class: ResetClass,
     pub wake_source: &'static str,
     pub deep_wake: Option<DeepWake>,
 }

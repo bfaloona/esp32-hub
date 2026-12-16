@@ -36,6 +36,8 @@ const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
 };
 const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
 
+const STACK_LOG_AFTER_US: i64 = 30_000_000;
+
 /// Functions of the platform that need no state. A trait with no `self`, so
 /// each call compiles to a direct call: LVGL reads the time so often during a
 /// draw that a call through a pointer made the first frame about 30 ms slower.
@@ -47,6 +49,49 @@ pub trait Sys: 'static {
     fn mem_report() -> String;
     /// Turn off one target of the platform's logger.
     fn mute_log(target: &'static CStr);
+    /// Tell the watchdog that the main task is alive. The platform resets the
+    /// board when the main task does not call this for a few seconds.
+    fn feed_watchdog();
+    /// The least free stack the main task has had, in bytes.
+    fn main_stack_min_free() -> u32;
+}
+
+/// Which cargo features this build has. Every build writes the same output
+/// file, so this log line is the proof of which one runs.
+fn build_variant() -> String {
+    let mut name = String::from("default");
+    #[cfg(feature = "link")]
+    name.push_str(" +link");
+    #[cfg(feature = "power-test")]
+    name.push_str(" +power-test");
+    #[cfg(feature = "fault-test")]
+    name.push_str(&format!(" +fault-test({:?})", crate::fault_test::FAULT));
+    name
+}
+
+/// Make the fault that this build was given (cargo feature `fault-test`).
+#[cfg(feature = "fault-test")]
+fn make_fault<P: Sys>() {
+    use crate::fault_test::{FAULT, Fault};
+    match FAULT {
+        Fault::None => {}
+        Fault::Spin => loop {
+            core::hint::spin_loop();
+        },
+        Fault::Block => loop {
+            P::delay_ms(60_000);
+        },
+        // `lv_obj_add_event_cb` checks its object with LV_ASSERT_NULL.
+        Fault::LvAssert => unsafe {
+            lv::lv_obj_add_event_cb(ptr::null_mut(), None, 0, ptr::null_mut());
+        },
+        Fault::Panic => panic!("fault test: panic on purpose"),
+    }
+}
+
+/// Log the main task's stack high-water mark.
+fn log_stack<P: Sys>(when: &str) {
+    log::info!(target: "mem", "main stack {when}: least free {} bytes", P::main_stack_min_free());
 }
 
 /// The panel, as the display glue sees it.
@@ -153,6 +198,7 @@ impl<P: Sys> Shell<P> {
     /// Note the start time and log what the chip reported at start.
     pub fn start(boot: BootInfo) -> Self {
         let boot_us = P::now_us();
+        log::info!(target: "power", "build: {}", build_variant());
         power::log_boot(&boot);
         Shell {
             sys: PhantomData,
@@ -231,6 +277,7 @@ impl<P: Sys> Shell<P> {
             power: power.clone(),
             fonts,
         }));
+        P::feed_watchdog();
         power.borrow_mut().set_brightness(100);
         log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
         let draw_us = power.borrow_mut().draw_now();
@@ -239,18 +286,34 @@ impl<P: Sys> Shell<P> {
             power.borrow().report_deep_wake(wake.wake_at_us);
         }
         power.borrow().log_state("full");
+        P::feed_watchdog();
+        log_stack::<P>("after the first frame");
+        let mut stack_logged = false;
 
         #[cfg(feature = "link")]
         let mut link = crate::link::Link::new((hw.link)());
         #[cfg(feature = "power-test")]
         let mut test =
             crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.tag));
+        #[cfg(feature = "fault-test")]
+        let mut fault = crate::fault_test::FaultTest::new(now_us(), true);
 
         loop {
+            P::feed_watchdog();
+            // Once more after the app has run for a while: the first frame is
+            // not the deepest call path.
+            if !stack_logged && now_us() - boot_us > STACK_LOG_AFTER_US {
+                stack_logged = true;
+                log_stack::<P>("after 30 s");
+            }
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
             test.tick(now_us(), &mut power.borrow_mut(), &mut link);
+            #[cfg(feature = "fault-test")]
+            if fault.due(now_us()) {
+                make_fault::<P>();
+            }
             let live = power.borrow().screen_live();
             // While the panel is off, LVGL does not run: there is nothing to show,
             // and a flush to a sleeping panel would only wait.

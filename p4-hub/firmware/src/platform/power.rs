@@ -8,7 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
-use p4_hub_base::hal::{BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw};
+use p4_hub_base::hal::{
+    BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw, ResetClass,
+};
 
 use super::bringup::{self, Backlight, Dsi, FlushDone, SharedTouch, err_name, outcome};
 
@@ -290,10 +292,37 @@ pub fn boot_info() -> BootInfo {
             wake_at_us: (*rec).wake_at_us,
         })
     };
+    let (reset_name, reset_class) = reset_words(reason);
     BootInfo {
         reset_reason: reason,
+        reset_name,
+        reset_class,
         wake_source: wake_cause_name(cause),
         deep_wake,
+    }
+}
+
+/// The reset reason in words, and what it means for recovery.
+#[allow(non_upper_case_globals)]
+fn reset_words(reason: esp_reset_reason_t) -> (&'static str, ResetClass) {
+    use ResetClass::*;
+    match reason {
+        esp_reset_reason_t_ESP_RST_POWERON => ("power-on", PowerOn),
+        esp_reset_reason_t_ESP_RST_EXT => ("reset pin", PowerOn),
+        esp_reset_reason_t_ESP_RST_SW => ("software restart", Asked),
+        esp_reset_reason_t_ESP_RST_DEEPSLEEP => ("deep sleep wake", Asked),
+        esp_reset_reason_t_ESP_RST_USB => ("USB", Asked),
+        esp_reset_reason_t_ESP_RST_JTAG => ("JTAG", Asked),
+        esp_reset_reason_t_ESP_RST_SDIO => ("SDIO", Asked),
+        esp_reset_reason_t_ESP_RST_PANIC => ("panic", Abnormal),
+        esp_reset_reason_t_ESP_RST_INT_WDT => ("interrupt watchdog", Abnormal),
+        esp_reset_reason_t_ESP_RST_TASK_WDT => ("task watchdog", Abnormal),
+        esp_reset_reason_t_ESP_RST_WDT => ("other watchdog", Abnormal),
+        esp_reset_reason_t_ESP_RST_BROWNOUT => ("brownout", Abnormal),
+        esp_reset_reason_t_ESP_RST_EFUSE => ("efuse error", Abnormal),
+        esp_reset_reason_t_ESP_RST_PWR_GLITCH => ("power glitch", Abnormal),
+        esp_reset_reason_t_ESP_RST_CPU_LOCKUP => ("CPU lockup", Abnormal),
+        _ => ("unknown", Abnormal),
     }
 }
 

@@ -31,3 +31,9 @@ CONFIG_COMPILER_OPTIMIZATION_DEBUG=y
 # UI runs at 360 MHz as before. The boot auto-scroll measured the same with
 # and without it (21.0 and 21.2 fps, render 45.6 and 45.3 ms per frame).
 CONFIG_PM_ENABLE=y
+# A task watchdog timeout is a panic, and a panic is a reset. Without this the
+# watchdog only prints: a main task made to spin printed its warning every 5 s
+# and the board stayed hung. With it the same spin ends in
+# `rst:0xc (SW_CPU_RESET)` and a boot that logs "reset reason 6 (task watchdog)"
+# (RT-18, display firmware fault recovery, item RB-1).
+CONFIG_ESP_TASK_WDT_PANIC=y

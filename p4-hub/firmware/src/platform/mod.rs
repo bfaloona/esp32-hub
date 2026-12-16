@@ -36,12 +36,28 @@ impl Sys for Esp {
     fn mute_log(target: &'static CStr) {
         unsafe { esp_log_level_set(target.as_ptr(), esp_log_level_t_ESP_LOG_NONE) };
     }
+
+    #[inline]
+    fn feed_watchdog() {
+        unsafe { esp_task_wdt_reset() };
+    }
+
+    fn main_stack_min_free() -> u32 {
+        unsafe { uxTaskGetStackHighWaterMark(ptr::null_mut()) }
+    }
 }
 
 /// Start the runtime and the logger. Returns what the chip reported at start.
 pub fn start() -> BootInfo {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    // The idle tasks are watched already, which catches a task that spins. This
+    // adds the main task itself, which also catches a main task that waits
+    // forever (the idle tasks keep running then). `Esp::feed_watchdog` feeds it.
+    let err = unsafe { esp_task_wdt_add(ptr::null_mut()) };
+    if err != ESP_OK {
+        log::error!("main task not watched: {}", bringup::err_name(err));
+    }
     power::boot_info()
 }
 

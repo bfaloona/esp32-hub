@@ -291,7 +291,13 @@ impl<H: PowerHw> Power<H> {
 
 /// Log what the chip reported at start.
 pub fn log_boot(boot: &BootInfo) {
-    log::info!(target: "power", "boot: reset reason {}, wake source {}", boot.reset_reason, boot.wake_source);
+    log::info!(
+        target: "power",
+        "boot: reset reason {} ({}), wake source {}",
+        boot.reset_reason,
+        boot.reset_name,
+        boot.wake_source
+    );
 }
 
 #[cfg(test)]

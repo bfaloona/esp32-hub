@@ -18,6 +18,8 @@ link = ["p4-hub-base/link"]
 # A test that steps through the power states on a timer. Its first step is a
 # self-test of the link.
 power-test = ["link", "p4-hub-base/power-test"]
+# A test that makes one fault on purpose. P4_FAULT=name at build time picks it.
+fault-test = ["p4-hub-base/fault-test"]
 
 [dependencies]
 p4-hub-base = { path = "../base", features = ["lvgl"] }

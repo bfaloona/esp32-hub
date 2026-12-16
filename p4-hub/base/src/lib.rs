@@ -14,6 +14,8 @@ pub mod app;
 pub mod board;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+#[cfg(feature = "fault-test")]
+pub mod fault_test;
 pub mod fonts;
 pub mod hal;
 #[cfg(feature = "link")]
