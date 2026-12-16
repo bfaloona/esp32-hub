@@ -13,7 +13,7 @@ The firmware runs one app, the demo: a test screen with three pages. Controls ha
 | `demo` | `p4-hub-demo` | The demo app. The firmware and the simulator build the same code. |
 | `firmware` | `p4-hub` | The board build. `src/main.rs` is start-up only. `src/platform` is the platform layer: the only code that calls ESP-IDF. |
 | `sim` | `p4-hub-sim` | The Mac simulator. It implements the trait `Base` with SDL and runs the demo with `firmware/lv_conf.h` unchanged. |
-| `fonts` | | Scripts to download the Noto fonts and pack them into one font file for the board. |
+| `fonts` | | The font sets, and scripts to download the Noto fonts and pack one set into one font file for the board. |
 | `scripts` | | Build and flash scripts for the board. |
 
 The link protocol (commands, replies, line reader) is the crate `crates/hub-link` in the repo's Cargo workspace. The four crates here are projects of their own, outside that workspace. `just ci` runs the base's lints and host tests; it does not build the firmware or the simulator.
@@ -27,7 +27,8 @@ Files of the base:
 | `power.rs` | The power state machine: which part is off, the order to turn parts off and on, the log lines; the sleep calls, which start a sleep only when its wake timer is armed; the health check of the touch controller | |
 | `boot.rs` | The boot record: a count of boots and of abnormal resets in a row, kept in memory that survives a reset | |
 | `app.rs` | The interface between the base and one app | |
-| `fonts.rs` | The parser of the font file. It checks every length and offset, and returns the reason when it refuses a file | |
+| `fonts.rs` | The parser of the font file. It checks the format version, the length, the checksum and every offset, and returns the reason when it refuses a file | |
+| `idle.rs` | The idle policy: when the screen dims, goes off and comes back; the gate that skips touch reads with no signal | |
 | `shell.rs` | LVGL start, display and touch glue, the main loop; the traits `Sys`, `ScreenPort` and `TouchPort` | `lvgl` |
 | `link.rs` | The optional link to the LoRa add-on: maps each command to calls on the power state machine; the trait `LinkPort` for the UART | `link` |
 | `power_test.rs` | A test mode that steps through the power states on a timer | `power-test` |
@@ -38,7 +39,7 @@ Files of the platform layer:
 
 | File in `firmware/src/platform` | What it holds |
 |---|---|
-| `mod.rs` | Start of the runtime and the logger, time, delay, memory figures, the font partition, the task watchdog, the main task's stack figure |
+| `mod.rs` | Start of the runtime and the logger, time, delay, memory figures, the font partition (found by its label), the task watchdog, the main task's stack figure |
 | `bringup.rs` | Supplies, the touch bus and controller, the backlight PWM, the MIPI-DSI panel, the draw buffer and the flush |
 | `parts.rs` | The calls that create the panel driver and the touch driver. The one file outside the board module that names a part. |
 | `power.rs` | `EspPower`, the real `PowerHw`: backlight, panel commands, touch sleep, the radio chip's enable pin, frequency scaling, light sleep, deep sleep, the reset reason, the boot record's memory |
@@ -87,9 +88,9 @@ The firmware runs one app. A way to hold more than one waits for PD-10 (app mode
 1. Copy `base/src/board/crowpanel_adv7_v12.rs` to a new file and change the facts.
 2. Add a cargo feature for the board in `base/Cargo.toml` and make it the default one. Add the two `cfg` lines in `base/src/board/mod.rs`, and name the feature in the `compile_error!` check there.
 3. For a new panel driver or touch controller: add a value to `PanelPart` or `TouchPart`, an arm in `firmware/src/platform/parts.rs`, and the ESP-IDF component in `firmware/Cargo.toml`.
-4. Check `firmware/sdkconfig.defaults` and `firmware/partitions.csv` against the board's chip revision, flash size and PSRAM size.
+4. Check `firmware/sdkconfig.defaults` and `firmware/partitions.csv` against the board's chip revision, flash size and PSRAM size. The partition table must have a data partition with the label that the board module gives in `fonts_partition`.
 
-Some facts of the board in hand are still in the platform layer, because moving them needs a second board to check against: the backlight's PWM timer and channel numbers, the I2C settings that the touch controller's driver needs, the number of UART edges that wake the chip, and the partition that holds the fonts.
+Some facts of the board in hand are still in the platform layer, because moving them needs a second board to check against: the backlight's PWM timer and channel numbers, the I2C settings that the touch controller's driver needs, and the number of UART edges that wake the chip.
 
 ### Places for parts with no code yet
 
@@ -150,10 +151,18 @@ A possible gap in the board module: `Backlight` describes a PWM pin only. If the
 |---|---|
 | (none) | The demo on the base. The board stands alone: no UART is opened. |
 | `link` | The link to the LoRa add-on on a UART. A byte on the UART wakes the board from light sleep. |
-| `power-test` | The test mode that steps through the power states on a timer. It turns on `link`, because its first step is a self-test of the link. `P4_POWER_TEST_FROM=N` at build time starts at step N. |
+| `frame-test` | The frame time run: 3 s after start the demo opens its Read page and scrolls it for 5 s, then logs `perf: autoscroll done` with the frame times. A normal build does not run it. |
+| `power-test` | The test mode that steps through the power states on a timer. It turns on `link`, because its first step is a self-test of the link, and `frame-test`, because its timing counts on that run. `P4_POWER_TEST_FROM=N` at build time starts at step N. |
 | `fault-test` | The fault test: one fault, chosen at build time with `P4_FAULT=name`. See "Fault test". |
 
-The line `power: build: ...` in the boot log names the features of the image that runs.
+The line `power: build: ...` in the boot log names the features of the image that runs. The line `ui: fonts: set "NAME" ...` names the font set in the font partition and its scripts.
+
+To measure frame times, build and flash the frame time run, then read the `perf:` lines of the boot log:
+
+```
+scripts/build.sh --features frame-test
+scripts/flash.sh PORT
+```
 
 ## What the board does when something fails
 
@@ -163,7 +172,7 @@ The line `power: build: ...` in the boot log names the features of the image tha
 | An LVGL assert, a Rust panic, an abort | The chip resets. The next boot logs `reset reason 4 (panic)`. |
 | The touch controller does not answer at start | The board runs without touch and looks for the controller again every 10 s. |
 | The touch controller stops answering while it must be awake | After 3 failed reads the wake signal goes out again. After 6 the controller is reset and looked for at both addresses. |
-| The font partition holds no valid font file | The log names the reason, and the board runs with the fonts in the image. |
+| The font partition holds no valid font file (empty, cut short, a changed byte, another format version) | The log names the reason, and the board runs with the fonts in the image. |
 | The link's UART does not open (feature `link`) | The board runs without the link. |
 | Three abnormal resets in a row (panic, a watchdog, a brownout) | The next boot is a safe boot: it starts with no flash fonts, no touch and no link. A run of 30 s clears the count and brings touch and the link back; the flash fonts come back at the next boot. The wake from a deep sleep also clears the count. |
 | The wake timer of a sleep cannot be armed | The sleep does not start. Over the link the reply is `ERR sleep`. |
@@ -195,7 +204,7 @@ A fault at a set time happens 5 s after the first frame, on the first three boot
 | `touch-late` | The touch controller answers only from the third search. |
 | `touch-stuck` | Twice, the controller misses its wake signal; the second time it misses the repeat too. |
 | `touch-cycle` | 50 sleep and wake cycles of the touch controller, with a count of failed reads. |
-| `font-cut`, `font-count`, `font-offset` | The font file ends inside its table, has a wrong count, or has an entry that lies outside the file. |
+| `font-cut`, `font-crc`, `font-version`, `font-length` | The font file ends at half its length, has one changed byte, has format version 1, or gives a length far past the partition's end. |
 | `sleep-no-timer` | The wake timer cannot be armed. The image then asks for each kind of sleep, and with `link` sends both sleep commands. |
 | `sleep-no-line` | The wake line cannot be armed. The image asks for a light sleep of 5 s. |
 | `sleep-long` | Not a fault: a light sleep of 12 s, longer than the watchdog's 5 s. |
@@ -211,29 +220,56 @@ The power state machine, the link's command mapping and the power test mode run 
 just p4-base
 ```
 
-It runs the lints, the tests and a build without `std`. `just ci` includes it. To run the tests alone: `cargo test --manifest-path p4-hub/base/Cargo.toml --features power-test,fault-test`. The tests put failures into the fake hardware: a touch controller that is absent or stops answering, a wake timer that does not arm, a light sleep that the chip refuses, and font files that are cut or corrupt. The link protocol's own tests run with the workspace tests (`just test`).
+It runs the lints, the tests and a build without `std`. `just ci` includes it. To run the tests alone: `cargo test --manifest-path p4-hub/base/Cargo.toml --features power-test,fault-test`. The tests put failures into the fake hardware: a touch controller that is absent or stops answering, a wake timer that does not arm, a light sleep that the chip refuses, and font files that are cut short, changed, of another version or of a wrong length. The link protocol's own tests run with the workspace tests (`just test`).
 
 ## Simulator
 
-Needs SDL2 from Homebrew (`brew install sdl2`) and the font file (see "Fonts"). Run Cargo from inside `p4-hub/sim`, so that it reads that folder's `.cargo/config.toml`.
+Needs SDL2 from Homebrew (`brew install sdl2`) and a font file (see "Fonts"). Run Cargo from inside `p4-hub/sim`, so that it reads that folder's `.cargo/config.toml`.
 
 ```
 cargo build
 target/debug/p4-hub-sim
 ```
 
-`--shots DIR` writes one PNG for each page. `--drag-test` times a scripted drag on the Read page.
+`--shots DIR` writes one PNG for each page. `--drag-test` times a scripted drag on the Read page. `--font-set NAME` loads `fonts/fonts-NAME.bin` in place of the default set.
 
 ## Fonts
 
-Needs Python with `fontTools`.
+The image holds LVGL's built-in Latin font. All other text is drawn with TrueType fonts from a font file in the `fonts` partition. A font set is a named list of scripts, and the font file holds one set.
+
+| Font set | Scripts | Size of the font file |
+|---|---|---|
+| `default` | `latin` (Latin, Latin Extended, Greek, Cyrillic), `hebrew`, `emoji` (emoji and symbols) | 1,324,864 bytes |
+| `all` | `latin`, `hebrew`, `arabic`, `devanagari`, `cjk` (the 3,755 most common Chinese characters), `emoji` | 2,836,940 bytes |
+
+`fonts/font-sets.toml` defines the sets and the scripts. To carry another script in a build, add a set there (for example the default scripts plus `cjk`), build its font file and flash it. Text in a script that the font file lacks shows as empty boxes. An app asks the base which scripts are there: `Base::fonts()` gives the set's name and `has(script)`.
+
+Needs Python 3.11 or later with the package in `fonts/requirements.txt`.
 
 ```
 fonts/fetch.sh
-python3 fonts/build_fonts.py fonts/download fonts/fonts.bin
+python3 fonts/build_fonts.py --set default
 ```
 
-The Chinese font is cut to the 3,755 most common characters (GB2312 level 1) and the emoji font to the main emoji blocks. The font file is about 2.8 MB. Git ignores it and the downloaded fonts.
+`fetch.sh` downloads each font from the commit that `font-sets.toml` pins and checks its SHA-256 hash. `build_fonts.py` writes `fonts/fonts-NAME.bin`; `--list` prints the sets. Git ignores the font files and the downloads.
+
+The font file has a header with a magic, a format version, its length, a CRC-32 checksum, and the set's name; `base/src/fonts.rs` describes the format. The firmware checks all of it at each start, and runs with the built-in font when a check fails.
+
+## Flash layout
+
+`firmware/partitions.csv`, for the 16 MB flash:
+
+| Partition | Offset | Size | What it is for |
+|---|---|---|---|
+| `nvs` | 0x9000 | 16 KB | ESP-IDF's key and value store. Nothing of this firmware writes to it yet. |
+| `otadata` | 0xD000 | 8 KB | Which app slot the bootloader starts. Blank means `ota_0`. |
+| `phy_init` | 0xF000 | 4 KB | Radio calibration data. Kept from the stock layout. |
+| `ota_0` | 0x10000 | 4 MB | App slot 1. A flash over USB writes the app here. |
+| `ota_1` | 0x410000 | 4 MB | App slot 2, for an update that the firmware downloads. No updater exists yet. |
+| `fonts` | 0x810000 | 4 MB | The font file. The firmware finds it by this name. |
+| `storage` | 0xC10000 | 3.94 MB | Reserved for files and settings. No file system yet: nothing reads or formats it. |
+
+There is no factory app: an updater needs two slots, and a third copy of the app would take the space of `storage`. The layout, the checks behind it and the sizes are in `research/RT-19-display-flash-layout-and-boot.md`.
 
 ## Board
 
@@ -245,6 +281,8 @@ scripts/flash.sh PORT
 scripts/flash-fonts.sh PORT
 ```
 
-`scripts/build.sh --features link` builds with the link. Write the font file once; a firmware flash keeps it. It goes in the `ota_1` partition, so that partition does not hold an update image. Both flash scripts stop unless `espflash board-info` reports an ESP32-P4.
+`scripts/build.sh --features link` builds with the link. The build uses `Cargo.lock` as it is (`--locked`). `scripts/flash.sh` writes the bootloader, the partition table and the app. `scripts/flash-fonts.sh PORT [SET]` writes one font set's file (default `default`) to the `fonts` partition; it reads the partition's place and size from the partition table of the last build, and stops when the font file is missing, lacks its magic or does not fit. Write the font file once; a firmware flash keeps it. Both flash scripts stop unless `espflash board-info` reports an ESP32-P4.
+
+A board that ran a firmware with another partition table needs the firmware flash and the font flash once each.
 
 The board settings in `firmware/sdkconfig.defaults` (flash, PSRAM, memory) come from the sdkconfig of Elecrow's V1.2 LVGL lesson. With them, ESP-IDF builds the same configuration as the build measured in RT-6 (GUI toolkit).

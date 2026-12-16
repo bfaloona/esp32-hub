@@ -1,6 +1,18 @@
 # RT-17: Display board power and control from the core board
 
-Status: research and board runs done 2026-12-15. No current was measured: every current figure here is an estimate, with its source. The measurements the owner can make are listed at the end.
+Status: research and board runs done 2026-12-15. Wake figures changed on 2026-12-16: see "Wake after the boot work". No current was measured: every current figure here is an estimate, with its source. The measurements the owner can make are listed at the end.
+
+## Wake after the boot work
+
+2026-12-16. RT-19 (display firmware flash layout, fonts and boot time) took the PSRAM memory test and LVGL's info-level log lines out of the boot. Every figure of "about 4.6 s" in this file, for the wake from deep sleep and for a cold start, is from before that work. The figures now, with the default font set:
+
+| Wake | Before | Now |
+|---|---|---|
+| Deep sleep, from the timer to a drawn screen (power test build) | 4662 ms | 3359 ms |
+| Cold start, from reset to a drawn screen (normal build) | 4542 ms | 3264 ms |
+| App start to a drawn screen (normal build) | 2898 ms | 2565 ms |
+
+The wake times of the other states did not change (each within 1 ms).
 
 ## Question
 
