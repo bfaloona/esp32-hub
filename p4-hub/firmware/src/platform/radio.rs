@@ -28,7 +28,7 @@ use super::mem_report;
 
 /// The names both radios send under. Invented for this test.
 const AP_NAME: &str = "radio-proof-ap";
-const BLE_NAME: &[u8] = b"radio-proof-ble";
+const BLE_NAME: &str = "radio-proof-ble";
 const AP_CHANNEL: u8 = 6;
 const BLE_SCAN_MS: i32 = 5000;
 const STACK_BYTES: usize = 16 * 1024;
@@ -324,7 +324,7 @@ fn own_address_type() -> u8 {
 fn ble_advertise() -> bool {
     let mut fields: c::ble_hs_adv_fields = unsafe { core::mem::zeroed() };
     fields.flags = (c::BLE_HS_ADV_F_DISC_GEN | c::BLE_HS_ADV_F_BREDR_UNSUP) as u8;
-    fields.name = BLE_NAME.as_ptr();
+    fields.name = BLE_NAME.as_bytes().as_ptr();
     fields.name_len = BLE_NAME.len() as u8;
     fields.set_name_is_complete(1);
     let mut params: c::ble_gap_adv_params = unsafe { core::mem::zeroed() };
@@ -342,9 +342,8 @@ fn ble_advertise() -> bool {
         );
         (set, start)
     };
-    let name = core::str::from_utf8(BLE_NAME).unwrap_or("");
     if set == 0 && start == 0 {
-        log::info!(target: "radio", "ble: advertisement \"{name}\" up");
+        log::info!(target: "radio", "ble: advertisement \"{BLE_NAME}\" up");
     } else {
         log::error!(target: "radio", "ble: advertisement failed: fields {set}, start {start}");
     }

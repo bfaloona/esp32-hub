@@ -504,7 +504,7 @@ fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
 
 #[cfg(feature = "frame-test")]
 unsafe extern "C" fn boot_autoscroll(_t: *mut sys::lv_timer_t) {
-    show_page(1);
+    show_page(READ_PAGE);
     start_autoscroll();
 }
 

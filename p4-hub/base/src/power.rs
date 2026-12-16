@@ -44,7 +44,16 @@ fn radio_key() -> &'static str {
 /// the base put it. The value `control` holds the pin high, as the check of
 /// the trial's read. Without the setting the pin floats in deep sleep on this chip
 /// revision and the radio chip's pull-up turns the radio chip on.
-pub const DEEP_HOLD_PADS: bool = option_env!("P4_DEEP_HOLD_PADS").is_some();
+pub const DEEP_HOLD_PADS: Option<&str> = option_env!("P4_DEEP_HOLD_PADS");
+
+/// Whether the low state lets the chip sleep. Not with the link: a UART loses
+/// bytes while the chip sleeps.
+pub const LOW_MAY_SLEEP_DEFAULT: bool = !cfg!(feature = "link");
+
+/// The radio chip's name for log lines.
+pub fn radio_label() -> &'static str {
+    BOARD.radio.as_ref().map_or("radio", |r| r.label)
+}
 
 /// Which parts are off. Whether the video chain is down is `Power::dsi_is_down`.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -137,7 +146,7 @@ impl<H: PowerHw> Power<H> {
             radio_wanted: true,
             // The link's UART loses bytes while the chip sleeps, so a board
             // with the link stays awake in the low state.
-            low_may_sleep: !cfg!(feature = "link"),
+            low_may_sleep: LOW_MAY_SLEEP_DEFAULT,
             low_start: None,
         }
     }
@@ -180,6 +189,7 @@ impl<H: PowerHw> Power<H> {
     }
 
     /// A test: make the touch interrupt line signal after `ms`.
+    #[cfg(feature = "power-test")]
     pub fn touch_stand_in(&mut self, ms: u32) -> Outcome {
         self.hw.touch_stand_in(ms)
     }

@@ -280,7 +280,7 @@ impl PowerHw for EspPower {
     }
 
     fn radio_enable_level(&self) -> Option<bool> {
-        RADIO_ENABLE_GPIO.map(|gpio| unsafe { gpio_get_level(gpio) } != 0)
+        RADIO_ENABLE_GPIO.map(radio_pad_is_high)
     }
 
     #[cfg(feature = "radio-test")]
@@ -333,22 +333,21 @@ impl PowerHw for EspPower {
     /// starts without a wake source; the touch line is the second one.
     fn auto_sleep(&mut self, mode: AutoSleep) -> Outcome {
         if mode == AutoSleep::Off {
+            // The same switch as `dfs(false)`: the clock back to the maximum.
             let err = pm_configure(BOARD.chip.cpu_max_mhz, false);
             touch_line::wake_source(false, self.wake_at_rest);
             self.wake_at_rest = false;
             return outcome(err);
         }
         let at_rest = mode == AutoSleep::OnWakeAtRest;
-        let line = touch_line::wake_source(true, at_rest);
-        if line != ESP_OK {
-            touch_line::wake_source(false, at_rest);
-            return outcome(line);
+        let mut err = touch_line::wake_source(true, at_rest);
+        if err == ESP_OK {
+            err = pm_configure(BOARD.chip.cpu_idle_mhz, true);
         }
-        self.wake_at_rest = at_rest;
-        let err = pm_configure(BOARD.chip.cpu_idle_mhz, true);
-        if err != ESP_OK {
+        if err == ESP_OK {
+            self.wake_at_rest = at_rest;
+        } else {
             touch_line::wake_source(false, at_rest);
-            self.wake_at_rest = false;
         }
         outcome(err)
     }
@@ -361,6 +360,7 @@ impl PowerHw for EspPower {
         touch_line::signals()
     }
 
+    #[cfg(feature = "power-test")]
     fn touch_stand_in(&mut self, ms: u32) -> Outcome {
         outcome(touch_line::stand_in(ms))
     }
@@ -473,14 +473,11 @@ impl PowerHw for EspPower {
                 // chip's pull-up wins.
                 gpio_hold_en(gpio);
             }
-            if DEEP_HOLD_PADS {
-                if option_env!("P4_DEEP_HOLD_PADS") == Some("control") {
+            if let Some(value) = DEEP_HOLD_PADS {
+                if value == "control" {
                     // The control run of the trial: hold the pin high. If
                     // the wake reads low here too, the read proves nothing.
-                    if let Some(gpio) = RADIO_ENABLE_GPIO {
-                        gpio_hold_dis(gpio);
-                        gpio_set_level(gpio, 1);
-                    }
+                    self.radio_enable(true);
                 }
                 // Every digital pad keeps its level, the console's among
                 // them: the next boot prints nothing until `boot_info`
@@ -505,12 +502,12 @@ pub fn boot_info() -> BootInfo {
     let cause = unsafe { esp_sleep_get_wakeup_cause() };
     let reason = unsafe { esp_reset_reason() };
     let deep_wake = unsafe {
-        if DEEP_HOLD_PADS && reason == esp_reset_reason_t_ESP_RST_DEEPSLEEP {
+        if DEEP_HOLD_PADS.is_some() && reason == esp_reset_reason_t_ESP_RST_DEEPSLEEP {
             // Read the pad while the hold still has it: low means the hold
             // kept the radio chip off through the sleep.
             let held = RADIO_ENABLE_GPIO.map(|gpio| {
                 gpio_input_enable(gpio);
-                gpio_get_level(gpio)
+                radio_pad_is_high(gpio)
             });
             gpio_force_unhold_all();
             log::info!(target: "power", "hold-all-pads: radio enable pin read {held:?} before the release");
@@ -567,6 +564,11 @@ fn reset_words(reason: esp_reset_reason_t) -> (&'static str, ResetClass) {
         esp_reset_reason_t_ESP_RST_CPU_LOCKUP => ("CPU lockup", Abnormal),
         _ => ("unknown", Abnormal),
     }
+}
+
+/// The level on the pad. Needs the pad's input on (`radio_enable` does that).
+fn radio_pad_is_high(gpio: i32) -> bool {
+    unsafe { gpio_get_level(gpio) != 0 }
 }
 
 fn set_output(gpio: i32, high: bool) {

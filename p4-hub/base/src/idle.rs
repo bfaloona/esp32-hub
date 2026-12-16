@@ -8,6 +8,8 @@
 //! An app can hold the board awake (a reader shows one page for minutes), and
 //! can change the times.
 
+use crate::hal::TouchSignal;
+
 /// The times of the idle policy. An app can change them at run time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdleConfig {
@@ -189,18 +191,11 @@ impl Idle {
         if after(self.config.off_after_s) {
             // The time in the off state counts from the change, so the low
             // state never comes at the same tick as the screen-off.
-            let off_us = if self.state.screen_is_off() {
-                now_us - self.off_us
-            } else {
-                0
-            };
-            if self.state == IdleState::Low
-                || (self.state == IdleState::ScreenOff
-                    && off_us >= i64::from(self.config.low_after_s) * 1_000_000)
-            {
-                IdleState::Low
-            } else {
-                IdleState::ScreenOff
+            let low_us = i64::from(self.config.low_after_s) * 1_000_000;
+            match self.state {
+                IdleState::Low => IdleState::Low,
+                IdleState::ScreenOff if now_us - self.off_us >= low_us => IdleState::Low,
+                _ => IdleState::ScreenOff,
             }
         } else if after(self.config.dim_after_s) {
             IdleState::Dimmed
@@ -224,8 +219,6 @@ pub struct TouchGate {
     last_read_us: i64,
     /// Reads without a signal that found a finger.
     missed: u32,
-    /// True: the interrupt path failed, read every time.
-    poll_only: bool,
 }
 
 /// With no signal, read this often anyway.
@@ -235,34 +228,33 @@ const GATE_POLL_US: i64 = 500_000;
 const GATE_MISSES: u32 = 2;
 
 impl TouchGate {
-    /// True: read the controller now. `signal`: Some(true) when the interrupt
-    /// line has signaled since the last call, None when the board has no
-    /// working interrupt line.
-    pub fn should_read(&mut self, signal: Option<bool>, now_us: i64) -> bool {
-        let Some(signaled) = signal else {
-            return true;
-        };
-        self.poll_only || signaled || self.pressed || now_us - self.last_read_us >= GATE_POLL_US
+    /// True: read the controller now. `signal`: what the interrupt line said
+    /// since the last call.
+    pub fn should_read(&mut self, signal: TouchSignal, now_us: i64) -> bool {
+        match signal {
+            TouchSignal::NoLine | TouchSignal::At(_) => true,
+            TouchSignal::Quiet => {
+                self.poll_only() || self.pressed || now_us - self.last_read_us >= GATE_POLL_US
+            }
+        }
     }
 
     /// Tell the gate what a read found. `signal` as given to `should_read`.
     /// Returns true once, when the gate stops trusting the interrupt.
-    pub fn read_done(&mut self, signal: Option<bool>, pressed: bool, now_us: i64) -> bool {
-        let unannounced = pressed && !self.pressed && signal == Some(false);
+    pub fn read_done(&mut self, signal: TouchSignal, pressed: bool, now_us: i64) -> bool {
+        let unannounced = pressed && !self.pressed && signal == TouchSignal::Quiet;
         self.pressed = pressed;
         self.last_read_us = now_us;
-        if unannounced && !self.poll_only {
+        if unannounced && !self.poll_only() {
             self.missed += 1;
-            if self.missed >= GATE_MISSES {
-                self.poll_only = true;
-                return true;
-            }
+            return self.poll_only();
         }
         false
     }
 
+    /// True: the interrupt path failed, and the gate reads every time.
     pub fn poll_only(&self) -> bool {
-        self.poll_only
+        self.missed >= GATE_MISSES
     }
 }
 
@@ -411,14 +403,23 @@ mod tests {
     #[test]
     fn the_gate_reads_on_a_signal_while_pressed_and_at_the_slow_poll() {
         let mut g = TouchGate::default();
-        assert!(!g.should_read(Some(false), 100_000), "no signal, no finger");
-        assert!(g.should_read(Some(true), 133_000), "the line signaled");
-        g.read_done(Some(true), true, 133_000);
-        assert!(g.should_read(Some(false), 166_000), "the finger is down");
-        g.read_done(Some(false), false, 166_000);
-        assert!(!g.should_read(Some(false), 200_000));
         assert!(
-            g.should_read(Some(false), 166_000 + GATE_POLL_US),
+            !g.should_read(TouchSignal::Quiet, 100_000),
+            "no signal, no finger"
+        );
+        assert!(
+            g.should_read(TouchSignal::At(0), 133_000),
+            "the line signaled"
+        );
+        g.read_done(TouchSignal::At(0), true, 133_000);
+        assert!(
+            g.should_read(TouchSignal::Quiet, 166_000),
+            "the finger is down"
+        );
+        g.read_done(TouchSignal::Quiet, false, 166_000);
+        assert!(!g.should_read(TouchSignal::Quiet, 200_000));
+        assert!(
+            g.should_read(TouchSignal::Quiet, 166_000 + GATE_POLL_US),
             "slow poll"
         );
         assert!(!g.poll_only());
@@ -428,8 +429,8 @@ mod tests {
     fn the_gate_reads_every_time_on_a_board_with_no_interrupt_line() {
         let mut g = TouchGate::default();
         for t in 0..5 {
-            assert!(g.should_read(None, t * 33_000));
-            assert!(!g.read_done(None, t % 2 == 0, t * 33_000));
+            assert!(g.should_read(TouchSignal::NoLine, t * 33_000));
+            assert!(!g.read_done(TouchSignal::NoLine, t % 2 == 0, t * 33_000));
         }
     }
 
@@ -438,19 +439,28 @@ mod tests {
         let mut g = TouchGate::default();
         let mut now = GATE_POLL_US;
         // A slow poll finds a finger that no signal announced.
-        assert!(g.should_read(Some(false), now));
+        assert!(g.should_read(TouchSignal::Quiet, now));
         assert!(
-            !g.read_done(Some(false), true, now),
+            !g.read_done(TouchSignal::Quiet, true, now),
             "one miss is not proof"
         );
         now += 33_000;
-        g.read_done(Some(false), false, now);
+        g.read_done(TouchSignal::Quiet, false, now);
         now += GATE_POLL_US;
-        assert!(g.should_read(Some(false), now));
-        assert!(g.read_done(Some(false), true, now), "the second miss");
+        assert!(g.should_read(TouchSignal::Quiet, now));
+        assert!(
+            g.read_done(TouchSignal::Quiet, true, now),
+            "the second miss"
+        );
         assert!(g.poll_only());
-        g.read_done(Some(false), false, now + 33_000);
-        assert!(g.should_read(Some(false), now + 66_000), "every time now");
-        assert!(!g.read_done(Some(false), true, now + 66_000), "told once");
+        g.read_done(TouchSignal::Quiet, false, now + 33_000);
+        assert!(
+            g.should_read(TouchSignal::Quiet, now + 66_000),
+            "every time now"
+        );
+        assert!(
+            !g.read_done(TouchSignal::Quiet, true, now + 66_000),
+            "told once"
+        );
     }
 }

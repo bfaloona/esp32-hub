@@ -216,6 +216,7 @@ pub trait PowerHw {
     fn touch_signals(&self) -> u32;
     /// A test: make the touch interrupt line signal after `ms`, as a touch
     /// would, and let the next touch read report a finger.
+    #[cfg(feature = "power-test")]
     fn touch_stand_in(&mut self, ms: u32) -> Outcome;
     /// Draw the whole screen now. Returns when every pixel is on the panel.
     fn redraw(&mut self);

@@ -190,6 +190,7 @@ impl PowerHw for FakeHw {
         0
     }
 
+    #[cfg(feature = "power-test")]
     fn touch_stand_in(&mut self, ms: u32) -> Outcome {
         self.call(Call::TouchStandIn(ms))
     }

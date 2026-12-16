@@ -93,8 +93,8 @@ fn build_variant() -> String {
     name.push_str(&format!(" +radio-test({} s)", crate::radio_test::WINDOW_S));
     #[cfg(feature = "fault-test")]
     name.push_str(&format!(" +fault-test({:?})", crate::fault_test::FAULT));
-    if crate::power::DEEP_HOLD_PADS {
-        name.push_str(" +deep-hold-pads");
+    if let Some(value) = crate::power::DEEP_HOLD_PADS {
+        name.push_str(&format!(" +deep-hold-pads({value})"));
     }
     name
 }
@@ -300,12 +300,7 @@ impl<T: TouchPort> TouchInput<T> {
     /// Returns the line's signal and the point of a finger.
     fn read(&mut self, always: bool, now_us: i64) -> (TouchSignal, Option<(u16, u16)>) {
         let signal = self.port.signal();
-        let signaled = match signal {
-            TouchSignal::NoLine => None,
-            TouchSignal::Quiet => Some(false),
-            TouchSignal::At(_) => Some(true),
-        };
-        if !always && !self.gate.should_read(signaled, now_us) {
+        if !always && !self.gate.should_read(signal, now_us) {
             return (signal, None);
         }
         let read = self.port.read();
@@ -315,7 +310,7 @@ impl<T: TouchPort> TouchInput<T> {
         };
         let ok = read != TouchRead::Failed;
         self.answered = Some(self.answered.unwrap_or(true) && ok);
-        if self.gate.read_done(signaled, point.is_some(), now_us) {
+        if self.gate.read_done(signal, point.is_some(), now_us) {
             log::warn!(target: "ui", "touch: the interrupt line missed touches; reading on a timer from now on");
         }
         (signal, point)
@@ -719,8 +714,10 @@ impl<P: Sys> Shell<P> {
                     match wanted {
                         IdleState::Active if applied.screen_is_off() => {
                             let (at, how) = woke.unwrap_or((now, "a request"));
-                            log::info!(target: "power", "idle: a touch ends {}, seen by {how}", applied.name());
                             power.restore(&alloc::format!("idle {}", applied.name()), at);
+                            // After the screen is back: a line before it
+                            // would add its console time to the wake.
+                            log::info!(target: "power", "idle: a touch ended {}, seen by {how}", applied.name());
                             power.log_state("full");
                         }
                         IdleState::Active => {

@@ -134,6 +134,8 @@ pub(crate) mod touch_line {
     static SIGNAL_AT: AtomicU32 = AtomicU32::new(0);
     /// True: the handler turned itself off; the next read turns it on.
     static HANDLER_OFF: AtomicBool = AtomicBool::new(false);
+    /// True: the interrupt service has the handler.
+    static HANDLER_ADDED: AtomicBool = AtomicBool::new(false);
     /// True: a stand-in touch is on its way to the next read.
     static STAND_IN: AtomicBool = AtomicBool::new(false);
     /// The task that waits for the line.
@@ -145,6 +147,7 @@ pub(crate) mod touch_line {
     fn now_ms() -> u32 {
         (super::super::now_us() / 1000) as u32
     }
+    #[cfg(feature = "power-test")]
     static STAND_IN_TIMER: AtomicPtr<esp_timer> = AtomicPtr::new(ptr::null_mut());
 
     const fn level_type(high: bool) -> gpio_int_type_t {
@@ -229,16 +232,26 @@ pub(crate) mod touch_line {
                 ARM_AFTER_MS.store(now + 200, Ordering::Relaxed);
                 return;
             }
-            // Already installed after the first time: that error is fine.
-            gpio_install_isr_service(0);
+            // The service and the handler stay for good; a later arm only
+            // turns the interrupt on again. A second install would print an
+            // error line, and a line costs milliseconds in the wake path.
+            let first = !HANDLER_ADDED.load(Ordering::Relaxed);
+            let add = if first {
+                gpio_install_isr_service(0);
+                gpio_isr_handler_add(GPIO, Some(on_level), ptr::null_mut())
+            } else {
+                ESP_OK
+            };
             SIGNALED.store(false, Ordering::Release);
             HANDLER_OFF.store(false, Ordering::Release);
-            let add = gpio_isr_handler_add(GPIO, Some(on_level), ptr::null_mut());
             let kind = gpio_set_intr_type(GPIO, ACTIVE);
             let on = gpio_intr_enable(GPIO);
             if add == ESP_OK && kind == ESP_OK && on == ESP_OK {
                 ARMED.store(true, Ordering::Release);
-                log::info!(target: "touch", "interrupt line on gpio{GPIO} armed, rest level {}", REST_HIGH as u8);
+                if first {
+                    HANDLER_ADDED.store(true, Ordering::Relaxed);
+                    log::info!(target: "touch", "interrupt line on gpio{GPIO} armed, rest level {}", REST_HIGH as u8);
+                }
             } else {
                 ARM_AFTER_MS.store(now + 10_000, Ordering::Relaxed);
                 log::error!(target: "touch", "interrupt line not armed: {} / {} / {}", err_name(add), err_name(kind), err_name(on));
@@ -306,6 +319,7 @@ pub(crate) mod touch_line {
         }
     }
 
+    #[cfg(feature = "power-test")]
     unsafe extern "C" fn stand_in_fired(_arg: *mut c_void) {
         // The pin's interrupt now fires on the level the line rests at, so
         // the real handler runs with no finger on the screen.
@@ -318,6 +332,7 @@ pub(crate) mod touch_line {
 
     /// A test: after `ms`, the line's interrupt fires as for a touch, and the
     /// next read of the controller reports a finger.
+    #[cfg(feature = "power-test")]
     pub fn stand_in(ms: u32) -> esp_err_t {
         if !ARMED.load(Ordering::Acquire) {
             return ESP_ERR_INVALID_STATE;

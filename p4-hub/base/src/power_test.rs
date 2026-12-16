@@ -24,7 +24,7 @@ use crate::board::BOARD;
 use crate::hal::{AutoSleep, PowerHw};
 use crate::idle::{Idle, IdleConfig, IdleState};
 use crate::link::{Link, LinkPort};
-use crate::power::Power;
+use crate::power::{Power, radio_label};
 
 /// A hold time for every state, if the build names one.
 const HOLD_SETTING: Option<u32> = match option_env!("P4_POWER_HOLD_S") {
@@ -73,22 +73,16 @@ fn step_name(step: u32) -> String {
         3 => "plus touch asleep".into(),
         // No change against step 3 in a normal run: the radio chip is off
         // from the start. The step shows it in the parts list.
-        4 => format!(
-            "plus {} off",
-            BOARD.radio.as_ref().map_or("radio", |r| r.label)
-        ),
+        4 => format!("plus {} off", radio_label()),
         5 => format!("plus DSI chain down ({} off)", BOARD.panel.phy_supply.label),
         6 => format!("plus DFS (CPU {} MHz while idle)", BOARD.chip.cpu_idle_mhz),
         7 => "light sleep, DSI kept".into(),
         8 => "light sleep, DSI down".into(),
-        9 => "idle policy to screen off".into(),
-        10 => "idle policy to the low state".into(),
-        11 => format!(
-            "idle policy to the low state with the {} on",
-            BOARD.radio.as_ref().map_or("radio", |r| r.label)
-        ),
-        12 => "low state with the touch line's wake level at rest".into(),
-        13 => "deep sleep".into(),
+        IDLE_OFF_STEP => "idle policy to screen off".into(),
+        IDLE_LOW_STEP => "idle policy to the low state".into(),
+        IDLE_RADIO_STEP => format!("idle policy to the low state with the {} on", radio_label()),
+        WAKE_AT_REST_STEP => "low state with the touch line's wake level at rest".into(),
+        DEEP_STEP => "deep sleep".into(),
         _ => "done".into(),
     }
 }
@@ -205,7 +199,7 @@ impl PowerTest {
                 }
                 idle.ignore_holds(false, now);
                 idle.set_config(IdleConfig::DEFAULT);
-                power.set_low_may_sleep(!cfg!(feature = "link"));
+                power.set_low_may_sleep(crate::power::LOW_MAY_SLEEP_DEFAULT);
                 self.step += 1;
                 self.phase = show_until(self.step, now, SHOW_S);
             }
