@@ -76,7 +76,7 @@ Fixed points:
 
 | Layer | What it gives an app | State on 2026-12-15 | Planned work |
 |---|---|---|---|
-| Board bring-up | Panel, touch, backlight, supplies | Exists, in the platform layer (`platform/bringup.rs`), with its facts in the board module | None planned |
+| Board bring-up | Panel, touch, backlight, supplies | Exists, in the platform layer (`platform/bringup.rs`), with its facts in the board module | Separated from the demo 2026-12-15 |
 | Recovery | A hang or a failed part ends in a reset or a degraded run, never a dark board or a reboot loop | Missing: a hang does not reset the board | Next |
 | Power | Dim, screen off, sleep, wake on touch; an app can ask to stay awake | The state machine is base logic (`power.rs`) with host tests. States run in a test; the normal build never uses them | Next |
 | Fonts | TrueType text in many scripts; the scripts are a build-time choice | One blob with every script, in an update slot | Next |

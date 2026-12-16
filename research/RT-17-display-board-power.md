@@ -116,7 +116,7 @@ The parts no firmware can switch (about 1 to 7 mA) set the floor of both sleep l
 
 ### The P4 side (built)
 
-`display/firmware/src/link.rs` holds the protocol; `main.rs` runs it on UART1.
+`crates/hub-link` holds the protocol (first `display/firmware/src/link.rs`); `p4-hub/base/src/link.rs` runs it on UART1 when the firmware is built with the cargo feature `link`.
 
 | Command | Effect | Reply |
 |---|---|---|

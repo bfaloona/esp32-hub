@@ -139,7 +139,7 @@ What each board would change. No code was written and neither board was in hand.
 | Link UART and wake line | Not stated as changed. | Board module: pins from the 40-pin header. |
 | Base logic | No change. | No change. |
 
-The check found one gap in the board module: `Backlight` describes a PWM pin only. A board that sets brightness through a chip needs a second kind.
+A possible gap in the board module: `Backlight` describes a PWM pin only. If the Waveshare board sets brightness through a chip, it needs a second kind. Its schematic was not read.
 
 ## Cargo features of the firmware
 
