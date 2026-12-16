@@ -191,9 +191,9 @@ impl PowerHw for EspPower {
         (self.redraw)()
     }
 
-    /// The wake line, a byte on the link UART and (if given) a timer.
+    /// The wake line, a byte on the link UART (with the `link` feature) and, if
+    /// given, a timer.
     fn arm_light_sleep(&mut self, timer_secs: Option<u32>) -> String {
-        let link_uart = BOARD.link.port;
         unsafe {
             if let Some(secs) = timer_secs {
                 esp_sleep_enable_timer_wakeup(u64::from(secs) * 1_000_000);
@@ -207,13 +207,14 @@ impl PowerHw for EspPower {
             gpio_config(&input);
             let line = gpio_wakeup_enable(WAKE_GPIO, gpio_int_type_t_GPIO_INTR_LOW_LEVEL);
             let gpio = esp_sleep_enable_gpio_wakeup();
-            let uart = esp_sleep_enable_uart_wakeup(link_uart as i32);
-            format!(
-                "gpio{WAKE_GPIO} {} / {}, uart{link_uart} {}",
-                err_name(line),
-                err_name(gpio),
-                err_name(uart)
-            )
+            let sources = format!("gpio{WAKE_GPIO} {} / {}", err_name(line), err_name(gpio));
+            #[cfg(feature = "link")]
+            let sources = {
+                let link_uart = BOARD.link.port;
+                let uart = esp_sleep_enable_uart_wakeup(link_uart as i32);
+                format!("{sources}, uart{link_uart} {}", err_name(uart))
+            };
+            sources
         }
     }
 

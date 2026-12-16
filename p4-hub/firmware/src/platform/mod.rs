@@ -1,6 +1,8 @@
 //! The platform layer: the only code of the P4 hub firmware that calls ESP-IDF.
 
 pub mod bringup;
+#[cfg(feature = "link")]
+pub mod link;
 pub mod power;
 
 use esp_idf_svc::sys::*;

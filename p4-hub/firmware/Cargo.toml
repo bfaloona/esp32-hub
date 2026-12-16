@@ -12,14 +12,16 @@ name = "p4-hub"
 harness = false
 
 [features]
-# A test that steps through the power states on a timer (src/power_test.rs).
-power-test = []
+# The UART link to the LoRa add-on (the core board). Off by default: the
+# firmware stands alone.
+link = ["p4-hub-base/link"]
+# A test that steps through the power states on a timer. Its first step is a
+# self-test of the link.
+power-test = ["link", "p4-hub-base/power-test"]
 
 [dependencies]
 p4-hub-base = { path = "../base" }
 p4-hub-demo = { path = "../demo" }
-# The link protocol, shared with the core board firmware.
-hub-link = { path = "../../crates/hub-link" }
 esp-idf-svc = { version = "0.54", features = ["critical-section"] }
 log = "0.4"
 lv_bevy_ecs = { version = "0.12.0", default-features = false, features = ["critical-section", "rust-alloc"] }

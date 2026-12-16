@@ -1428,7 +1428,6 @@ dependencies = [
  "embedded-graphics",
  "embuild",
  "esp-idf-svc",
- "hub-link",
  "log",
  "lv_bevy_ecs",
  "p4-hub-base",
@@ -1439,6 +1438,7 @@ dependencies = [
 name = "p4-hub-base"
 version = "0.1.0"
 dependencies = [
+ "hub-link",
  "log",
 ]
 

@@ -5,15 +5,12 @@
 //! esp_lvgl_port.
 
 mod platform;
-#[cfg(feature = "power-test")]
-mod power_test;
 
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use embedded_graphics::prelude::Point;
 use esp_idf_svc::sys::*;
-use hub_link as link;
 use lv_bevy_ecs::{
     display::{Display, RenderMode},
     functions::*,
@@ -25,7 +22,12 @@ use p4_hub_base::fonts::FontBlob;
 use p4_hub_demo as ui;
 
 use lv_bevy_ecs::sys as lv;
-use p4_hub_base::hal::PowerHw;
+#[cfg(feature = "link")]
+use p4_hub_base::link::Link;
+#[cfg(feature = "power-test")]
+use p4_hub_base::power_test::PowerTest;
+#[cfg(feature = "link")]
+use platform::link::EspLink;
 use platform::power::EspPower;
 use platform::{bringup as board, mem_report, now_us};
 
@@ -39,12 +41,6 @@ const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
     None => 100,
 };
 const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
-
-/// The command link from the core board.
-const LINK_UART: uart_port_t = BOARD.link.port;
-const LINK_TX_GPIO: i32 = BOARD.link.tx_gpio;
-const LINK_RX_GPIO: i32 = BOARD.link.rx_gpio;
-const LINK_BAUD: i32 = BOARD.link.baud;
 
 const fn parse_usize(s: &str) -> usize {
     let b = s.as_bytes();
@@ -76,93 +72,6 @@ fn redraw() {
     unsafe {
         lv::lv_obj_invalidate(lv::lv_screen_active());
         lv::lv_refr_now(ptr::null_mut());
-    }
-}
-
-fn link_init() {
-    let cfg = uart_config_t {
-        baud_rate: LINK_BAUD,
-        data_bits: uart_word_length_t_UART_DATA_8_BITS,
-        parity: uart_parity_t_UART_PARITY_DISABLE,
-        stop_bits: uart_stop_bits_t_UART_STOP_BITS_1,
-        flow_ctrl: uart_hw_flowcontrol_t_UART_HW_FLOWCTRL_DISABLE,
-        ..Default::default()
-    };
-    unsafe {
-        board::ok(
-            "link uart",
-            uart_driver_install(LINK_UART, 256, 0, 0, ptr::null_mut(), 0),
-        );
-        board::ok("link uart cfg", uart_param_config(LINK_UART, &cfg));
-        board::ok(
-            "link uart pins",
-            uart_set_pin(LINK_UART, LINK_TX_GPIO, LINK_RX_GPIO, -1, -1),
-        );
-        // Nothing may be connected: keep RX from floating.
-        gpio_pullup_en(LINK_RX_GPIO);
-        // Three rising edges on RX wake the chip from light sleep.
-        uart_set_wakeup_threshold(LINK_UART, 3);
-    }
-}
-
-fn link_status(power: &Power) -> link::Status {
-    let (internal_free_kb, psram_free_kb) = power.hw().free_kb();
-    link::Status {
-        screen_on: power.screen_live(),
-        brightness: power.brightness(),
-        uptime_s: (now_us() / 1_000_000) as u32,
-        internal_free_kb,
-        psram_free_kb,
-    }
-}
-
-/// Reply to one line and carry it out. The reply goes out first, so the core
-/// board hears `OK SLEEP` before the board sleeps. `Power` owns the screen
-/// state; each of its calls does nothing when the part is already in that state.
-fn handle_link_line(
-    result: Result<link::Command, link::LinkError>,
-    power: &mut Power,
-) -> link::Reply {
-    use link::{Command, SleepKind};
-    let reply = link::reply(result, || link_status(power));
-    unsafe {
-        uart_write_bytes(
-            LINK_UART,
-            reply.as_bytes().as_ptr().cast(),
-            reply.as_bytes().len(),
-        )
-    };
-    log::info!(target: "link", "{:?} -> {:?}", result, reply.as_str().trim_end());
-    match result {
-        Ok(Command::Screen(true) | Command::Wake) if !power.screen_live() => {
-            power.restore("link screen on", now_us())
-        }
-        Ok(Command::Screen(false)) => {
-            power.panel_sleep();
-            power.touch_sleep();
-        }
-        Ok(Command::Bright(p)) => power.set_brightness(p.into()),
-        Ok(Command::Sleep(kind)) => {
-            unsafe { uart_wait_tx_done(LINK_UART, 100) };
-            match kind {
-                SleepKind::Light => {
-                    power.light_sleep(None, true);
-                }
-                SleepKind::Deep => power.deep_sleep(0, 0),
-            }
-        }
-        _ => {}
-    }
-    reply
-}
-
-fn link_poll(reader: &mut link::LineReader, power: &mut Power) {
-    let mut buf = [0u8; 64];
-    let n = unsafe { uart_read_bytes(LINK_UART, buf.as_mut_ptr().cast(), buf.len() as u32, 0) };
-    for b in &buf[..n.max(0) as usize] {
-        if let Some(result) = reader.push(*b) {
-            handle_link_line(result, power);
-        }
     }
 }
 
@@ -290,15 +199,16 @@ fn main() {
     }
     power.log_state("full");
 
-    link_init();
-    let mut link_reader = link::LineReader::default();
+    #[cfg(feature = "link")]
+    let mut link = Link::new(EspLink::open());
     #[cfg(feature = "power-test")]
-    let mut test = power_test::PowerTest::new(now_us(), deep_wake.map(|wake| wake.tag));
+    let mut test = PowerTest::new(now_us(), deep_wake.map(|wake| wake.tag));
 
     loop {
-        link_poll(&mut link_reader, &mut power);
+        #[cfg(feature = "link")]
+        link.poll(&mut power);
         #[cfg(feature = "power-test")]
-        test.tick(now_us(), &mut power);
+        test.tick(now_us(), &mut power, &mut link);
         // While the panel is off, LVGL does not run: there is nothing to show,
         // and a flush to a sleeping panel would only wait.
         let ms = if !power.screen_live() {
