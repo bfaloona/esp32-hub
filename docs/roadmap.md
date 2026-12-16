@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Scope, 2026-12-15.** This document describes the two-board offline survival hub (PRJ-3 in [`projects.md`](projects.md)). The repo's main project is now the P4 hub firmware (PRJ-1), which this document does not cover. This document stays as written until PRJ-3 moves to a repo of its own.
+
 For the terms (core board, display board, core mode, expanded mode, standby), see [`research/topics.md`](../research/topics.md).
 
 IDs in this file:
@@ -75,7 +77,7 @@ The options come from the repo unless marked "proposed".
 | PD-10 | RT-7 app model | OPT-1 to OPT-7. The research fit is OPT-1: a built-in reader with content built on a computer. |
 | PD-11 | CF-3 follow-ups before posting | Q2 rate limits (examples in CF-3: 3 s between sends, 30 s per user), Q3 channels (Public, a hub channel, or both), Q4 a warning against real names. |
 | PD-12 | Repeater | Client only, or client and repeater. Decide after POC-1b measures power (RT-4). |
-| PD-13 | RT-2 serial protocol between the boards | TBD (Brandon to fill). RT-7 sketches "the core board asks for a page by ID and relays the bytes". The baud rate is open. |
+| PD-13 | RT-2 serial protocol between the boards | In two parts. Control (screen, brightness, sleep, wake, status): a line protocol is built and tested on the display board side at 115,200 baud (RT-17, display board power, "The P4 side"); the core board side is not written, and no second device was wired, so it is not yet a decision. Content: TBD (Brandon to fill). RT-7 sketches "the core board asks for a page by ID and relays the bytes". |
 | PD-14 | Survival content and localization | SC-2 to SC-12 in RT-5, and the RT-11 decisions. |
 | PD-15 | Parked repo items | Branch protection on `main`; correct the POC-1 design spec, which lists a `screen` module that does not exist; a forced light theme on the sequence diagram. Each: do or leave. |
 | PD-16 | When to release `0.1.0-beta.1` | After the first build runs on the core board (development guide, version table), or when POC-1b is done (proposed). |

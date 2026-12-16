@@ -3,15 +3,33 @@
 [![CI](https://github.com/bfaloona/esp32-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/bfaloona/esp32-hub/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Firmware in Rust for a small Wi-Fi hub that works with no internet. Phones join the hub's hotspot and open its pages in a browser: public channel messages heard on the MeshCore radio network, survival info, and the hub's status. No app is needed.
+Firmware in Rust for a hub on an ESP32-P4 touchscreen board (Elecrow CrowPanel Advanced 7"). The firmware is a base that apps are built on: the screen, touch, fonts, power, storage and radio. It runs on ESP-IDF, Espressif's operating system for its chips.
 
-The hub has two boards. The core board (Elecrow ThinkNode M2: ESP32-S3, SX1262 LoRa radio, small OLED) is always on. The display board (a 7 inch touchscreen) comes later.
+This P4 hub firmware is the repo's main project since 2026-12-15. Two rules shape it:
+
+- What belongs to one board (pins, parts) sits in one board module, so that other boards can be added.
+- Only one layer calls ESP-IDF, so that a later move to another Rust system rewrites that layer only.
+
+The work is early. The board starts, draws a demo UI with three pages, and steps through its power states in a test. Recovery from faults, storage, Wi-Fi and BLE are not built, and Wi-Fi and BLE are not tested on the board. The code is in `display/`: see [display/README.md](display/README.md). The plan is in [docs/projects.md](docs/projects.md).
+
+## The two other projects
+
+The repo began as a hub with two boards and a LoRa radio. Two projects from that time stay in the repo, as they are, until they move to a repo of their own. No date is set for the move.
+
+| Project | What it is | Where |
+|---|---|---|
+| Core board hub firmware (the LoRa add-on) | Firmware for the Elecrow ThinkNode M2 (ESP32-S3, SX1262 LoRa radio, small OLED). It listens on the MeshCore radio network, opens a hotspot, and serves pages to phones. | `firmware/`, `crates/`; [M2 path](docs/plan-m2-path.md) |
+| Two-board offline survival hub | The product that joins both boards: the core board always on, the display board as its large screen. | [Roadmap](docs/roadmap.md), [architecture](docs/architecture.md), [user manual](docs/user-manual.md), `research/` |
+
+The rest of this section, the simulator below and most rows of the two tables describe those two projects.
+
+A small Wi-Fi hub that works with no internet. Phones join the hub's hotspot and open its pages in a browser: public channel messages heard on the MeshCore radio network, survival info, and the hub's status. No app is needed.
 
 This is a proof of concept. The pages run in a simulator on a Mac and on the core board. On the board, the firmware listens on the radio, opens its own hotspot, and shows public channel messages it heard to a phone; the screen and the battery reading are not built yet.
 
 The mesh side follows the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. A client type is a mesh role (companion, repeater, bridge), so a Rust port of MeshCore is allowed. The packet parser in `crates/hub-logic` is older than that direction: it stays for the simulator and the tests, and its use on the device is on hold. The work on the core board follows four steps: see the [M2 path](docs/plan-m2-path.md). The number of boards and the language of the hub's own code are not decided: see the [scope analysis](docs/scope-analysis.md).
 
-## Run the simulator
+## Run the core board simulator
 
 ```
 scripts/sim.sh
@@ -38,23 +56,25 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 
 | Path | What it is |
 |---|---|
-| `crates/hub-logic` | Everything the hub decides: MeshCore packet parsing, the message store, the pages, the board state model, the small-screen text, the event log. `no_std`, no hardware code. |
+| `display` | The P4 hub firmware (Rust on ESP-IDF, LVGL 9.5 through `lv_bevy_ecs`) and its Mac simulator. A demo UI for now. See [display/README.md](display/README.md). |
+| `crates/hub-logic` | Everything the core board hub decides: MeshCore packet parsing, the message store, the pages, the board state model, the small-screen text, the event log. `no_std`, no hardware code. |
 | `crates/hub-sim` | The Mac simulator. Serves the logic crate's pages and feeds it scripted fake packets. |
 | `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
 | `firmware` | The core board firmware. Hardware code only; it calls the same logic crate. The radio listens only. The screen and the battery reading are stubs. |
 | `crates/hub-mcair` | Reads MeshCore packets on the board with `mc-air`, the protocol crate of the Rust port oxymesh, into the hub's values. |
-| `display` | The display board firmware (Rust on ESP-IDF, LVGL 9.5 through `lv_bevy_ecs`) and its Mac simulator. A test screen for now. See [display/README.md](display/README.md). |
 
 ## Documents
 
 | Document | For |
 |---|---|
-| [User manual](docs/user-manual.md) | A person with a phone who uses the hub |
-| [Architecture](docs/architecture.md) | Diagrams of the boards, the crates and the path from a radio packet to a page |
+| [Projects](docs/projects.md) | What the repo holds, the P4 hub firmware's plan, and the two other projects |
+| [Display board](display/README.md) | How to build, flash and simulate the P4 hub firmware |
+| [User manual](docs/user-manual.md) | A person with a phone who uses the two-board hub |
+| [Architecture](docs/architecture.md) | The two-board hub: diagrams of the boards, the crates and the path from a radio packet to a page |
 | [Development guide](docs/development.md) | Setup, checks, tests, and how to add a page or a packet type |
 | [POC-1 design](docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md) | The design decisions for the first proof of concept |
 | [Research topics](research/topics.md) | The terms, the open questions and the core features |
-| [Roadmap](docs/roadmap.md) | The phases, the next steps and the decisions that wait on the owner |
+| [Roadmap](docs/roadmap.md) | The two-board hub: the phases, the next steps and the decisions that wait on the owner |
 | [M2 path](docs/plan-m2-path.md) | The four steps of the current work on the core board, across several repositories |
 | [Scope analysis](docs/scope-analysis.md) | The repo docs against the owner's intent, a check of the POC starting constraints, and an order for the open decisions |
 

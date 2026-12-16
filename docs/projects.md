@@ -1,0 +1,126 @@
+# What this repo holds
+
+Status: draft, 2026-12-15, for the owner's review. It records the owner's statements of 2026-12-15. It decides nothing that the roadmap lists as open.
+
+This repo is the P4 hub repo. Its main project is PRJ-1, the P4 hub firmware. The repo began as one product, a hub with two boards and a LoRa radio, and two projects from that time stay here until they move to a repo of their own.
+
+## The plan (owner, 2026-12-15)
+
+- Go forward with the display board in hand, on ESP-IDF.
+- The firmware stays in Rust with its own base. Tactility and p4os (see "Existing projects") are code to read, not a base.
+- Abstract the board, so that other boards can be added.
+- Take reasonable measures to isolate the base from ESP-IDF, so that a later move to esp-hal or another Rust system stays possible.
+- PRJ-1 (the P4 hub firmware) takes over this repo. The LoRa part is an add-on.
+- No other repo is created now. PRJ-2 (the core board hub firmware) and PRJ-3 (the two-board offline survival hub) stay as they are, to move later. No date is set.
+
+## The projects
+
+| Project | Board | Where | State |
+|---|---|---|---|
+| PRJ-1: P4 hub firmware (first named "display board base firmware") | Elecrow CrowPanel Advanced 7" (ESP32-P4) | `display/` | The main project. Board bring-up, a demo UI, power states. The base and the demo are not yet separated. |
+| PRJ-2: core board hub firmware (the LoRa add-on) | Elecrow ThinkNode M2 (ESP32-S3, LoRa) | `firmware/`, `crates/` | Kept for a later move. Listens on the MeshCore radio, opens a hotspot, serves pages to phones. See [`plan-m2-path.md`](plan-m2-path.md). |
+| PRJ-3: two-board offline survival hub with mesh | Both | `docs/`, `research/` | Kept for a later move. The product in [`roadmap.md`](roadmap.md) and [`architecture.md`](architecture.md): PRJ-2 always on, PRJ-1 as its large screen, joined by a serial link and a load switch. |
+
+How they relate:
+
+- PRJ-3 (the two-board hub) is what the roadmap, the architecture document and most research files describe. They stay valid for it.
+- PRJ-1 (the P4 hub firmware) and PRJ-2 (the core board hub firmware) each stand alone. Neither is forced to share firmware with the other.
+- PRJ-3 adds the link between the boards, the shared power design, and the content.
+- A document written before 2026-12-15 that says "the hub" means PRJ-3 (the two-board hub). The roadmap and the architecture document carry a scope note that says so.
+
+## Hardware needs for a flexible hub
+
+The owner's list of 2026-12-15 for a hub project that is not tied to one board. The owner added the battery and the microphone on a proposal from Claude. The level of those two items is proposed, not decided.
+
+| Need | Level |
+|---|---|
+| Touchscreen | Required |
+| BLE | Required |
+| Wi-Fi | Required |
+| SD card | Required |
+| Medium or more RAM and flash | Required |
+| Decent processor speed | Required |
+| Battery with charging | Required (proposed) |
+| LoRa | Ideal |
+| Good power management | Ideal |
+| Speakers | Ideal |
+| Microphone | Ideal (proposed) |
+
+## PRJ-1: P4 hub firmware
+
+A multi-purpose base firmware in Rust for the display board. When the base is complete, an app built on it starts on a board that works: the screen, touch, fonts, power, storage and radio are there, and the board recovers from faults by itself. Recovery, storage and radio are missing on 2026-12-15. The owner on 2026-12-15: "the final goal of this repo is somewhat up in the air. I'm leaning toward a multi-purpose base firmware for the board in rust, mainly because that directly supports the larger more specific goals I started with." Later that day he fixed the plan above.
+
+Fixed points:
+
+- **Board:** Elecrow CrowPanel Advanced 7", board V1.2, ESP32-P4 at chip revision v1.3. Other board versions: TBD, Brandon to fill.
+- **Board V2.0 (not owned):** the same board with an ESP32-P4 at chip revision v3.2, two microphones and a clock chip ([Elecrow's readme](https://github.com/Elecrow-RD/CrowPanel-Advanced-7inch-ESP32-P4-HMI-AI-Display-1024x600-IPS-Touch-Screen/blob/master/readme.md), read 2026-12-15). esp-hal needs revision v3.0 or later, so esp-hal can run on V2.0 and not on V1.2. On 2026-12-15, esp-hal on the P4 has no Wi-Fi through the C6 and no backlight dimming ([RT-3](../research/RT-3-rust-on-esp32-p4.md)). Elecrow's product page does not say which board version ships. A V2.0 purchase reopens roadmap PD-1 (keep or exchange the display board), decided "keep" on 2026-12-15.
+- **Stack:** Rust `std` on ESP-IDF v5.5.2, LVGL 9.5 through `lv_bevy_ecs` (roadmap PD-2, display board stack and GUI toolkit).
+- **Board module:** what belongs to one physical board (pin numbers, part names, bus addresses, which parts it has) sits in one place, chosen at build time. A second board adds a second module. Not built on 2026-12-15.
+- **Platform layer:** only one layer calls ESP-IDF. The base logic and the apps reach the chip through it. Not built on 2026-12-15.
+- **Stands alone:** it does not rely on the core board. It wakes and manages power by itself: touch, a timer, its own idle policy. No load switch is assumed.
+- **The link to a core board** is an optional module. PRJ-3 (the two-board hub) turns it on.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| Base | The code every app on this board needs. It never calls into an app. Its parts: the board module, the platform layer, and the base logic. |
+| Board module | The facts and part choices of one physical board. |
+| Platform layer | The only code that calls ESP-IDF. |
+| Base logic | The rest of the base: state machines, parsers, rules. It names no pin and calls no ESP-IDF function. |
+| App | What a user sees and does. It is built on the base through one small interface. The app model for the product (roadmap PD-10) is open; the interface here is only the smallest seam that lets one app run. |
+| Demo | The first app: the three test pages (Controls, Read, Scripts). It is the fixed load for measurements. It is not optimized, and it is not the product. |
+
+### Layers of the base
+
+| Layer | What it gives an app | State on 2026-12-15 | Planned work |
+|---|---|---|---|
+| Board bring-up | Panel, touch, backlight, supplies | Exists | Separate it from the demo |
+| Recovery | A hang or a failed part ends in a reset or a degraded run, never a dark board or a reboot loop | Missing: a hang does not reset the board | Next |
+| Power | Dim, screen off, sleep, wake on touch; an app can ask to stay awake | States exist in a test; the normal build never uses them | Next |
+| Fonts | TrueType text in many scripts; the scripts are a build-time choice | One blob with every script, in an update slot | Next |
+| UI building blocks | Pages, a long-text reader view, input handling | Demo code only | The reader view after SD card read |
+| Storage | SD card, a settings store | Missing | Not yet planned |
+| Radio | Wi-Fi and BLE through the ESP32-C6 | Missing and not tested: no firmware of this repo has talked to the C6, and its firmware as shipped is unknown | A proof that both radios answer, with the power work |
+| Update path | A second app slot and a way to fill it | Missing; the fonts occupy the second slot | The flash layout next; the updater not yet planned |
+| Link to a core board (optional) | Control commands over a UART | The display board side exists and is tested without a second device | Low priority |
+
+### Flash layout needs
+
+One partition table change costs a full reflash, so the table should change once. It needs: two app slots (for an update with a way back), a fonts partition sized for every script, a settings store, and a storage partition.
+
+### Order of work
+
+1. Separate the base from the demo, the board module from the rest, and the ESP-IDF calls from the rest, with no change in behavior.
+2. Recovery.
+3. Flash layout, font sets, and two boot costs: the PSRAM memory test and LVGL's info-level logging.
+4. Power that the board manages by itself, and the proof that Wi-Fi and BLE answer.
+5. A render and touch baseline with TrueType fonts.
+6. Then, in an order still to decide: SD card read, the settings store, the reader view, Wi-Fi through the C6, an updater.
+
+### Existing projects
+
+A search on 2026-12-15 found no project that combines Rust on ESP-IDF, LVGL and this board. The closest, and how each differs:
+
+| Project | What it is | How it differs |
+|---|---|---|
+| [Tactility](https://github.com/TactilityProject/Tactility) | An OS for ESP32 touch devices: launcher, settings, files, Wi-Fi, apps from SD card. C++, ESP-IDF, LVGL. | Has a device folder for this board on its main branch (first commit 2026-12-15; not in its v0.8.0 release). Not run here. Apps are C or C++, not Rust. Its website lists Meshtastic and MeshCore. GPL-3.0 firmware. |
+| [mym5stack](https://github.com/ikegam/mym5stack) | Rust `std` firmware for the M5Stack Tab5 (ESP32-P4), with Wi-Fi through esp-hosted | An app, not a base. A different board. No LVGL. Its esp-hosted setup from Rust is a pattern to read. |
+| [p4os](https://github.com/sonpython/p4os) | A Rust OS for the ESP32-P4 at chip revision v1.x: touch desktop, apps, Wi-Fi, SD card, settings, a host simulator | Bare metal: no ESP-IDF, its own GUI toolkit. A different board. |
+| [ESP32-P4 Launcher](https://github.com/giltal/ESP32_P4_Launcher) | Firmware that loads apps from SD card, with updates | C apps, for games and emulators. This board is not listed. |
+| [Meck-P4](https://github.com/pelgraine/Meck-P4) | A MeshCore client with a reader and maps for the LilyGo T-Display P4 | A finished client in C, not a base. A different board. It covers two of the larger aims directly. |
+
+### Open
+
+- When PRJ-2 (the core board hub firmware) and PRJ-3 (the two-board hub) move out: TBD, Brandon to fill.
+- Names: the crate `hub-display`, the folder `display/` and the word "demo" come from PRJ-3 (the two-board hub). New names: TBD.
+- Roadmap decisions that touch PRJ-1: PD-10 (app model), PD-13 (serial protocol between the boards, content part), PD-9 (clock source).
+- The roadmap has no phase for PRJ-1 (the P4 hub firmware). Its phase PH-2 (display board) describes the display board inside PRJ-3.
+
+## PRJ-2: core board hub firmware
+
+See [`../README.md`](../README.md), [`plan-m2-path.md`](plan-m2-path.md) and [`development.md`](development.md).
+
+## PRJ-3: two-board offline survival hub with mesh
+
+See [`roadmap.md`](roadmap.md), [`architecture.md`](architecture.md) and [`scope-analysis.md`](scope-analysis.md). Not changed by this document. The scope analysis asked for the platform intent in a tracked file (its item ND-3); this document is that file for PRJ-1.

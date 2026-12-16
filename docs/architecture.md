@@ -1,5 +1,7 @@
 # Architecture
 
+> **Scope, 2026-12-15.** This document describes the two-board offline survival hub (PRJ-3 in [`projects.md`](projects.md)). The repo's main project is now the P4 hub firmware (PRJ-1), which this document does not cover. This document stays as written until PRJ-3 moves to a repo of its own.
+
 For the terms (core board, display board, core mode, expanded mode, standby), see [`research/topics.md`](../research/topics.md).
 
 Each diagram marks the state of a part with a label and a line style:
@@ -49,7 +51,7 @@ flowchart TB
     end
 
     subgraph display["Display board"]
-        p4["7 inch touchscreen, ESP32-P4<br/>apps, large content<br/>PLANNED: POC-2"]:::planned
+        p4["7 inch touchscreen, ESP32-P4<br/>apps, large content<br/>POC-2: test firmware exists"]:::planned
     end
 
     mesh -- "LoRa, receive only" --> lora
@@ -58,7 +60,7 @@ flowchart TB
     s3 --> oled
     s3 --> wifi
     wifi -- "Wi-Fi, HTTP" --> phones
-    s3 -- "serial link, power switch<br/>PLANNED" --> p4
+    s3 -- "serial link, load switch<br/>PLANNED: display side coded" --> p4
 
     classDef stub stroke-dasharray: 6 4
     classDef planned stroke-dasharray: 2 3
@@ -72,8 +74,8 @@ flowchart TB
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
 | Pin numbers for each part | Needs the core board (POC-1b) | Desk research gives each pin with a confidence level: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
-| Display board | PLANNED | POC-2. Research topic RT-3. |
-| Serial link and power switch between the boards | PLANNED | Research topic RT-2. The pattern is chosen (serial link and a load switch). Protocol: TBD (Brandon to fill). |
+| Display board | Firmware exists in `display/` (a test screen, power states, and its side of the link); no check in `just ci` covers it yet | POC-2. Research topics RT-3, RT-6 and RT-17. See [`display/README.md`](../display/README.md). |
+| Serial link and power switch between the boards | Display board side: code exists (`display/firmware/src/link.rs`), tested on the host and by a self-test on the board. Core board side and the wiring: PLANNED | Research topic RT-2. The pattern is chosen (serial link and a load switch). The control commands (screen, brightness, sleep, wake, status) are in [`research/RT-17-display-board-power.md`](../research/RT-17-display-board-power.md). The content protocol is PD-13 (serial protocol between the boards): TBD (Brandon to fill). No second device was wired. |
 | Battery and charger hardware | PLANNED | Design PWR-3 chosen 2026-12-12: an external solar power manager feeds both boards, and the M2 cell is the reserve. The model, (B) or (C), is open. Research topic RT-9, [`research/RT-9-power-design.md`](../research/RT-9-power-design.md) and [`research/RT-9-battery-options.md`](../research/RT-9-battery-options.md). |
 
 ## The software
@@ -221,7 +223,7 @@ Other paths stop a packet:
 | Measured current for each part | Needs the core board (POC-1b). All figures are estimates from datasheets. |
 | Storage that survives a restart | Not in POC-1b (PD-5 in the roadmap, decided 2026-12-13). The store stays in RAM. Storage that survives a restart waits for a later phase. |
 | Offline content format and source (RT-5) | Two tiers from one source folder (SC-1c, owner, 2026-12-13): a text set in core board flash and a larger pack on the display board's SD card. Placeholder text stays until real content exists. Sources and format are open decisions SC-2 to SC-12 in [`research/RT-5-survival-content-integration.md`](../research/RT-5-survival-content-integration.md). |
-| Display board software (RT-3, RT-6, RT-7) | PLANNED. POC-2. |
+| Display board software (RT-3, RT-6, RT-7) | Started. POC-2: Rust `std` on ESP-IDF with LVGL 9.5 (PD-2, display board stack and GUI toolkit, decided 2026-12-15) runs a test screen on the board; see [`display/README.md`](../display/README.md). The app model is PD-10 (open). |
 
 ## More detail
 
