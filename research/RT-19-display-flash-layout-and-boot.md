@@ -11,7 +11,7 @@ Which flash layout can the display board's base firmware keep, how does a build 
 - The flash has two app slots of 4 MB, a `fonts` partition of 4 MB and a reserved `storage` partition of 3.94 MB. There is no factory app. The board boots from this table.
 - The firmware finds the fonts by the partition's name. The font file has a version, its length and a checksum, and the firmware checks all of it before use. Four damaged files each ended in a running board with the built-in font.
 - A font set is a named list of scripts. The default set (Latin, Hebrew, emoji) is 1.32 MB, and the set with every script is 2.84 MB. Both ran on the board and in the simulator.
-- The screen is drawn 3.27 s after reset. It was 4.54 s. The PSRAM memory test (0.95 s) and LVGL's info-level log lines (0.36 s) are gone.
+- The first frame is drawn 3.27 s after reset. It was 4.54 s. The PSRAM memory test (0.95 s) and LVGL's info-level log lines (0.36 s) are gone.
 - The font check costs 98 ms of each boot with the default set, and 209 ms with every script.
 - The wake from deep sleep takes 3.36 s from the timer to a drawn screen. It was 4.66 s.
 
@@ -26,10 +26,10 @@ Which flash layout can the display board's base firmware keep, how does a build 
 | `phy_init` | 0xF000 | 4 KB | Radio calibration data. Unchanged. |
 | `ota_0` | 0x10000 | 4 MB | App slot 1. `espflash flash` writes the app here. |
 | `ota_1` | 0x410000 | 4 MB | App slot 2, for an update with a way back. Empty today. |
-| `fonts` | 0x810000 | 4 MB | The font file. The largest set is 2.84 MB, so 1.16 MB is free. |
+| `fonts` | 0x810000 | 4 MB | The font file. The largest set is 2.84 MB (2,836,940 bytes), so 1.36 MB is free. |
 | `storage` | 0xC10000 | 3.94 MB | Reserved. No file system is chosen, and nothing formats it. |
 
-Room in an app slot: the normal image is 1.05 MB (1,053,184 bytes). A throwaway build with the Wi-Fi code, esp-hosted and the Bluetooth host (NimBLE) was 1.67 MB (1,665,296 bytes against 1,056,240 without them: about 609 KB more). That fills 40 % of a slot.
+Room in an app slot: the normal image is 1.05 MB (1,053,184 bytes). A throwaway build with the Wi-Fi code, esp-hosted and the Bluetooth host (NimBLE) was 1.67 MB (1,665,296 bytes against 1,056,240 for the same code without them, measured before the two boot changes below: about 609 KB more). That fills 40 % of a slot.
 
 The table before this work had a factory app and two slots of 0x3F0000 bytes each, and the font file sat in the second slot at an offset that three files held as a number.
 
@@ -61,7 +61,7 @@ Format 2. All numbers are little-endian.
 | 36 | 24 for each font | Offset, length, and the script's name in 16 bytes |
 | after the table | | The fonts, each padded to 4 bytes |
 
-The parser (`p4-hub/base/src/fonts.rs`) checks the magic, the version, the length against the partition's size, the checksum, the count, each offset and length, and the first bytes of each font. It gives the reason when it refuses a file. The board then logs the reason and runs with the font in the image.
+The parser (`p4-hub/base/src/fonts.rs`) checks the magic, the version, the length against the partition's size, the checksum, the count, each offset and length, and the first bytes of each font. It gives the reason when it refuses a file. The board then logs the reason and runs with the built-in font.
 
 Host tests cover a good file, an erased partition, a file cut at every length, one changed byte, a wrong version, a wrong length, a wrong count and an offset outside the file.
 
@@ -87,7 +87,7 @@ That is about 74 ms for each MB. Likely cause: the read speed of the flash throu
 
 ## Font sets
 
-`p4-hub/fonts/font-sets.toml` holds each script's font file with its download address at a fixed commit and its SHA-256, and the sets. `fetch.sh` checks each hash. `build_fonts.py --set NAME` writes `fonts-NAME.bin`. `flash-fonts.sh PORT NAME` reads the partition's offset and size from the built table, and stops when the file is missing, does not start with the magic, or is larger than the partition.
+`p4-hub/fonts/font-sets.toml` holds each script's font with its download address at a fixed commit and its SHA-256, and the sets. `fetch.sh` checks each hash. `build_fonts.py --set NAME` writes `fonts-NAME.bin`. `flash-fonts.sh PORT NAME` reads the partition's offset and size from the built table, and stops when the file is missing, does not start with the magic, or is larger than the partition.
 
 | Script name | What it holds | Bytes |
 |---|---|---|
@@ -132,7 +132,7 @@ The baseline is the firmware before this work (commit `5dc1bce`), with the font 
 | BT-1 (the PSRAM memory test at boot) | `CONFIG_SPIRAM_MEMTEST=n` | First frame 4573 ms after reset | 3630 ms | A bad PSRAM is not found at boot. The owner accepted this. |
 | BT-2 (LVGL log level INFO) | `LV_LOG_LEVEL_WARN` in `lv_conf.h` | First frame 2929 ms after app start | 2565 ms | LVGL's info lines are gone. The `perf:`, `power:`, `mem:` and `ui:` lines come from the firmware and stay. |
 
-Each row is three boots of one image, with the first boot after the flash left out. BT-1's figures count from reset, because the figure from app start does not hold the test.
+Each row is three boots of one image, with the first boot after the flash left out. The figures of BT-1 (the PSRAM memory test at boot) count from reset, because the figure from app start does not hold the test. The image before each change is the image of the step before it: for BT-1 the new layout with the font check, and for BT-2 (LVGL log level INFO) that image with the memory test off. Both sit about 30 ms above the baseline. Likely cause: the font check (98 ms), less the time for the three fonts that the default set does not hold. With the set of every script, which is the baseline's fonts, the first frame came at 3106 to 3107 ms after app start against 2894 to 2898 ms: 209 ms more, which is the check time for that set.
 
 ### Other figures against the baseline
 
@@ -159,7 +159,7 @@ Each row is three boots of one image, with the first boot after the flash left o
 - OPEN-1: `espflash flash` always writes `ota_0`. When an updater has made `ota_1` the active slot, a flash by cable changes a slot that the bootloader does not start. The flash script must then erase `otadata` first. No updater exists yet.
 - OPEN-2: the font check costs 74 ms for each MB at every boot. A checksum for each font, checked when the font is first used, would move the cost off the boot. Not built.
 - OPEN-3: the `storage` partition has no file system.
-- OPEN-4: the first frame's draw takes 2.15 s of the 3.27 s. It is the largest part of the boot, and it is not part of this work.
+- OPEN-4: the first frame's draw takes 2.15 s of the 3.27 s (the `draw` figure of the `perf: first frame` line, 2152 ms). It is the largest part of the boot, and it is not part of this work.
 
 ## For the owner
 
