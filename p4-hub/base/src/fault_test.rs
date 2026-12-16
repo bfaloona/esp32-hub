@@ -34,6 +34,19 @@ pub enum Fault {
     /// out the first one, then the third and the fourth. The first round shows
     /// the second wake signal, the second round the reset.
     TouchStuck,
+    /// The wake timer of a sleep cannot be armed. The shell then asks for a
+    /// light sleep and a deep sleep, and with the `link` feature sends both
+    /// sleep commands.
+    SleepNoTimer,
+    /// The wake line of a sleep cannot be armed. The shell asks for a light
+    /// sleep of 5 s.
+    SleepNoLine,
+    /// Not a fault: a light sleep of 12 s, longer than the watchdog's time.
+    SleepLong,
+    /// Not a fault (needs the `link` feature): `SLEEP LIGHT` with nothing to
+    /// wake the board, then on the first boot `SLEEP DEEP`. Build with a short
+    /// `P4_SLEEP_MAX_S`.
+    LinkSleep,
     /// The font blob ends inside its table.
     FontCut,
     /// The font blob's count is far too large.
@@ -79,6 +92,14 @@ const fn pick(name: &str) -> Fault {
         Fault::TouchCycle
     } else if same(name, "touch-stuck") {
         Fault::TouchStuck
+    } else if same(name, "sleep-no-timer") {
+        Fault::SleepNoTimer
+    } else if same(name, "sleep-no-line") {
+        Fault::SleepNoLine
+    } else if same(name, "sleep-long") {
+        Fault::SleepLong
+    } else if same(name, "link-sleep") {
+        Fault::LinkSleep
     } else if same(name, "font-cut") {
         Fault::FontCut
     } else if same(name, "font-count") {
@@ -112,6 +133,10 @@ impl Fault {
                 | Fault::Restart
                 | Fault::TouchCycle
                 | Fault::TouchStuck
+                | Fault::SleepNoTimer
+                | Fault::SleepNoLine
+                | Fault::SleepLong
+                | Fault::LinkSleep
         )
     }
 }
@@ -152,6 +177,8 @@ const AT_US: i64 = 5_000_000;
 const FAULT_BOOTS: u32 = 3;
 
 pub struct FaultTest {
+    /// Boots since the last power-on, this one included.
+    pub boots: u32,
     fault: Fault,
     at_us: Option<i64>,
 }
@@ -173,6 +200,7 @@ impl FaultTest {
         };
         log::info!(target: "fault", "test: fault {fault:?}, {}", if armed { "armed" } else { "not armed on this boot" });
         FaultTest {
+            boots: record.boots,
             fault,
             at_us: (armed && fault.timed()).then_some(now + AT_US),
         }

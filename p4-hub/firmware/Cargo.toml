@@ -19,6 +19,7 @@ link = ["p4-hub-base/link"]
 # self-test of the link.
 power-test = ["link", "p4-hub-base/power-test"]
 # A test that makes one fault on purpose. P4_FAULT=name at build time picks it.
+# With `link`, the sleep faults also go through the link's commands.
 fault-test = ["p4-hub-base/fault-test"]
 
 [dependencies]

@@ -63,6 +63,48 @@ impl fmt::Debug for Parts {
     }
 }
 
+/// The longest sleep that an app or the link can ask for without naming a
+/// time. A sleep with no timer does not exist: with nothing wired to the wake
+/// line, the timer is what brings the board back. `P4_SLEEP_MAX_S` at build
+/// time changes it, for tests.
+pub const SLEEP_MAX_S: u32 = match option_env!("P4_SLEEP_MAX_S") {
+    Some(s) => crate::parse_usize(s) as u32,
+    None => 600,
+};
+
+const _: () = assert!(SLEEP_MAX_S > 0, "P4_SLEEP_MAX_S: a sleep needs a time");
+
+/// The two kinds of sleep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SleepKind {
+    /// RAM is kept. `keep_dsi` false tears the video chain down first.
+    Light { keep_dsi: bool },
+    /// The wake is a reset. The next boot gets `tag` back.
+    Deep { tag: u32 },
+}
+
+/// A sleep whose wake timer is armed. Only `Power::arm_sleep` makes one, so
+/// `Power::sleep` cannot start a sleep that nothing ends.
+#[derive(Debug)]
+pub struct ArmedSleep {
+    kind: SleepKind,
+}
+
+/// The sleep did not start: the wake timer could not be armed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SleepRefused;
+
+/// How a light sleep ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LightWake {
+    /// The `now_us` reading at wake.
+    pub woke_at_us: i64,
+    /// True: the wake timer ended the sleep, not the wake line or the link.
+    pub by_timer: bool,
+    /// False: the chip refused to sleep and returned at once, awake.
+    pub slept: bool,
+}
+
 pub struct Power<H: PowerHw> {
     hw: H,
     dsi_up: bool,
@@ -335,17 +377,46 @@ impl<H: PowerHw> Power<H> {
         );
     }
 
-    /// Light sleep until a wake source fires (the timer only if `secs` is
-    /// given). `keep_dsi` false tears the video chain down first. Returns the
-    /// `now_us` reading at wake.
-    pub fn light_sleep(&mut self, secs: Option<u32>, keep_dsi: bool) -> i64 {
+    /// Arm the wake sources of a sleep that lasts `secs` at most (0 means
+    /// `SLEEP_MAX_S`). Nothing else changes yet: the screen stays as it is.
+    /// The sleep is refused when the wake timer cannot be armed, because
+    /// nothing else is sure to wake a board that stands alone.
+    pub fn arm_sleep(&mut self, kind: SleepKind, secs: u32) -> Result<ArmedSleep, SleepRefused> {
+        let secs = if secs == 0 { SLEEP_MAX_S } else { secs };
+        let (name, armed) = match kind {
+            SleepKind::Light { .. } => ("light", self.hw.arm_light_sleep(secs)),
+            SleepKind::Deep { tag } => ("deep", self.hw.arm_deep_sleep(secs, tag)),
+        };
+        log::info!(target: "power", "{name} sleep wake sources: {}", armed.report);
+        if !armed.timer.ok {
+            self.hw.disarm_sleep();
+            log::error!(target: "power", "{name} sleep refused: the wake timer could not be armed ({})", armed.timer);
+            return Err(SleepRefused);
+        }
+        if !armed.others_ok {
+            log::warn!(target: "power", "{name} sleep: a wake source could not be armed; the timer wakes the board after {secs} s");
+        }
+        Ok(ArmedSleep { kind })
+    }
+
+    /// Turn the parts off and sleep. A light sleep returns at the wake; the
+    /// caller restores the screen. A deep sleep does not return: its wake is a
+    /// reset, and the next boot's `BootInfo` hands back the tag.
+    pub fn sleep(&mut self, armed: ArmedSleep) -> LightWake {
         self.panel_sleep();
         self.touch_sleep();
+        let keep_dsi = match armed.kind {
+            SleepKind::Deep { .. } => {
+                self.radio_off();
+                self.log_state("deep-sleep-entry");
+                self.hw.flush_console();
+                self.hw.deep_sleep()
+            }
+            SleepKind::Light { keep_dsi } => keep_dsi,
+        };
         if !keep_dsi {
             self.dsi_down();
         }
-        let sources = self.hw.arm_light_sleep(secs);
-        log::info!(target: "power", "light sleep wake sources: {sources}");
         self.log_state(if keep_dsi {
             "light-sleep-entry (dsi kept)"
         } else {
@@ -361,19 +432,30 @@ impl<H: PowerHw> Power<H> {
             (sleep.woke_at_us - t0) / 1000,
             sleep.wake_source
         );
-        sleep.woke_at_us
+        LightWake {
+            woke_at_us: sleep.woke_at_us,
+            by_timer: sleep.by_timer,
+            slept: sleep.outcome.ok,
+        }
     }
 
-    /// Deep sleep with a timer wake (if `secs` > 0) and the wake line. Does not
-    /// return: the wake is a reset, and the next boot's `BootInfo` hands back `tag`.
-    pub fn deep_sleep(&mut self, secs: u32, tag: u32) -> ! {
-        self.panel_sleep();
-        self.touch_sleep();
-        self.radio_off();
-        self.hw.arm_deep_sleep(secs, tag);
-        self.log_state("deep-sleep-entry");
-        self.hw.flush_console();
-        self.hw.deep_sleep()
+    /// Light sleep until a wake source fires, `secs` at most (0 means
+    /// `SLEEP_MAX_S`). `keep_dsi` false tears the video chain down first.
+    pub fn light_sleep(&mut self, secs: u32, keep_dsi: bool) -> Result<LightWake, SleepRefused> {
+        let armed = self.arm_sleep(SleepKind::Light { keep_dsi }, secs)?;
+        Ok(self.sleep(armed))
+    }
+
+    /// Deep sleep until the wake line or the timer fires, `secs` at most (0
+    /// means `SLEEP_MAX_S`). Returns only when the sleep is refused.
+    pub fn deep_sleep(&mut self, secs: u32, tag: u32) -> SleepRefused {
+        match self.arm_sleep(SleepKind::Deep { tag }, secs) {
+            Ok(armed) => {
+                self.sleep(armed);
+                unreachable!("a deep sleep ends in a reset")
+            }
+            Err(refused) => refused,
+        }
     }
 
     /// Log the deep sleep wake time, from the timer firing to a drawn screen. The
@@ -724,38 +806,80 @@ mod tests {
     }
 
     #[test]
-    fn light_sleep_turns_the_screen_off_arms_the_wake_and_returns_the_wake_time() {
+    fn light_sleep_arms_the_wake_first_then_turns_the_screen_off_and_sleeps() {
         let mut p = power();
-        let woke = p.light_sleep(Some(5), true);
+        let wake = p.light_sleep(5, true).unwrap();
         assert_eq!(
             take(&mut p),
             vec![
+                Call::ArmLightSleep(5),
                 Call::Backlight(0),
                 Call::Panel(PanelCmd::DisplayOff),
                 Call::Panel(PanelCmd::SleepIn),
                 Call::Delay(SLEEP_IN_WAIT_MS),
                 Call::TouchSleep,
-                Call::ArmLightSleep(Some(5)),
                 Call::FlushConsole,
                 Call::LightSleep,
             ]
         );
-        assert_eq!(woke, p.hw().now_us());
+        assert_eq!(
+            wake,
+            LightWake {
+                woke_at_us: p.hw().now_us(),
+                by_timer: true,
+                slept: true
+            }
+        );
         assert!(!p.screen_live(), "the caller restores the screen");
     }
 
     #[test]
-    fn light_sleep_without_the_video_chain_takes_it_down_before_the_wake_is_armed() {
+    fn light_sleep_without_the_video_chain_takes_it_down() {
         let mut p = power();
-        p.light_sleep(None, false);
-        let calls = take(&mut p);
-        let at = |c: &Call| calls.iter().position(|x| x == c).unwrap();
-        assert!(at(&Call::DsiDown) < at(&Call::ArmLightSleep(None)));
+        p.light_sleep(5, false).unwrap();
+        assert!(take(&mut p).contains(&Call::DsiDown));
         assert!(p.dsi_is_down());
     }
 
     #[test]
-    fn deep_sleep_turns_everything_off_arms_the_wake_and_does_not_return() {
+    fn a_sleep_with_no_time_gets_the_longest_time() {
+        let mut p = power();
+        p.light_sleep(0, true).unwrap();
+        assert_eq!(take(&mut p)[0], Call::ArmLightSleep(SLEEP_MAX_S));
+    }
+
+    #[test]
+    fn a_light_sleep_is_refused_when_the_timer_does_not_arm_and_the_screen_stays_on() {
+        let mut p = power();
+        p.hw_mut().fail.push(Call::ArmLightSleep(5));
+        assert_eq!(p.light_sleep(5, true), Err(SleepRefused));
+        assert_eq!(
+            take(&mut p),
+            vec![Call::ArmLightSleep(5), Call::DisarmSleep],
+            "no part is turned off and the chip does not sleep"
+        );
+        assert!(p.screen_live());
+        assert_eq!(p.parts, Parts::default());
+    }
+
+    #[test]
+    fn a_wake_line_that_does_not_arm_does_not_stop_a_sleep_with_a_timer() {
+        let mut p = power();
+        p.hw_mut().wake_line_fails = true;
+        assert!(p.light_sleep(5, true).is_ok());
+        assert!(take(&mut p).contains(&Call::LightSleep));
+    }
+
+    #[test]
+    fn a_light_sleep_that_the_chip_refuses_reports_it() {
+        let mut p = power();
+        p.hw_mut().fail.push(Call::LightSleep);
+        let wake = p.light_sleep(5, true).unwrap();
+        assert!(!wake.slept);
+    }
+
+    #[test]
+    fn deep_sleep_arms_the_wake_turns_everything_off_and_does_not_return() {
         extern crate std;
         use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -768,16 +892,44 @@ mod tests {
         assert_eq!(
             take(&mut p),
             vec![
+                Call::ArmDeepSleep { secs: 5, tag: 9 },
                 Call::Backlight(0),
                 Call::Panel(PanelCmd::DisplayOff),
                 Call::Panel(PanelCmd::SleepIn),
                 Call::Delay(SLEEP_IN_WAIT_MS),
                 Call::TouchSleep,
                 Call::Radio(false),
-                Call::ArmDeepSleep { secs: 5, tag: 9 },
                 Call::FlushConsole,
             ]
         );
+    }
+
+    #[test]
+    fn a_deep_sleep_with_no_time_gets_the_longest_time() {
+        extern crate std;
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        let mut p = power();
+        let _ = catch_unwind(AssertUnwindSafe(|| p.deep_sleep(0, 0)));
+        assert_eq!(
+            take(&mut p)[0],
+            Call::ArmDeepSleep {
+                secs: SLEEP_MAX_S,
+                tag: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_deep_sleep_is_refused_when_the_timer_does_not_arm_and_the_board_stays_up() {
+        let mut p = power();
+        p.hw_mut().fail.push(Call::ArmDeepSleep { secs: 5, tag: 9 });
+        assert_eq!(p.deep_sleep(5, 9), SleepRefused);
+        assert_eq!(
+            take(&mut p),
+            vec![Call::ArmDeepSleep { secs: 5, tag: 9 }, Call::DisarmSleep]
+        );
+        assert!(p.screen_live());
     }
 
     #[test]

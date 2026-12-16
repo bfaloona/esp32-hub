@@ -132,10 +132,19 @@ impl PowerTest {
                 self.finish(power, woke);
             }
             7 | 8 => {
-                let woke = power.light_sleep(Some(SLEEP_S), step == 7);
+                // A refused sleep changes nothing: the step ends at once.
+                let woke = match power.light_sleep(SLEEP_S, step == 7) {
+                    Ok(wake) => wake.woke_at_us,
+                    Err(_) => power.hw().now_us(),
+                };
                 self.finish(power, woke);
             }
-            DEEP_STEP => power.deep_sleep(SLEEP_S, step),
+            DEEP_STEP => {
+                // Returns only when the sleep is refused.
+                power.deep_sleep(SLEEP_S, step);
+                let woke = power.hw().now_us();
+                self.finish(power, woke);
+            }
             _ => {
                 // Steps 1 to 6: each one switches off one more part.
                 if step == 1 {

@@ -9,7 +9,7 @@ use alloc::boxed::Box;
 use hub_link::{Command, LineReader, LinkError, Reply, SleepKind, Status};
 
 use crate::hal::PowerHw;
-use crate::power::Power;
+use crate::power::{self, Power};
 
 /// The UART under the link.
 pub trait LinkPort {
@@ -92,15 +92,32 @@ impl<P: LinkPort> Link<P> {
         }
     }
 
-    /// Reply to one line and carry it out. The reply goes out first, so the core
-    /// board hears `OK SLEEP` before the board sleeps. `Power` owns the screen
-    /// state; each of its calls does nothing when the part is already in that state.
+    /// Reply to one line and carry it out. `Power` owns the screen state; each
+    /// of its calls does nothing when the part is already in that state.
+    ///
+    /// A sleep command arms the wake sources first. If the wake timer does not
+    /// arm, the reply is `ERR sleep` and the board stays as it is. Else
+    /// `OK SLEEP` goes out before the board sleeps. Every sleep has the timer:
+    /// when it ends a light sleep, nobody woke the board, so the screen comes
+    /// back on by itself.
     pub fn handle_line<H: PowerHw>(
         &mut self,
         result: Result<Command, LinkError>,
         power: &mut Power<H>,
     ) -> Reply {
-        let reply = hub_link::reply(result, || status(power));
+        let mut armed = None;
+        let mut answer = result;
+        if let Ok(Command::Sleep(kind)) = result {
+            let kind = match kind {
+                SleepKind::Light => power::SleepKind::Light { keep_dsi: true },
+                SleepKind::Deep => power::SleepKind::Deep { tag: 0 },
+            };
+            match power.arm_sleep(kind, 0) {
+                Ok(sleep) => armed = Some(sleep),
+                Err(_) => answer = Err(LinkError::Sleep),
+            }
+        }
+        let reply = hub_link::reply(answer, || status(power));
         self.port.write(reply.as_bytes());
         log::info!(target: "link", "{:?} -> {:?}", result, reply.as_str().trim_end());
         match result {
@@ -115,16 +132,14 @@ impl<P: LinkPort> Link<P> {
             Ok(Command::Bright(p)) => {
                 power.set_brightness(p.into());
             }
-            Ok(Command::Sleep(kind)) => {
-                self.port.wait_sent();
-                match kind {
-                    SleepKind::Light => {
-                        power.light_sleep(None, true);
-                    }
-                    SleepKind::Deep => power.deep_sleep(0, 0),
-                }
-            }
             _ => {}
+        }
+        if let Some(armed) = armed {
+            self.port.wait_sent();
+            let wake = power.sleep(armed);
+            if wake.by_timer || !wake.slept {
+                power.restore("link sleep with no wake command", wake.woke_at_us);
+            }
         }
         reply
     }
@@ -277,8 +292,10 @@ mod tests {
     }
 
     #[test]
-    fn sleep_light_replies_first_then_sleeps_with_no_timer_and_leaves_the_screen_off() {
+    fn sleep_light_arms_the_timer_replies_then_sleeps_and_a_wake_by_the_line_leaves_the_screen_off()
+    {
         let mut rig = Rig::new();
+        rig.power.hw_mut().woken_by_line = true;
         let (reply, calls) = rig.send(b"SLEEP LIGHT\n");
         assert_eq!(reply, "OK SLEEP\n");
         assert_eq!(
@@ -286,12 +303,9 @@ mod tests {
             1,
             "the reply is on the wire before the sleep"
         );
-        let mut want = SCREEN_OFF.to_vec();
-        want.extend([
-            Call::ArmLightSleep(None),
-            Call::FlushConsole,
-            Call::LightSleep,
-        ]);
+        let mut want = vec![Call::ArmLightSleep(power::SLEEP_MAX_S)];
+        want.extend(SCREEN_OFF);
+        want.extend([Call::FlushConsole, Call::LightSleep]);
         assert_eq!(calls, want);
         assert!(
             !rig.power.screen_live(),
@@ -300,7 +314,52 @@ mod tests {
     }
 
     #[test]
-    fn sleep_deep_replies_first_then_sleeps_with_no_timer() {
+    fn a_light_sleep_that_only_the_timer_ends_turns_the_screen_back_on() {
+        let mut rig = Rig::new();
+        let (reply, calls) = rig.send(b"SLEEP LIGHT\n");
+        assert_eq!(reply, "OK SLEEP\n");
+        assert!(calls.contains(&Call::LightSleep));
+        assert_eq!(calls.last(), Some(&Call::Backlight(100)));
+        assert!(rig.power.screen_live());
+    }
+
+    #[test]
+    fn a_light_sleep_that_the_chip_refuses_turns_the_screen_back_on() {
+        let mut rig = Rig::new();
+        rig.power.hw_mut().woken_by_line = true;
+        rig.power.hw_mut().fail.push(Call::LightSleep);
+        rig.send(b"SLEEP LIGHT\n");
+        assert!(rig.power.screen_live());
+    }
+
+    #[test]
+    fn a_sleep_whose_timer_does_not_arm_answers_err_sleep_and_changes_nothing() {
+        for (command, arm) in [
+            (
+                &b"SLEEP LIGHT\n"[..],
+                Call::ArmLightSleep(power::SLEEP_MAX_S),
+            ),
+            (
+                b"SLEEP DEEP\n",
+                Call::ArmDeepSleep {
+                    secs: power::SLEEP_MAX_S,
+                    tag: 0,
+                },
+            ),
+        ] {
+            let mut rig = Rig::new();
+            rig.power.hw_mut().fail.push(arm);
+            let (reply, calls) = rig.send(command);
+            assert_eq!(reply, "ERR sleep\n");
+            assert_eq!(calls, vec![arm, Call::DisarmSleep]);
+            assert!(rig.power.screen_live());
+            assert_eq!(rig.link.port().waits, 0);
+            assert_eq!(rig.send(b"PING\n").0, "OK PING\n", "the link goes on");
+        }
+    }
+
+    #[test]
+    fn sleep_deep_arms_the_timer_replies_then_sleeps() {
         let mut rig = Rig::new();
         rig.link.port_mut().rx.extend(b"SLEEP DEEP\n");
         let slept = catch_unwind(AssertUnwindSafe(|| rig.link.poll(&mut rig.power)));
@@ -311,11 +370,12 @@ mod tests {
         assert_eq!(rig.link.port().tx, b"OK SLEEP\n");
         assert_eq!(rig.link.port().waits, 1);
         assert_eq!(rig.power.hw().calls.last(), Some(&Call::FlushConsole));
-        assert!(
-            rig.power
-                .hw()
-                .calls
-                .contains(&Call::ArmDeepSleep { secs: 0, tag: 0 })
+        assert_eq!(
+            rig.power.hw().calls[0],
+            Call::ArmDeepSleep {
+                secs: power::SLEEP_MAX_S,
+                tag: 0
+            }
         );
     }
 

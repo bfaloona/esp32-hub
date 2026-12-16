@@ -10,7 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
 use p4_hub_base::boot::BootRecord;
-use p4_hub_base::hal::{BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw, ResetClass};
+use p4_hub_base::hal::{
+    Armed, BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw, ResetClass,
+};
 
 use super::bringup::{self, Backlight, Dsi, FlushDone, SharedTouch, err_name, outcome};
 
@@ -63,6 +65,25 @@ pub fn store_boot_record(record: BootRecord) {
             .cast::<BootRecord>()
             .write_volatile(record)
     };
+}
+
+/// Arm the wake timer. The fault test `sleep-no-timer` makes it fail.
+unsafe fn arm_timer(secs: u32) -> esp_err_t {
+    #[cfg(feature = "fault-test")]
+    if p4_hub_base::fault_test::FAULT == p4_hub_base::fault_test::Fault::SleepNoTimer {
+        return ESP_ERR_INVALID_ARG;
+    }
+    unsafe { esp_sleep_enable_timer_wakeup(u64::from(secs) * 1_000_000) }
+}
+
+/// The result of arming the wake line. The fault test `sleep-no-line` makes it
+/// a failure.
+fn wake_line_result(err: esp_err_t) -> esp_err_t {
+    #[cfg(feature = "fault-test")]
+    if p4_hub_base::fault_test::FAULT == p4_hub_base::fault_test::Fault::SleepNoLine {
+        return ESP_ERR_INVALID_ARG;
+    }
+    err
 }
 
 fn wall_us() -> u64 {
@@ -217,30 +238,46 @@ impl PowerHw for EspPower {
         (self.redraw)()
     }
 
-    /// The wake line, a byte on the link UART (with the `link` feature) and, if
-    /// given, a timer.
-    fn arm_light_sleep(&mut self, timer_secs: Option<u32>) -> String {
+    /// A timer, the wake line and, with the `link` feature, a byte on the link
+    /// UART.
+    fn arm_light_sleep(&mut self, timer_secs: u32) -> Armed {
         unsafe {
-            if let Some(secs) = timer_secs {
-                esp_sleep_enable_timer_wakeup(u64::from(secs) * 1_000_000);
-            }
+            let timer = arm_timer(timer_secs);
             let input = gpio_config_t {
                 pin_bit_mask: 1u64 << WAKE_GPIO,
                 mode: gpio_mode_t_GPIO_MODE_INPUT,
                 pull_up_en: gpio_pullup_t_GPIO_PULLUP_ENABLE,
                 ..Default::default()
             };
-            gpio_config(&input);
-            let line = gpio_wakeup_enable(WAKE_GPIO, gpio_int_type_t_GPIO_INTR_LOW_LEVEL);
+            // Without the pull-up the line reads low, a wake that is already
+            // there, and the chip refuses to sleep.
+            let pin = gpio_config(&input);
+            let line = wake_line_result(gpio_wakeup_enable(
+                WAKE_GPIO,
+                gpio_int_type_t_GPIO_INTR_LOW_LEVEL,
+            ));
             let gpio = esp_sleep_enable_gpio_wakeup();
-            let sources = format!("gpio{WAKE_GPIO} {} / {}", err_name(line), err_name(gpio));
+            #[allow(unused_mut)]
+            let mut others_ok = pin == ESP_OK && line == ESP_OK && gpio == ESP_OK;
+            let report = format!(
+                "timer {timer_secs} s {}, gpio{WAKE_GPIO} {} / {} / {}",
+                err_name(timer),
+                err_name(pin),
+                err_name(line),
+                err_name(gpio)
+            );
             #[cfg(feature = "link")]
-            let sources = {
+            let report = {
                 let link_uart = BOARD.link.port;
                 let uart = esp_sleep_enable_uart_wakeup(link_uart as i32);
-                format!("{sources}, uart{link_uart} {}", err_name(uart))
+                others_ok &= uart == ESP_OK;
+                format!("{report}, uart{link_uart} {}", err_name(uart))
             };
-            sources
+            Armed {
+                timer: outcome(timer),
+                others_ok,
+                report,
+            }
         }
     }
 
@@ -249,46 +286,62 @@ impl PowerHw for EspPower {
         // (an unconfigured wake line read low): the chip returns at once, awake.
         let err = unsafe { esp_light_sleep_start() };
         let woke_at_us = super::now_us();
-        unsafe {
-            gpio_wakeup_disable(WAKE_GPIO);
-            esp_sleep_disable_wakeup_source(esp_sleep_source_t_ESP_SLEEP_WAKEUP_ALL);
-        }
         let cause = unsafe { esp_sleep_get_wakeup_cause() };
+        self.disarm_sleep();
         LightSleep {
             outcome: outcome(err),
             woke_at_us,
             wake_source: wake_cause_name(cause),
+            by_timer: cause == esp_sleep_source_t_ESP_SLEEP_WAKEUP_TIMER,
         }
     }
 
-    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) {
+    /// A timer and the wake line (ext1: only LP pins wake the chip from deep
+    /// sleep).
+    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) -> Armed {
         unsafe {
-            if let Some(gpio) = RADIO_ENABLE_GPIO {
-                // Doubtful on chip revision v1.3: ESP-IDF says single-pad hold in deep
-                // sleep needs v3.0 (DIG-399). Without it the radio chip's pull-up wins.
-                gpio_hold_en(gpio);
-            }
-            rtc_gpio_pullup_en(WAKE_GPIO);
-            esp_sleep_enable_ext1_wakeup_io(
+            let timer = arm_timer(timer_secs);
+            let pull = rtc_gpio_pullup_en(WAKE_GPIO);
+            let line = wake_line_result(esp_sleep_enable_ext1_wakeup_io(
                 1 << WAKE_GPIO,
                 esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW,
-            );
-            if timer_secs > 0 {
-                esp_sleep_enable_timer_wakeup(u64::from(timer_secs) * 1_000_000);
-            }
+            ));
             let rec = &raw mut RECORD;
             (*rec).magic = RECORD_MAGIC;
             (*rec).tag = tag;
-            (*rec).wake_at_us = if timer_secs > 0 {
-                wall_us() + u64::from(timer_secs) * 1_000_000
-            } else {
-                0
-            };
+            (*rec).wake_at_us = wall_us() + u64::from(timer_secs) * 1_000_000;
+            Armed {
+                timer: outcome(timer),
+                others_ok: pull == ESP_OK && line == ESP_OK,
+                report: format!(
+                    "timer {timer_secs} s {}, ext1 gpio{WAKE_GPIO} {} / {}",
+                    err_name(timer),
+                    err_name(pull),
+                    err_name(line)
+                ),
+            }
+        }
+    }
+
+    fn disarm_sleep(&mut self) {
+        unsafe {
+            gpio_wakeup_disable(WAKE_GPIO);
+            esp_sleep_disable_wakeup_source(esp_sleep_source_t_ESP_SLEEP_WAKEUP_ALL);
+            (*(&raw mut RECORD)).magic = 0;
         }
     }
 
     fn deep_sleep(&mut self) -> ! {
-        unsafe { esp_deep_sleep_start() }
+        unsafe {
+            if let Some(gpio) = RADIO_ENABLE_GPIO {
+                // Keep the radio chip's enable pin low through the sleep.
+                // Doubtful on chip revision v1.3: ESP-IDF says single-pad hold
+                // in deep sleep needs v3.0 (DIG-399). Without it the radio
+                // chip's pull-up wins.
+                gpio_hold_en(gpio);
+            }
+            esp_deep_sleep_start()
+        }
     }
 
     fn flush_console(&mut self) {

@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::hal::{LightSleep, Outcome, PanelCmd, PowerHw};
+use crate::hal::{Armed, LightSleep, Outcome, PanelCmd, PowerHw};
 
 pub const OK: Outcome = Outcome {
     ok: true,
@@ -31,9 +31,10 @@ pub enum Call {
     DsiUp,
     Dfs(bool),
     Redraw,
-    ArmLightSleep(Option<u32>),
+    ArmLightSleep(u32),
     LightSleep,
     ArmDeepSleep { secs: u32, tag: u32 },
+    DisarmSleep,
     FlushConsole,
 }
 
@@ -49,12 +50,29 @@ pub struct FakeHw {
     pub sleep_us: i64,
     /// True: the touch controller does not answer until a recover call works.
     pub touch_absent: bool,
+    /// True: the wake line cannot be armed. The timer still can.
+    pub wake_line_fails: bool,
+    /// True: the light sleep ends by another source than the timer.
+    pub woken_by_line: bool,
 }
 
 impl FakeHw {
     fn call(&mut self, call: Call) -> Outcome {
         self.calls.push(call);
         if self.fail.contains(&call) { FAIL } else { OK }
+    }
+
+    /// The result of an arm call: the timer fails if a test put `call` in `fail`.
+    fn arm(&mut self, call: Call) -> Armed {
+        let timer = self.call(call);
+        Armed {
+            timer,
+            others_ok: !self.wake_line_fails,
+            report: format!(
+                "fake timer {timer}, line {}",
+                if self.wake_line_fails { FAIL } else { OK }
+            ),
+        }
     }
 }
 
@@ -135,9 +153,8 @@ impl PowerHw for FakeHw {
         self.call(Call::Redraw);
     }
 
-    fn arm_light_sleep(&mut self, timer_secs: Option<u32>) -> String {
-        let armed = self.call(Call::ArmLightSleep(timer_secs));
-        format!("fake {armed}")
+    fn arm_light_sleep(&mut self, timer_secs: u32) -> Armed {
+        self.arm(Call::ArmLightSleep(timer_secs))
     }
 
     fn light_sleep(&mut self) -> LightSleep {
@@ -149,14 +166,19 @@ impl PowerHw for FakeHw {
             outcome,
             woke_at_us: self.now_us,
             wake_source: "fake",
+            by_timer: !self.woken_by_line,
         }
     }
 
-    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) {
-        self.call(Call::ArmDeepSleep {
+    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) -> Armed {
+        self.arm(Call::ArmDeepSleep {
             secs: timer_secs,
             tag,
-        });
+        })
+    }
+
+    fn disarm_sleep(&mut self) {
+        self.call(Call::DisarmSleep);
     }
 
     fn deep_sleep(&mut self) -> ! {

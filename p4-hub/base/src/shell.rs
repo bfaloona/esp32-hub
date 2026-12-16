@@ -76,9 +76,50 @@ fn build_variant() -> String {
 
 /// Make the fault that this build was given (cargo feature `fault-test`).
 #[cfg(feature = "fault-test")]
-fn make_fault<P: Sys, H: PowerHw>(fault: crate::fault_test::Fault, power: &mut Power<H>) {
+fn make_fault<P: Sys, H: PowerHw>(
+    fault: crate::fault_test::Fault,
+    boots: u32,
+    power: &mut Power<H>,
+    #[cfg(feature = "link")] link: &mut crate::link::Link<
+        alloc::boxed::Box<dyn crate::link::LinkPort>,
+    >,
+) {
     use crate::fault_test::{self as ft, Fault};
+    let _ = boots;
     match fault {
+        Fault::SleepNoTimer => {
+            let light = power.light_sleep(5, true);
+            log::info!(target: "fault", "sleep-no-timer: light sleep gave {light:?}, screen_live={}", power.screen_live());
+            let deep = power.deep_sleep(5, 0);
+            log::info!(target: "fault", "sleep-no-timer: deep sleep gave {deep:?}, screen_live={}", power.screen_live());
+            #[cfg(feature = "link")]
+            for kind in [hub_link::SleepKind::Light, hub_link::SleepKind::Deep] {
+                let reply = link.handle_line(Ok(hub_link::Command::Sleep(kind)), power);
+                log::info!(target: "fault", "sleep-no-timer: link sleep {kind:?} answered {:?}, screen_live={}", reply.as_str().trim_end(), power.screen_live());
+            }
+        }
+        Fault::SleepNoLine | Fault::SleepLong => {
+            let secs = if fault == Fault::SleepLong { 12 } else { 5 };
+            P::feed_watchdog();
+            match power.light_sleep(secs, true) {
+                Ok(wake) => {
+                    power.restore("fault test sleep", wake.woke_at_us);
+                    log::info!(target: "fault", "{fault:?}: {wake:?}");
+                }
+                Err(refused) => log::info!(target: "fault", "{fault:?}: {refused:?}"),
+            }
+        }
+        #[cfg(feature = "link")]
+        Fault::LinkSleep => {
+            use hub_link::{Command, SleepKind};
+            P::feed_watchdog();
+            let reply = link.handle_line(Ok(Command::Sleep(SleepKind::Light)), power);
+            log::info!(target: "fault", "link-sleep: SLEEP LIGHT answered {:?}, screen_live={} after it", reply.as_str().trim_end(), power.screen_live());
+            // Once: the wake from the deep sleep is a boot that would run this again.
+            if boots == 1 {
+                link.handle_line(Ok(Command::Sleep(SleepKind::Deep)), power);
+            }
+        }
         Fault::TouchStuck => {
             for round in 1..=2 {
                 log::info!(target: "fault", "touch stuck: round {round}");
@@ -415,7 +456,7 @@ impl<P: Sys> Shell<P> {
         let mut test =
             crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.tag));
         #[cfg(feature = "fault-test")]
-        let mut fault = crate::fault_test::FaultTest::new(now_us(), &record);
+        let mut fault_test = crate::fault_test::FaultTest::new(now_us(), &record);
 
         loop {
             P::feed_watchdog();
@@ -438,8 +479,14 @@ impl<P: Sys> Shell<P> {
             #[cfg(feature = "power-test")]
             test.tick(now_us(), &mut power.borrow_mut(), &mut link);
             #[cfg(feature = "fault-test")]
-            if let Some(fault) = fault.due(now_us()) {
-                make_fault::<P, H>(fault, &mut power.borrow_mut());
+            if let Some(fault) = fault_test.due(now_us()) {
+                make_fault::<P, H>(
+                    fault,
+                    fault_test.boots,
+                    &mut power.borrow_mut(),
+                    #[cfg(feature = "link")]
+                    &mut link,
+                );
             }
             let live = power.borrow().screen_live();
             // While the panel is off, LVGL does not run: there is nothing to show,

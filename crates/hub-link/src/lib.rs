@@ -13,7 +13,12 @@
 //! | `SLEEP DEEP`       | screen off, then deep sleep until woken        | `OK SLEEP` (before)   |
 //! | `WAKE`             | screen on (the wake line or byte did the rest) | `OK WAKE`             |
 //!
-//! Errors: `ERR unknown`, `ERR arg`, `ERR long` (line over `MAX_LINE` bytes).
+//! Errors: `ERR unknown`, `ERR arg`, `ERR long` (line over `MAX_LINE` bytes),
+//! and `ERR sleep`: the board could not arm its wake timer, so it did not
+//! sleep and stays as it was.
+//!
+//! Every sleep also ends by a timer (10 minutes unless the firmware is built
+//! with another time), so a board with nobody to wake it comes back by itself.
 //!
 //! The crate has no dependencies and no allocation, so the core board's
 //! esp-hal firmware can use the same parser and the same reply format.
@@ -57,6 +62,8 @@ pub enum LinkError {
     Unknown,
     Arg,
     Long,
+    /// Not a parse error: the board refused a sleep command.
+    Sleep,
 }
 
 impl LinkError {
@@ -65,6 +72,7 @@ impl LinkError {
             LinkError::Unknown => "unknown",
             LinkError::Arg => "arg",
             LinkError::Long => "long",
+            LinkError::Sleep => "sleep",
         }
     }
 }
@@ -268,6 +276,7 @@ mod tests {
             "OK SLEEP\n"
         );
         assert_eq!(reply(Err(LinkError::Arg), never).as_str(), "ERR arg\n");
+        assert_eq!(reply(Err(LinkError::Sleep), never).as_str(), "ERR sleep\n");
         assert_eq!(
             reply(Ok(Command::Status), || s).as_str(),
             "STATUS screen=off bright=7 up=12 int_kb=400 psram_kb=30000\n"

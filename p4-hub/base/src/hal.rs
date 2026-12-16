@@ -32,6 +32,18 @@ pub enum PanelCmd {
     DisplayOn,
 }
 
+/// What arming the wake sources of a sleep gave.
+#[derive(Clone, Debug)]
+pub struct Armed {
+    /// The wake timer. A sleep does not start unless this is ok: the timer is
+    /// the one wake source that needs nothing outside the board.
+    pub timer: Outcome,
+    /// False: a wake source other than the timer could not be armed.
+    pub others_ok: bool,
+    /// Each source's name and result, for the log.
+    pub report: String,
+}
+
 /// What one light sleep did.
 #[derive(Clone, Copy, Debug)]
 pub struct LightSleep {
@@ -40,6 +52,8 @@ pub struct LightSleep {
     /// The `now_us` reading at wake.
     pub woke_at_us: i64,
     pub wake_source: &'static str,
+    /// True: the wake timer ended the sleep.
+    pub by_timer: bool,
 }
 
 /// A deep sleep that this boot woke from.
@@ -112,14 +126,16 @@ pub trait PowerHw {
     /// Draw the whole screen now. Returns when every pixel is on the panel.
     fn redraw(&mut self);
 
-    /// Arm the wake sources for a light sleep. Returns their names and results
-    /// for the log.
-    fn arm_light_sleep(&mut self, timer_secs: Option<u32>) -> String;
+    /// Arm the wake sources for a light sleep: a timer of `timer_secs`, and
+    /// the board's other sources.
+    fn arm_light_sleep(&mut self, timer_secs: u32) -> Armed;
     /// Sleep until a wake source fires, then disarm the wake sources.
     fn light_sleep(&mut self) -> LightSleep;
-    /// Arm the wake sources for a deep sleep (the timer only if `timer_secs`
-    /// is above 0) and record `tag` for the next boot.
-    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32);
+    /// Arm the wake sources for a deep sleep, a timer of `timer_secs` among
+    /// them, and record `tag` for the next boot.
+    fn arm_deep_sleep(&mut self, timer_secs: u32, tag: u32) -> Armed;
+    /// Take back what an arm call did, after a sleep that does not start.
+    fn disarm_sleep(&mut self);
     /// Does not return: the wake is a reset.
     fn deep_sleep(&mut self) -> !;
     /// Wait until the console has sent every log line.
