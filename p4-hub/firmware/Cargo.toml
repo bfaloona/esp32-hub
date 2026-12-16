@@ -1,5 +1,5 @@
 [package]
-name = "hub-display"
+name = "p4-hub"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -8,7 +8,7 @@ publish = false
 [workspace]
 
 [[bin]]
-name = "hub-display"
+name = "p4-hub"
 harness = false
 
 [features]

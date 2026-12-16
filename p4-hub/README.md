@@ -15,11 +15,11 @@ Neither crate is in the repo's Cargo workspace, and `just ci` does not build the
 
 ## Simulator
 
-Needs SDL2 from Homebrew (`brew install sdl2`) and the font file (see "Fonts"). Run Cargo from inside `display/sim`, so that it reads that folder's `.cargo/config.toml`.
+Needs SDL2 from Homebrew (`brew install sdl2`) and the font file (see "Fonts"). Run Cargo from inside `p4-hub/sim`, so that it reads that folder's `.cargo/config.toml`.
 
 ```
 cargo build
-target/debug/hub-display-sim
+target/debug/p4-hub-sim
 ```
 
 `--shots DIR` writes one PNG for each page. `--drag-test` times a scripted drag on the Read page.

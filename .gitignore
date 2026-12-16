@@ -1,6 +1,6 @@
 target/
 .DS_Store
-# Display board font downloads and the packed font file (display/README.md, "Fonts").
-display/fonts/download/
-display/fonts/subset/
-display/fonts/fonts.bin
+# P4 hub font downloads and the packed font file (p4-hub/README.md, "Fonts").
+p4-hub/fonts/download/
+p4-hub/fonts/subset/
+p4-hub/fonts/fonts.bin

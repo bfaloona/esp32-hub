@@ -1,5 +1,5 @@
 //! The demo UI, shared by the board build and the Mac simulator
-//! (`display/sim` includes this file by path).
+//! (`p4-hub/sim` includes this file by path).
 //!
 //! Pages: Controls (the touch demo), Read (RT-6 proofs P-2, P-3, P-5: a long
 //! wrapped text with touch scroll and an auto-scroll timing test) and Scripts

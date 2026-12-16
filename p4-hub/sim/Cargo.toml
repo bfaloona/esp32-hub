@@ -1,5 +1,5 @@
 [package]
-name = "hub-display-sim"
+name = "p4-hub-sim"
 version = "0.1.0"
 edition = "2024"
 publish = false

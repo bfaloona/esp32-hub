@@ -8,4 +8,4 @@ export PATH="$HOME/.cargo/bin:$PATH"
 out=${0:A:h:h}/firmware/target/riscv32imafc-esp-espidf/release
 espflash board-info --port "$port" --non-interactive | grep esp32p4 >/dev/null || { print "not an ESP32-P4 on $port"; exit 1; }
 espflash flash --port "$port" --non-interactive --chip esp32p4 -B 921600 --min-chip-rev 0.1 \
-  --bootloader "$out/bootloader.bin" --partition-table "$out/partition-table.bin" "$out/hub-display"
+  --bootloader "$out/bootloader.bin" --partition-table "$out/partition-table.bin" "$out/p4-hub"

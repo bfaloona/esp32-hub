@@ -2,10 +2,10 @@
 //! `ui.rs` as the board build, on LVGL 9.5 through lv_bevy_ecs, at 1024x600.
 //!
 //! Usage:
-//!   hub-display-sim                 open a window; the mouse is the finger
-//!   hub-display-sim --shots DIR     write one PNG per page to DIR and exit
-//!   hub-display-sim --drag-test     time a scripted drag on the Read page
-//! Fonts for the Scripts page come from `display/fonts/fonts.bin` (see ../README.md).
+//!   p4-hub-sim                 open a window; the mouse is the finger
+//!   p4-hub-sim --shots DIR     write one PNG per page to DIR and exit
+//!   p4-hub-sim --drag-test     time a scripted drag on the Read page
+//! Fonts for the Scripts page come from `p4-hub/fonts/fonts.bin` (see ../README.md).
 
 #[path = "../../firmware/src/ui.rs"]
 mod ui;
