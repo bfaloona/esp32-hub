@@ -7,19 +7,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use esp_idf_svc::sys::*;
-
-const LCD_H: u32 = 1024;
-const LCD_V: u32 = 600;
-const I2C_SDA: i32 = 45;
-const I2C_SCL: i32 = 46;
-const TOUCH_RST: i32 = 40;
-const TOUCH_INT: i32 = 42;
-const GT911_ADDR: u32 = 0x5D;
-const GT911_ADDR_BACKUP: u32 = 0x14;
-const BACKLIGHT_GPIO: i32 = 31;
-const BACKLIGHT_PWM_HZ: u32 = 30_000;
-const DSI_PHY_LDO: i32 = 3;
-const DSI_PHY_MV: i32 = 2500;
+use p4_hub_base::board::BOARD;
 
 /// The live panel, read by the LVGL flush callback. Null while the panel is torn down.
 static PANEL: AtomicPtr<esp_lcd_panel_t> = AtomicPtr::new(ptr::null_mut());
@@ -70,12 +58,12 @@ impl Backlight {
             speed_mode: ledc_mode_t_LEDC_LOW_SPEED_MODE,
             duty_resolution: ledc_timer_bit_t_LEDC_TIMER_11_BIT,
             timer_num: ledc_timer_t_LEDC_TIMER_0,
-            freq_hz: BACKLIGHT_PWM_HZ,
+            freq_hz: BOARD.backlight.pwm_hz,
             clk_cfg: soc_periph_ledc_clk_src_legacy_t_LEDC_USE_PLL_DIV_CLK,
             ..Default::default()
         };
         let channel = ledc_channel_config_t {
-            gpio_num: BACKLIGHT_GPIO,
+            gpio_num: BOARD.backlight.gpio,
             speed_mode: ledc_mode_t_LEDC_LOW_SPEED_MODE,
             channel: ledc_channel_t_LEDC_CHANNEL_0,
             intr_type: ledc_intr_type_t_LEDC_INTR_DISABLE,
@@ -91,10 +79,9 @@ impl Backlight {
         Backlight
     }
 
-    /// Same duty curve as Elecrow's `set_lcd_blight` (11-bit, 0 is off).
     /// Returns the ESP-IDF error name, for the log line.
     pub fn set_percent(&self, percent: u32) -> &'static str {
-        let duty = if percent == 0 { 0 } else { percent * 18 + 200 };
+        let duty = (BOARD.backlight.duty)(percent);
         let err = unsafe {
             let e = ledc_set_duty(
                 ledc_mode_t_LEDC_LOW_SPEED_MODE,
@@ -122,19 +109,19 @@ pub struct Touch {
 impl Touch {
     fn init(bus: i2c_master_bus_handle_t) -> Self {
         let cfg = esp_lcd_touch_config_t {
-            x_max: LCD_H as u16,
-            y_max: LCD_V as u16,
-            rst_gpio_num: TOUCH_RST,
-            int_gpio_num: TOUCH_INT,
+            x_max: BOARD.panel.width as u16,
+            y_max: BOARD.panel.height as u16,
+            rst_gpio_num: BOARD.touch.reset_gpio,
+            int_gpio_num: BOARD.touch.int_gpio,
             ..Default::default()
         };
-        for addr in [GT911_ADDR, GT911_ADDR_BACKUP] {
+        for &addr in BOARD.touch.addresses {
             let mut io_cfg = esp_lcd_panel_io_i2c_config_t {
                 dev_addr: addr,
                 control_phase_bytes: 1,
                 dc_bit_offset: 0,
                 lcd_cmd_bits: 16,
-                scl_speed_hz: 400_000,
+                scl_speed_hz: BOARD.touch.bus_hz,
                 ..Default::default()
             };
             io_cfg.flags.set_disable_control_phase(1);
@@ -206,11 +193,11 @@ pub struct Board {
     pub backlight: Backlight,
 }
 
-fn ldo(chan_id: i32, voltage_mv: i32) -> esp_ldo_channel_handle_t {
+fn ldo(supply: &p4_hub_base::board::Supply) -> esp_ldo_channel_handle_t {
     let mut handle: esp_ldo_channel_handle_t = ptr::null_mut();
     let cfg = esp_ldo_channel_config_t {
-        chan_id,
-        voltage_mv,
+        chan_id: supply.channel,
+        voltage_mv: supply.millivolts,
         ..Default::default()
     };
     ok("ldo", unsafe { esp_ldo_acquire_channel(&cfg, &mut handle) });
@@ -219,9 +206,9 @@ fn ldo(chan_id: i32, voltage_mv: i32) -> esp_ldo_channel_handle_t {
 
 fn i2c_bus() -> i2c_master_bus_handle_t {
     let mut cfg = i2c_master_bus_config_t {
-        i2c_port: 0,
-        sda_io_num: I2C_SDA,
-        scl_io_num: I2C_SCL,
+        i2c_port: BOARD.touch.i2c_port,
+        sda_io_num: BOARD.touch.sda_gpio,
+        scl_io_num: BOARD.touch.scl_gpio,
         glitch_ignore_cnt: 7,
         ..Default::default()
     };
@@ -234,7 +221,7 @@ fn i2c_bus() -> i2c_master_bus_handle_t {
 
 /// Power the DSI PHY and bring up the panel. Also used to rebuild it after a teardown.
 pub fn dsi_up(flush_done: FlushDone) -> Dsi {
-    let phy_ldo = ldo(DSI_PHY_LDO, DSI_PHY_MV);
+    let phy_ldo = ldo(&BOARD.panel.phy_supply);
     let (bus, io, panel) = panel(flush_done);
     PANEL.store(panel, Ordering::Release);
     Dsi {
@@ -267,11 +254,11 @@ fn panel(
         let mut dsi_bus: esp_lcd_dsi_bus_handle_t = ptr::null_mut();
         let bus_cfg = esp_lcd_dsi_bus_config_t {
             bus_id: 0,
-            num_data_lanes: 2,
+            num_data_lanes: BOARD.panel.lanes,
             // MIPI_DSI_PHY_CLK_SRC_DEFAULT in C, which ESP-IDF 5.5 maps to the legacy PLL_F20M source.
             phy_clk_src:
                 soc_periph_mipi_dsi_phy_pllref_clk_src_t_MIPI_DSI_PHY_PLLREF_CLK_SRC_DEFAULT_LEGACY,
-            lane_bit_rate_mbps: 900,
+            lane_bit_rate_mbps: BOARD.panel.lane_mbps,
         };
         ok("dsi bus", esp_lcd_new_dsi_bus(&bus_cfg, &mut dsi_bus));
 
@@ -289,18 +276,18 @@ fn panel(
         let mut dpi_cfg = esp_lcd_dpi_panel_config_t {
             virtual_channel: 0,
             dpi_clk_src: soc_periph_mipi_dsi_dpi_clk_src_t_MIPI_DSI_DPI_CLK_SRC_DEFAULT,
-            dpi_clock_freq_mhz: 51,
+            dpi_clock_freq_mhz: BOARD.panel.pixel_clock_mhz,
             pixel_format: lcd_color_rgb_pixel_format_t_LCD_COLOR_PIXEL_FORMAT_RGB565,
             num_fbs: 1,
             video_timing: esp_lcd_video_timing_t {
-                h_size: LCD_H,
-                v_size: LCD_V,
-                hsync_back_porch: 160,
-                hsync_pulse_width: 70,
-                hsync_front_porch: 160,
-                vsync_back_porch: 23,
-                vsync_pulse_width: 10,
-                vsync_front_porch: 12,
+                h_size: BOARD.panel.width,
+                v_size: BOARD.panel.height,
+                hsync_back_porch: BOARD.panel.hsync_back_porch,
+                hsync_pulse_width: BOARD.panel.hsync_pulse_width,
+                hsync_front_porch: BOARD.panel.hsync_front_porch,
+                vsync_back_porch: BOARD.panel.vsync_back_porch,
+                vsync_pulse_width: BOARD.panel.vsync_pulse_width,
+                vsync_front_porch: BOARD.panel.vsync_front_porch,
             },
             ..Default::default()
         };
@@ -310,7 +297,7 @@ fn panel(
         vendor.mipi_config.dsi_bus = dsi_bus;
         vendor.mipi_config.dpi_config = &dpi_cfg;
         let panel_cfg = esp_lcd_panel_dev_config_t {
-            reset_gpio_num: -1,
+            reset_gpio_num: BOARD.panel.reset_gpio.unwrap_or(-1),
             bits_per_pixel: 16,
             vendor_config: (&mut vendor as *mut ek79007_vendor_config_t).cast(),
             ..Default::default()
@@ -340,7 +327,7 @@ pub fn init() -> Board {
     // LDO3 powers the DSI PHY (taken in `dsi_up`). LDO4 feeds the VDDPST_5 pad
     // supply (V1.2 schematic); its value follows Elecrow's Lesson09, and it stays
     // on for the whole run, so its handle is dropped.
-    ldo(4, 3300);
+    ldo(&BOARD.io_supply);
     let bus = i2c_bus();
     let touch = Touch::init(bus);
     let backlight = Backlight::init();

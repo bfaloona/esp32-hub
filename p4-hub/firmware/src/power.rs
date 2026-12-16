@@ -15,14 +15,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use esp_idf_svc::sys::*;
 use lv_bevy_ecs::sys as lv;
+use p4_hub_base::board::BOARD;
 
 use crate::board::{self, Backlight, Dsi, FlushDone, err_name};
 use crate::now_us;
 
-const C6_ENABLE_GPIO: i32 = 32;
-/// The wake line from the core board: GPIO9, an LP GPIO on header J11 (pin 5),
-/// low to wake. LP GPIOs (0 to 15) are the only deep-sleep wake pins.
-pub const WAKE_GPIO: i32 = 9;
+const C6_ENABLE_GPIO: i32 = match &BOARD.radio {
+    Some(radio) => radio.enable_gpio,
+    None => -1,
+};
+/// The wake line from the core board, low to wake.
+pub const WAKE_GPIO: i32 = BOARD.wake_gpio;
 
 // MIPI DCS commands (the standard set the EK79007 follows).
 const DCS_SLEEP_IN: i32 = 0x10;
@@ -247,10 +250,10 @@ impl Power {
     /// task holds the RTOS lock, so any log line reads 360 MHz; the drop shows in
     /// the `pm:` config line and in the lock list, where no driver lock is held.
     pub fn dfs(&mut self, on: bool) {
-        let max = 360;
+        let max = BOARD.chip.cpu_max_mhz;
         let cfg = esp_pm_config_t {
             max_freq_mhz: max,
-            min_freq_mhz: if on { 40 } else { max },
+            min_freq_mhz: if on { BOARD.chip.cpu_idle_mhz } else { max },
             light_sleep_enable: false,
         };
         let err = unsafe { esp_pm_configure((&cfg as *const esp_pm_config_t).cast()) };

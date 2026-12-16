@@ -22,9 +22,10 @@ use lv_bevy_ecs::{
     input::{BufferStatus, InputDevice, InputEvent, InputState, Pointer},
     support::LvRgb565,
 };
+use p4_hub_base::board::BOARD;
 
-const HOR_RES: usize = 1024;
-const VER_RES: usize = 600;
+const HOR_RES: usize = BOARD.panel.width as usize;
+const VER_RES: usize = BOARD.panel.height as usize;
 // Draw buffer under test; set P4_DRAW_LINES and P4_DRAW_PSRAM=1 at build time to compare.
 const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
     Some(s) => parse_usize(s),
@@ -32,12 +33,11 @@ const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
 };
 const DRAW_BUFFER_INTERNAL: bool = option_env!("P4_DRAW_PSRAM").is_none();
 
-/// The command link from the core board: UART1 on header J2 (TXD1 GPIO47,
-/// RXD1 GPIO48, 3.3 V levels; V1.2 schematic).
-const LINK_UART: uart_port_t = 1;
-const LINK_TX_GPIO: i32 = 47;
-const LINK_RX_GPIO: i32 = 48;
-const LINK_BAUD: i32 = 115_200;
+/// The command link from the core board.
+const LINK_UART: uart_port_t = BOARD.link.port;
+const LINK_TX_GPIO: i32 = BOARD.link.tx_gpio;
+const LINK_RX_GPIO: i32 = BOARD.link.rx_gpio;
+const LINK_BAUD: i32 = BOARD.link.baud;
 
 const fn parse_usize(s: &str) -> usize {
     let b = s.as_bytes();
