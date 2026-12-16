@@ -79,6 +79,8 @@ pub struct Idle {
     swallow: bool,
     /// A test: the policy acts as if no hold were held.
     holds_ignored: bool,
+    /// False: nothing can end a screen-off state, so the screen stays on.
+    wake_works: bool,
 }
 
 impl Idle {
@@ -91,6 +93,7 @@ impl Idle {
             holds: 0,
             swallow: false,
             holds_ignored: false,
+            wake_works: true,
         }
     }
 
@@ -105,6 +108,13 @@ impl Idle {
     /// New times. They count from the last touch, as the old ones did.
     pub fn set_config(&mut self, config: IdleConfig) {
         self.config = config;
+    }
+
+    /// Whether a touch can end a screen-off state. False on a board whose
+    /// touch controller does not answer: the policy then stops at the dimmed
+    /// state, because a dark screen would stay dark until a power cycle.
+    pub fn set_wake_works(&mut self, works: bool) {
+        self.wake_works = works;
     }
 
     /// How many keep-awake requests are held.
@@ -188,7 +198,7 @@ impl Idle {
         }
         let idle_us = now_us - self.active_us;
         let after = |secs: u32| secs > 0 && idle_us >= i64::from(secs) * 1_000_000;
-        if after(self.config.off_after_s) {
+        if after(self.config.off_after_s) && (self.wake_works || self.state.screen_is_off()) {
             // The time in the off state counts from the change, so the low
             // state never comes at the same tick as the screen-off.
             let low_us = i64::from(self.config.low_after_s) * 1_000_000;
@@ -278,6 +288,18 @@ mod tests {
         assert_eq!(i.tick(129 * S), None);
         assert_eq!(i.tick(130 * S), Some(IdleState::Low));
         assert_eq!(i.tick(100_000 * S), None, "the low state is the end state");
+    }
+
+    #[test]
+    fn a_board_whose_touch_does_not_answer_stops_at_the_dimmed_state() {
+        let mut i = idle();
+        i.set_wake_works(false);
+        assert_eq!(i.tick(30 * S), Some(IdleState::Dimmed));
+        assert_eq!(i.tick(500 * S), None, "a dark screen would stay dark");
+        i.set_wake_works(true);
+        assert_eq!(i.tick(501 * S), Some(IdleState::ScreenOff));
+        i.set_wake_works(false);
+        assert_eq!(i.tick(600 * S), Some(IdleState::Low), "off already: go on");
     }
 
     #[test]

@@ -28,7 +28,14 @@ if [[ " $* " == *radio-test* ]]; then
   lock="$fw/components_esp32p4.lock"
   cp "$lock" "$CARGO_TARGET_DIR/normal.lock"
   [[ -f "$fw/radio/components_esp32p4.lock" ]] && cp "$fw/radio/components_esp32p4.lock" "$lock"
-  trap 'cp "$lock" "$fw/radio/components_esp32p4.lock"; cp "$CARGO_TARGET_DIR/normal.lock" "$lock"' EXIT
+  # zsh runs the EXIT trap at a normal end only, so a Ctrl-C needs its own.
+  restore_lock() {
+    cp "$lock" "$fw/radio/components_esp32p4.lock"
+    cp "$CARGO_TARGET_DIR/normal.lock" "$lock"
+  }
+  trap restore_lock EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 fi
 # --locked: the build fails when Cargo.lock does not fit, where it would change it unseen.
 cargo +esp -Z unstable-options -C "$fw" build --release --locked "$@"

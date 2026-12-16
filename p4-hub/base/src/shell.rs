@@ -706,20 +706,27 @@ impl<P: Sys> Shell<P> {
                 }
                 let (wanted, config) = {
                     let mut idle = idle.borrow_mut();
+                    idle.set_wake_works(power.borrow().hw().touch_present());
                     idle.tick(now);
                     (idle.state(), idle.config())
                 };
                 if wanted != applied {
                     let mut power = power.borrow_mut();
+                    // Every way out of a screen-off state turns the screen
+                    // on first, also a change of the idle times that asks
+                    // for the dimmed state: `dim` does nothing to a panel
+                    // that sleeps, and nothing would read a touch after it.
+                    let back = applied.screen_is_off() && !wanted.screen_is_off();
+                    if back {
+                        let (at, how) = woke.unwrap_or((now, "a request"));
+                        power.restore(&alloc::format!("idle {}", applied.name()), at);
+                        // After the screen is back: a line before it
+                        // would add its console time to the wake.
+                        log::info!(target: "power", "idle: a touch ended {}, seen by {how}", applied.name());
+                        power.log_state("full");
+                    }
                     match wanted {
-                        IdleState::Active if applied.screen_is_off() => {
-                            let (at, how) = woke.unwrap_or((now, "a request"));
-                            power.restore(&alloc::format!("idle {}", applied.name()), at);
-                            // After the screen is back: a line before it
-                            // would add its console time to the wake.
-                            log::info!(target: "power", "idle: a touch ended {}, seen by {how}", applied.name());
-                            power.log_state("full");
-                        }
+                        IdleState::Active if back => {}
                         IdleState::Active => {
                             power.undim();
                             log::info!(target: "power", "idle: active again, brightness {}", power.brightness());

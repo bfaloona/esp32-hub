@@ -573,6 +573,11 @@ impl<H: PowerHw> Power<H> {
     /// The sleep is refused when the wake timer cannot be armed, because
     /// nothing else is sure to wake a board that stands alone.
     pub fn arm_sleep(&mut self, kind: SleepKind, secs: u32) -> Result<ArmedSleep, SleepRefused> {
+        // Before the wake sources: the end of the chip's own sleeps takes the
+        // touch line's wake source away, and this sleep needs it armed.
+        if let Some(report) = self.leave_auto_sleep() {
+            log::info!(target: "power", "{report}");
+        }
         let secs = if secs == 0 { SLEEP_MAX_S } else { secs };
         let (name, armed) = match kind {
             SleepKind::Light { .. } => ("light", self.hw.arm_light_sleep(secs)),
@@ -601,9 +606,6 @@ impl<H: PowerHw> Power<H> {
     /// caller restores the screen. A deep sleep does not return: its wake is a
     /// reset, and the next boot's `BootInfo` hands back the tag.
     pub fn sleep(&mut self, armed: ArmedSleep) -> LightSleep {
-        if let Some(report) = self.leave_auto_sleep() {
-            log::info!(target: "power", "{report}");
-        }
         self.panel_sleep();
         self.touch_sleep();
         let keep_dsi = match armed.kind {
@@ -1222,6 +1224,23 @@ mod tests {
         );
         assert!(calls.contains(&Call::DsiUp) && !calls.contains(&Call::TouchWake));
         assert!(!p.parts.auto_sleep && p.screen_live());
+    }
+
+    #[test]
+    fn a_commanded_sleep_from_the_low_state_ends_the_chips_own_sleeps_before_it_arms() {
+        let mut p = power();
+        p.start_with_radio_off();
+        p.set_low_may_sleep(true);
+        p.panel_sleep();
+        p.low_enter();
+        take(&mut p);
+        p.light_sleep(5, false).unwrap();
+        let calls = take(&mut p);
+        let off = calls
+            .iter()
+            .position(|c| *c == Call::AutoSleep(AutoSleep::Off));
+        let arm = calls.iter().position(|c| *c == Call::ArmLightSleep(5));
+        assert!(off.is_some() && off < arm, "{calls:?}");
     }
 
     #[test]
