@@ -69,8 +69,8 @@ grep -rnE "std::(thread|time|fs|net)" base demo
 
 | Trait | Who implements it | What it has |
 |---|---|---|
-| `Base` | The shell on the board, `SimBase` in the simulator | `fonts`, `now_us`, `mem_report`, `flush_report`, `set_brightness` |
-| `App` | The app | `build`: create the UI on LVGL's active screen. |
+| `Base` | The shell on the board, `SimBase` in the simulator | `fonts`, `now_us`, `mem_report`, `flush_report`, `set_brightness`, and the power calls in "Power by itself" |
+| `App` | The app | `build`: create the UI on LVGL's active screen. `power_changed`: the idle policy changed the state (optional). |
 
 `set_brightness` goes through the power state machine. The link's `STATUS` reply reports the value, and a screen-on restores it.
 
@@ -153,6 +153,7 @@ A possible gap in the board module: `Backlight` describes a PWM pin only. If the
 | `link` | The link to the LoRa add-on on a UART. A byte on the UART wakes the board from light sleep. |
 | `frame-test` | The frame time run: 3 s after start the demo opens its Read page and scrolls it for 5 s, then logs `perf: autoscroll done` with the frame times. A normal build does not run it. |
 | `power-test` | The test mode that steps through the power states on a timer. It turns on `link`, because its first step is a self-test of the link, and `frame-test`, because its timing counts on that run. `P4_POWER_TEST_FROM=N` at build time starts at step N. |
+| `radio-test` | The radio proof: one run after start that reaches the radio chip and uses Wi-Fi and BLE. Only `scripts/build.sh` builds it. See "Radio test". |
 | `fault-test` | The fault test: one fault, chosen at build time with `P4_FAULT=name`. See "Fault test". |
 
 The line `power: build: ...` in the boot log names the features of the image that runs. The line `ui: fonts: set "NAME" ...` names the font set in the font partition and its scripts.
@@ -163,6 +164,84 @@ To measure frame times, build and flash the frame time run, then read the `perf:
 scripts/build.sh --features frame-test
 scripts/flash.sh PORT
 ```
+
+## Power by itself
+
+The board stands alone, so the base manages its own power. The logic is `base/src/idle.rs`; RT-17 (display board power, `research/RT-17-display-board-power.md`) has the runs and what each proves.
+
+| After | The board | Back by |
+|---|---|---|
+| 30 s without a touch | Dims to 10 % | A touch, which acts as normal |
+| 2 min without a touch | Turns the screen off (backlight off, panel asleep) | A touch. The base swallows it, so it does not press a button under the finger. |
+| 10 s more | Enters the low state: the panel's video chain down, the CPU clock at 40 MHz while idle, and the chip asleep between the 250 ms touch reads | The same |
+
+The touch controller stays awake in all three states. Its interrupt line (the board module's `Touch::int_gpio`) is the wake signal, and a read every 250 ms is the fallback. The radio chip is off from boot.
+
+Calls an app has (`Base` in `base/src/app.rs`):
+
+| Call | Effect |
+|---|---|
+| `keep_awake`, `release_awake` | Hold the screen on and bright, for example while a page is read. Each `keep_awake` needs one `release_awake`. |
+| `idle_config`, `set_idle_config` | Read or set the three times and the dim level (`IdleConfig`: `dim_after_s`, `off_after_s`, `low_after_s`, `dim_percent`). |
+| `set_radio(on)` | Let the radio chip run, or hold it off. While it runs, the low state keeps the CPU clock up and the chip does not sleep. |
+| `deep_sleep(secs, word)` | Sleep with everything off and restart after `secs`. A touch cannot end this sleep. The brightness and the radio request are kept. |
+| `deep_wake` | After that restart: the `word` the app gave. |
+| `App::power_changed(state)` | The base calls this at each change: `Active`, `Dimmed`, `ScreenOff`, `Low`. |
+
+Limits: with the cargo feature `link`, the low state lowers the clock but the chip does not sleep (a UART loses bytes in a sleep). The test builds (`frame-test`, `power-test`, `fault-test`, `radio-test`) hold the board awake, so they do not dim.
+
+To see it: flash a normal build, open a serial monitor and wait. The log shows `idle: dimmed`, `idle: screen off` and `idle: low state` at 30 s, 2 min and 2 min 10 s. A touch then logs `idle: a touch ends ..., seen by the interrupt line` (or `a timed read` when only the fallback found the finger), and `returned from idle ...: screen drawn N ms after wake`.
+
+### Power test
+
+`scripts/build.sh --features power-test` builds the test that steps through the power states on a timer, with no touch. Each step logs its state, and each return logs the time to a drawn screen.
+
+| Steps | What they do |
+|---|---|
+| 0 | The link's self-test |
+| 1 to 6 | Each turns off one more part: dim, panel, touch, radio chip, video chain, CPU clock |
+| 7, 8 | A commanded light sleep, with the video chain kept and with it down |
+| 9, 10 | The idle policy by itself with short times, to screen off and to the low state. A stand-in for a touch ends each. |
+| 11 | The same with the radio chip on: the low state keeps the clock and does not sleep |
+| 12 | A control: with the touch line's wake level set to the level the line rests at, the chip must refuse every sleep |
+| 13 | Deep sleep for 5 s, with the brightness at 40 to show that the sleep keeps it |
+
+Build settings, each in front of the build command:
+
+| Setting | Effect |
+|---|---|
+| `P4_POWER_TEST_FROM=N` | Start at step N |
+| `P4_POWER_HOLD_S=N` | Hold each state and each sleep for N seconds (6 and 5 by default), for a reading with a current meter. Each state logs `power: test: state X held for N s` when it ends. |
+| `P4_DEEP_HOLD_PADS=1` | A trial, off by default: hold every pad through a deep sleep, so the radio chip's enable pin stays low. The wake logs `hold-all-pads: radio enable pin read ...`. `control` in place of `1` holds the pin high, to check the read. If the board prints nothing after the sleep, flash a build without the setting. |
+
+## Radio test
+
+The board's radio is an ESP32-C6 with Espressif's esp-hosted firmware. The P4 reaches it over SDIO. The radio test proves that the C6 answers and that Wi-Fi and BLE receive and send. It joins no network and gives an app nothing: RT-3 (Rust on the ESP32-P4, `research/RT-3-rust-on-esp32-p4.md`) has the result and what stays open.
+
+```
+scripts/build.sh --features radio-test
+scripts/flash.sh PORT radio
+```
+
+The radio code is in this build only (it adds about 634 KB to the image, and esp-hosted starts itself before `main`). So the build has its own files in `firmware/radio/` (the C components, the settings, the lock file) and its own output folder, `firmware/target/radio`. `flash.sh PORT radio` flashes from that folder.
+
+Eight seconds after the first frame, the test:
+
+1. Holds the board awake and turns the radio chip on with `set_radio`.
+2. Compares the SDIO pins that esp-hosted was built with against the board module, and stops on a difference.
+3. Opens the link and logs `radio: C6 firmware version ...`.
+4. Runs one Wi-Fi scan and one BLE scan, and logs the count of each. It logs no name and no address.
+5. Starts an access point named `radio-proof-ap` and a BLE advertisement named `radio-proof-ble` for 60 s. Nobody can join the access point: its password is random and is not logged.
+6. Takes both down, turns the radio chip off, and logs `radio: test: done: ...` with each result, the enable pin's level and whether the parts are as before.
+
+`P4_RADIO_WINDOW_S=N` in front of the build command sets the 60 s. To look for both names with a phone, use 10 minutes:
+
+```
+P4_RADIO_WINDOW_S=600 scripts/build.sh --features radio-test
+scripts/flash.sh PORT radio
+```
+
+Flash a normal build afterward (`scripts/build.sh`, `scripts/flash.sh PORT`).
 
 ## What the board does when something fails
 
@@ -220,7 +299,7 @@ The power state machine, the link's command mapping and the power test mode run 
 just p4-base
 ```
 
-It runs the lints, the tests and a build without `std`. `just ci` includes it. To run the tests alone: `cargo test --manifest-path p4-hub/base/Cargo.toml --features power-test,fault-test`. The tests put failures into the fake hardware: a touch controller that is absent or stops answering, a wake timer that does not arm, a light sleep that the chip refuses, and font files that are cut short, changed, of another version or of a wrong length. The link protocol's own tests run with the workspace tests (`just test`).
+It runs the lints, the tests and a build without `std`. `just ci` includes it. To run the tests alone: `cargo test --manifest-path p4-hub/base/Cargo.toml --features power-test,fault-test,radio-test`. The tests put failures into the fake hardware: a touch controller that is absent or stops answering, a wake timer that does not arm, a light sleep that the chip refuses, and font files that are cut short, changed, of another version or of a wrong length. The link protocol's own tests run with the workspace tests (`just test`).
 
 ## Simulator
 

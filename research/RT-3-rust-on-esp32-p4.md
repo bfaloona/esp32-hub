@@ -90,7 +90,7 @@ The three crates moved into one repository, https://github.com/esp-rs/esp-idf (2
 | Elecrow publishes C6 firmware V2.12.3 dated 2026-04-08 and a guide to update the C6 from the P4 over SDIO. | https://github.com/Elecrow-RD/CrowPanel-Advanced-7inch-ESP32-P4-HMI-AI-Display-1024x600-IPS-Touch-Screen/tree/master/example/CrowPanel_Advance_ESP32-P4%20Display_Firmware_Upgrade_Guide |
 | A community tool updates the C6 over SDIO OTA on CrowPanel Advanced P4 boards (5", 7", 9", 10.1"). | https://github.com/mverch67/crowpanel-advanced-p4-c6-upgrade |
 | Elecrow's V1.0 Wi-Fi example (ESP-IDF 5.4.2) uses host `esp_hosted` ~2.7.0 (2.7.4 locked), `esp_wifi_remote` ^0.16.1, SDIO slot 1, a **1-bit bus** (CMD IO19, CLK IO18, D0 IO14, D1 IO15), C6 reset on IO32, and host RX streaming mode. | https://github.com/Elecrow-RD/CrowPanel-Advanced-7inch-ESP32-P4-HMI-AI-Display-1024x600-IPS-Touch-Screen/tree/master/example/V1.0/idf-code/Lesson17-Wi-Fi_function/ESP32_P4-station (`sdkconfig`, `sdkconfig.defaults`, `main/idf_component.yml`) |
-| The C6 firmware version and its SDIO mode on a V2.0 board. | Needs the display board (POC-2) |
+| The C6 firmware version and its SDIO mode on a V2.0 board. | Needs the display board (POC-2). The V1.2 board in hand: version 2.12.3, streaming mode (section 8). |
 
 ## 4. Rust on the P4 today
 
@@ -266,4 +266,64 @@ ESP-IDF v5.5.2 (the factory firmware's version), RISC-V GCC 14.2.0, `idf.py` wit
 - The board version on the silkscreen.
 - The Rust `std` path: done 2026-12-15 ("What ran on the board", last two rows). The owner chose the `lv_bevy_ecs` build for PD-2 (display board stack and GUI toolkit).
 - Why ESP-IDF reports an I2C driver conflict at boot on the `lv_bevy_ecs` build (RT-6, "Costs of build A").
-- The C6 firmware version and its SDIO mode.
+- The C6 firmware version and its SDIO mode: answered 2026-12-16. Version 2.12.3, streaming mode (section 8).
+
+## 8. Radio proof on the board (2026-12-16)
+
+A test build of the display firmware talked to the ESP32-C6 for the first time. The C6 answers, and both radios receive. Nothing was written to the C6: its firmware is as shipped, and the test keeps its Wi-Fi settings in RAM. The build is the cargo feature `radio-test` (`p4-hub/README.md`, "Radio test"). The log is `local/display-fw-2-3-4/s3/radio-1.log` (not in git).
+
+### Result
+
+| Item | Result | Proof | Strength |
+|---|---|---|---|
+| The C6 answers over SDIO | Yes. The link was up 1.9 s after the enable pin went high (1.5 s of it is esp-hosted's fixed wait after the reset pulse). | `radio: bus: link to the C6 after 1888 ms: ESP_OK` | Strong |
+| C6 firmware version | esp-hosted 2.12.3. This is the version Elecrow publishes for the board (section 3). | `radio: C6 firmware version 2.12.3; esp-hosted on this side 2.12.3` | Strong |
+| SDIO mode of the C6 firmware | Streaming | `transport: SDIO mode: slave: streaming, host: streaming` | Strong |
+| What the C6 firmware offers | Wi-Fi, HCI over SDIO, BLE only (no Bluetooth Classic) | esp-hosted's feature lines at the link start | Strong |
+| Wi-Fi receives | One scan found 27 networks, the strongest at -39 dBm | `radio: wifi: scan found 27 networks` | Strong |
+| BLE receives | One passive scan of 5 s found 30 advertisers | `radio: ble: scan found 30 advertisers in 5 s` | Strong |
+| Wi-Fi sends | An access point `radio-proof-ap` started on channel 6 and was still up after the 20 s window | `softap started`, then `access point still up: true` | Weak: the C6 reports it. Only a phone that sees the name proves it. |
+| BLE sends | An advertisement `radio-proof-ble` started and was still active after the window | `advertisement still up: true` | Weak, for the same reason |
+| The board after the test | The C6 is off again, the parts list equals the one from before, and the enable pin reads low 3 s later | `radio: test: done: ...; enable pin reads low after the test; parts as before the test: true` | Medium for the base's state; weak for the C6 being off (a pin level) |
+
+The scan results are private: the log and this file hold counts only.
+
+### Versions and settings
+
+| Item | Value |
+|---|---|
+| P4 side | ESP-IDF v5.5.2, `espressif/esp_hosted` 2.12.3, `espressif/esp_wifi_remote` 1.6.5, the NimBLE host of ESP-IDF, esp-idf-svc 0.54.2 |
+| C6 side | esp-hosted 2.12.3, as shipped |
+| Bus | SDIO slot 1, 4 data lines, 40 MHz, host receive in streaming mode |
+| Pins (board V1.1 and later) | CLK GPIO18, CMD GPIO19, D0 GPIO17, D1 GPIO16, D2 GPIO15, D3 GPIO14. The C6 enable pin, GPIO32, is esp-hosted's reset pin, active high. |
+| Where the pins are | The board module (`Radio::sdio`) and `p4-hub/firmware/radio/sdkconfig.radio`. esp-hosted 2.x takes its pins from the build settings, so the test compares the two before its first call and stops on a difference. |
+| BLE path | `CONFIG_BT_CONTROLLER_DISABLED`, the NimBLE host on the P4, HCI through esp-hosted (`CONFIG_ESP_HOSTED_NIMBLE_HCI_VHCI`) to the controller in the C6 |
+
+Three facts from the build:
+- `esp_wifi_remote` 1.6.5 has no folder for ESP-IDF v5.5.2 and uses its `idf_v5.5` folder. That worked for a scan and an access point.
+- esp-idf-sys 0.39.0 leaves out the esp-hosted and NimBLE headers on a chip with no radio. A second bindings header on the `esp_hosted` component brings them in (`p4-hub/firmware/radio/bindings_radio.h`).
+- The Elecrow V1.2 Wi-Fi lessons set the reset pin to GPIO54, the component's default. GPIO32 is right: the link came up with it.
+
+### What the radio code costs
+
+| Figure | Normal build | Radio test build | Difference |
+|---|---|---|---|
+| App image | 1,093,392 bytes | 1,727,504 bytes | +634,112 bytes (15 % of a 4 MB app slot) |
+| Free internal RAM after the first frame, radios off | 271 KB | 220 KB | -51 KB: esp-hosted starts itself before `main` |
+| Free internal RAM with the access point and the advertisement up | (no radio) | 159 KB | -112 KB against the normal build |
+| Free internal RAM after the test | (no radio) | 250 KB, the largest free block 88 KB (148 KB before the test) | The test's memory comes back, in smaller blocks |
+| Reset to a drawn screen | 3265 ms | 3375 ms | +110 ms |
+| App start to a drawn screen | 2550 ms | 2556 ms | Within the spread of two images |
+
+Decision: the radio code stays in the test build. Three reasons. The normal build has no use for it yet, because no app has a network call. esp-hosted starts itself before `main` and takes 51 KB of internal RAM with the radio chip off. And a build that has the two components but turns them off does not compile: esp-idf-svc's Wi-Fi module then misses its settings (tried 2026-12-16). When Wi-Fi becomes a feature, the radio code moves into every build, and the 634 KB fit: the app slot is 4 MB.
+
+### What stays open
+
+- That each radio sends. The owner's phone check: build the radio test with a 10 minute window and look for the two names (`p4-hub/README.md`, "Radio test").
+- Joining a network, data transfer, and a BLE connection. The proof stops at a scan and at sending a name.
+- Wi-Fi and BLE in use at the same time over a long run. A V1.0 owner reported Wi-Fi drops after a few minutes with esp-hosted 2.3.0 (section 3); this test ran both radios for 20 s.
+- The SDIO link through a light sleep, and esp-hosted's power save. Until one is shown, the base does not lower the clock or sleep while the radio chip is on (RT-17, display board power, "The low state").
+- What the C6 draws in each mode. No current is measured.
+- Whether esp-hosted on the P4 can start later than before `main`, so a build can carry the radio code at no cost while the radio chip is off.
+- A C6 firmware update was not needed and was not tried. The owner's answer to Q-P2 (a C6 that does not answer) allowed one only if the C6 did not answer or its version did not match.
+

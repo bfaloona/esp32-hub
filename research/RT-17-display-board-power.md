@@ -1,6 +1,6 @@
 # RT-17: Display board power and control from the core board
 
-Status: research and board runs done 2026-12-15. Wake figures changed on 2026-12-16: see "Wake after the boot work". No current was measured: every current figure here is an estimate, with its source. The measurements the owner can make are listed at the end.
+Status: research and board runs done 2026-12-15. On 2026-12-16 the wake figures changed (see "Wake after the boot work") and the board got its own idle policy (see "Stand-alone power"). No current was measured: every current figure here is an estimate, with its source. The measurements the owner can make are listed at the end.
 
 ## Wake after the boot work
 
@@ -14,6 +14,148 @@ Status: research and board runs done 2026-12-15. Wake figures changed on 2026-12
 
 The wake times of the other states did not change (each within 1 ms).
 
+## Stand-alone power
+
+2026-12-16. The rest of this file was written for a display board that a core board controls through a link and a load switch. The owner's plan now is a display board that stands alone: no core board and no load switch can be assumed. The base firmware now manages its own power. This section holds what it does, what ran on the board, and how strong each proof is. Nobody touched the screen and nobody measured a current in these runs.
+
+### The idle policy
+
+The policy is base logic (`p4-hub/base/src/idle.rs`) with host tests. The main loop applies it.
+
+| After | The board | Parts off or slowed | Back by |
+|---|---|---|---|
+| 30 s without a touch | Dims to 10 % | Backlight duty | A touch: full brightness, and the touch acts as normal |
+| 2 min without a touch | Turns the screen off | Backlight, panel asleep. The touch controller stays awake. | A touch: the screen comes back, and the base swallows that touch |
+| 10 s more with the screen off | Enters the low state | Also the DSI chain down, the CPU clock at 40 MHz while idle, and automatic light sleep | The same |
+
+- The three times and the dim level are configuration (`IdleConfig`). An app sets them with `set_idle_config`.
+- An app holds the board awake with `keep_awake` and lets go with `release_awake`. The demo's Read page does this. The test builds hold the board awake too, so the policy does not act in the middle of a measurement.
+- The base tells the app about each state change (`App::power_changed`).
+- Brightness returns to its value from before the dim.
+- The swallowed touch: the touch that wakes the screen must not press a button that the user cannot see. The base drops that touch until the finger lifts.
+
+### Why the touch controller stays awake
+
+RT-17's first screen-off path put the GT911 into its commanded sleep. The GT911 data sheet (Rev.10, section 8.1 d) says the chip leaves that sleep only when the host drives the interrupt pin high for 2 to 5 ms. So a touch cannot wake it. In every state that a touch must end, the controller now stays out of commanded sleep. It has a slower mode of its own: after a set time with no touch (0 to 15 s) it enters Green mode, scans about every 40 ms, and returns to normal mode at a touch (section 8.1 a and b). The data sheet gives 8 mA for normal mode, 3.3 mA for Green mode and 70 to 120 µA for commanded sleep (section 10.4). The firmware does not set or read the Green mode time: the controller's stored configuration decides it.
+
+### The touch interrupt line
+
+The GT911's interrupt output is on GPIO42. Nothing used it before.
+
+- Measured on the board: the line rests high, and it is low at start until the first read of the controller.
+- The firmware sets a level interrupt on the line. The interrupt handler turns the interrupt off and wakes the main task. The next read of the controller turns it on again.
+- With the screen on, LVGL asks for touch every 33 ms as before, but the firmware reads the controller only when the line has signaled, with one read every 500 ms as the fallback. The main loop now waits up to 50 ms between LVGL timers (it woke every 10 ms before). A build with the link keeps 10 ms.
+- With the screen off, the main loop waits on the line and reads the controller every 250 ms as the fallback. In the low state that wait is the timer that ends each sleep of the chip, so no sleep is without a timer wake.
+- The GT911 driver's wake call leaves GPIO42 as an output. The firmware sets the line up again 100 ms after each wake of the controller and after each new driver.
+- ESP-IDF v5.5.2 keeps a pin's wake level and its interrupt type in one field (`gpio_wakeup_enable` overwrites the interrupt type). That is why the interrupt is a level interrupt and not an edge interrupt: the same setting serves as the wake source of light sleep.
+
+### The low state
+
+The DSI drivers hold locks that keep the CPU at full speed, so the low state first takes the DSI chain down. Then it lets ESP-IDF scale the clock and sleep by itself (`esp_pm_configure` with `light_sleep_enable`, which needs `CONFIG_FREERTOS_USE_TICKLESS_IDLE`). ESP-IDF arms a timer for each of these sleeps. The second wake source is the touch line.
+
+- The proof that the chip sleeps is `CONFIG_PM_PROFILING`: ESP-IDF counts the time in each clock mode and the sleeps it took or refused. The firmware reads the counters at the start and at the end of the low state and logs the difference after the screen is back, because the console stops during the sleeps.
+- The sleep-mode time includes sleeps that the chip refused, so the time proves a sleep only beside the two counts.
+- With the cargo feature `link`, the low state does not sleep: a UART loses bytes while the chip sleeps. The clock still drops.
+- While an app has the radio chip on, the low state keeps the clock up and does not sleep. Nobody has shown that the SDIO link to the radio chip survives either. This is the safe default, not a measured limit.
+
+### The radio chip
+
+The ESP32-C6 is off from boot (GPIO32 low). An app turns it on and off with `set_radio`. Every return to the full state keeps the app's last request. The proof that the radio chip answers is in RT-3 (Rust on the ESP32-P4), "Radio proof on the board".
+
+### Deep sleep
+
+The owner's answer to Q-P1 (the role of deep sleep): light sleep is the low state, and deep sleep stays a timed state that an app can ask for (`deep_sleep`). A touch cannot wake deep sleep on this board: the touch line is GPIO42, and only GPIO0 to 15 wake deep sleep. A deep sleep now keeps the brightness and the app's wanted radio state for the boot that wakes from it (brightness reset to 100 before).
+
+Hold-all-pads (FT-6, `gpio_force_hold_all` before deep sleep): the code is in the firmware behind the build setting `P4_DEEP_HOLD_PADS`, off in a normal build. The board trial is the last board step of the run, because a board that does not come back needs a reflash. Its result is in "Hold-all-pads trial" below.
+
+### Runs on 2026-12-16
+
+Logs: `local/display-fw-2-3-4/s3/` (not in git).
+
+Normal build, nobody at the board (`normal-2-idle.log`):
+
+```
+touch: interrupt line on gpio42 armed, rest level 1
+power: idle: dimmed to 10 after 30 s without a touch
+power: idle: screen off after 120 s without a touch
+power: idle: low state after 10 s with the screen off
+pm: Frequency switching config: CPU_MAX: 360, APB_MAX: 90, APB_MIN: 40, Light sleep: ENABLED
+```
+
+The three lines came 30.9, 121.0 and 131.0 s after reset. No return is in this log: only a touch ends the low state in a normal build.
+
+Power test build (`ptest-3.log` for steps 0 to 10, `ptest-4.log` for steps 11 to 13). Steps 9 to 11 run the idle policy with short times (dim after 2 s, off after 4 s, low after 2 s more) and end it with a stand-in for a touch.
+
+```
+power: test: step 9 (idle policy to screen off)
+power: idle: dimmed to 10 after 2 s without a touch
+power: idle: screen off after 4 s without a touch
+power: test: state idle policy to screen off held for 6 s
+power: idle: a touch ends screen off, seen by the interrupt line
+power: returned from idle screen off: screen drawn 172 ms after wake (redraw 51 ms)
+power: test: step 10 (idle policy to the low state)
+power: idle: low state after 2 s with the screen off
+power: test: state idle policy to the low state held for 6 s
+power: idle: a touch ends low, seen by the interrupt line
+power: dsi up in 157 ms
+power: returned from idle low: screen drawn 219 ms after wake (redraw 54 ms)
+power: low state for 6556 ms: asleep 6535 ms, awake 4 ms at the idle clock and 16 ms at the full clock, 27 sleeps, 0 refused; sleep off: ESP_OK
+power: test: step 11 (idle policy to the low state with the C6 on)
+power: state=low (clock kept, no sleep) [...] c6_off: false, dfs: false, auto_sleep: false
+power: returned from idle low: screen drawn 211 ms after wake (redraw 54 ms)
+power: test: step 12 (low state with the touch line's wake level at rest)
+power: low state for 5982 ms: 5323 ms in the sleep mode (0 sleeps, 1872 refused), awake 1 ms at the idle clock and 658 ms at the full clock; sleep off: ESP_OK
+power: test: step 13 (deep sleep)
+power: returned from deep sleep: screen drawn 3381 ms after the timer fired
+power: deep sleep kept: brightness 40, radio wanted false
+```
+
+The step 10 line is from the run before the line's wording changed; the firmware now prints `6535 ms in the sleep mode (27 sleeps, 0 refused)`.
+
+- Step 10: in 6.6 s the chip slept 27 times and was awake for 20 ms. That is one sleep for each 250 ms wait of the main loop.
+- Step 12 is the control for the wake source. The test sets the touch line's wake level to the level the line rests at, so the wake is always there. The chip then refused all 1872 sleeps. This shows that the level on GPIO42 reaches the chip's wake logic. In this step the log's time stamps ran about 4 s ahead of the real time: ESP-IDF steps the tick count for each sleep it tries.
+- The earlier states (steps 0 to 8) against the figures from before this work: 181, 50, 51, 170, 176, 176, 218, 231, 178 and 215 ms now; 181, 50, 50, 170, 176, 178, 220, 234, 178 and 215 ms before. The link self-test passed 9 of 9.
+- The frame time did not change: `render_avg_ms` 45.1 in three runs (44.9 before), 107 frames in 5 s, and the flush total 230.8 ms in both.
+- The boot did not get slower: app start to a drawn screen took 2548 to 2551 ms (2562 to 2567 ms before).
+
+### What the stand-in for a touch skips
+
+The stand-in is a timer in the test build. When it fires, it sets the interrupt on GPIO42 to the level the line rests at, so the interrupt handler runs as it does for a touch. The next touch read then reports one finger in the middle of the screen. From there the same code runs as for a finger: the handler wakes the main task, the gated read, the idle policy, the swallowed touch, the return of the parts, and the redraw.
+
+It skips three things:
+- The touch controller. Nothing shows that the GT911 finds a finger while the screen is off, or that it then moves its interrupt line.
+- The pin as a wake source. In the low state the stand-in's timer wakes the chip, not the level on GPIO42. Step 12 shows the pin reaches the wake logic, but not that a touch drives it.
+- The read of the controller. The test makes up the point.
+
+So touch wake is not proved by a finger. The finger test is the first check on the owner's list (ME-9, finger wake with the screen off).
+
+### Proofs and their strength
+
+| Claim | Proof | Strength |
+|---|---|---|
+| The policy's logic: times, keep-awake, the swallowed touch, brightness back | Host tests against the fake hardware (`idle.rs`, `power.rs`, `power_test.rs`) | Strong for the logic |
+| The normal build dims, turns the screen off and enters the low state by itself | The three `idle:` lines at the three times, with nobody at the board | Strong that the firmware acts; the glass was not seen (ME-7, look at the screen) |
+| The screen comes back from screen off | The return line after a stand-in touch, 172 ms | Medium: see "What the stand-in for a touch skips" |
+| The screen comes back from the low state | The return line after a stand-in touch, 219 ms | Medium, for the same reason |
+| The chip sleeps in the low state | The profiling counters: 6535 of 6556 ms in the sleep mode, 27 sleeps, 0 refused | Strong that the chip entered light sleep; the current is not measured (ME-1, current per state) |
+| The clock is at 40 MHz between the sleeps | The counters put the awake time at the idle clock (4 ms) and at the full clock (16 ms) | Medium: a counter, not a clock reading |
+| The level on the touch line reaches the wake logic | Step 12: 0 sleeps, 1872 refused with the wake level at rest | Strong for the pin; says nothing about the controller |
+| A finger wakes the board with the screen off | None | Not proved (ME-9, finger wake with the screen off) |
+| The radio chip is off from boot | The parts list in each state line (`c6_off: true`); the enable pin read back low in the radio test | Weak: a pin level. The current is ME-1 (current per state) and ME-2 (deep sleep C6 check). |
+| The low state keeps the clock with the radio chip on | Step 11: the state line `low (clock kept, no sleep)` | Medium: the line reports what the base chose; no esp-hosted link was up in that build |
+| A deep sleep keeps the brightness | The line `deep sleep kept: brightness 40` on the wake boot | Strong |
+
+### Where this changes the earlier ranking
+
+- "On this board, deep sleep is worth using only if the load switch is missing" (Q4, control from the core board). The load switch is now missing by plan. Deep sleep is still not the idle end state, because a touch cannot wake it and its wake takes 3.4 s. It stays a timed state for an app that knows when it wants to be back.
+- The idle end state of a board that stands alone is the low state: light sleep with the touch controller awake. Its estimate is about 4 to 13 mA at the 5 V input (see "Power states"), against about 1 to 7 mA for deep sleep with the radio chip held off. The parts no firmware can switch set most of both figures.
+- "Touch asleep" (Q2, power features to add) is no longer part of the screen-off path. It saves about 2.5 to 6 mA and costs the touch wake. Only a commanded sleep (over the link, or a deep sleep) still uses it.
+- A wake button on GPIO9 would let deep sleep be the idle end state (the owner's other option in Q-P1, the role of deep sleep). It is not planned.
+
+### Hold-all-pads trial
+
+Not run yet. The trial is the last board step of the run of 2026-12-16, after the captures for RT-20 (display firmware render and touch baseline). This section gets its result then.
+
 ## Question
 
 How far can firmware bring down the display board's power use (Elecrow CrowPanel Advanced 7", board V1.2, ESP32-P4 at chip revision v1.3), and can the core board's ESP32-S3 control it?
@@ -23,6 +165,7 @@ How far can firmware bring down the display board's power use (Elecrow CrowPanel
 - Q1 (what the firmware switched): the firmware before this work switched one thing, the backlight brightness. Everything else stayed on.
 - Q2 (power features to add): the firmware can now switch off the backlight driver, sleep the panel and the touch controller, hold the ESP32-C6 off, tear down the MIPI-DSI chain, let the CPU drop to 40 MHz while idle, and enter light or deep sleep. Every state ran on the board and came back to a drawn screen.
 - Q3 (lowest idle draw): the board does not get near the chip's own sleep figures. Parts that no firmware can switch stay on: a 3.3 V buck, a 9.6 V panel boost, three LDOs, a power LED, the USB serial chip and a battery monitor chip. See "Power states".
+- Stand-alone (2026-12-16): the board now dims, turns its screen off and enters a low state by itself, and a touch brings it back. See "Stand-alone power". The answers below were written for a board that a core board controls.
 - Q4 (control from the core board): yes, over a 3.3 V UART and one wake line, with the load switch for full off. On this board, deep sleep wakes no faster than a cold boot after the load switch (both about 4.6 s to a drawn screen) and draws more. So the useful pair is light sleep (wake in about 0.2 s, RAM kept) and the load switch (off).
 
 ## Sources
@@ -94,14 +237,15 @@ All APIs are ESP-IDF v5.5.2. "Ran" means it ran on this board (chip revision v1.
 |---|---|---|---|---|---|
 | Dim | `ledc_set_duty` (existing) | Ran | Most of the backlight power, which is the largest single load (see "Board draw by part") | Instant | Dim screen |
 | Backlight off and panel asleep | `ledc_set_duty` 0, then DCS 0x28 and 0x10 through `esp_lcd_panel_io_tx_param` | Ran | Backlight driver and LEDs; panel logic to its sleep current | 139 to 176 ms to a drawn screen (120 ms of it is the DCS sleep-out wait) | Screen dark; touch still works but nothing shows |
-| Touch asleep | `esp_lcd_touch_enter_sleep` / `esp_lcd_touch_exit_sleep` (GT911 register 0x8040) | Ran | GT911 scan current | Included above; first touch read after wake returned `ESP_OK` | No touch wake |
-| C6 off | GPIO32 low (`gpio_config`, `gpio_set_level`) | Ran | The C6's idle draw, likely tens of mA (I18443) | Not timed: no firmware uses the C6 yet. With Wi-Fi in use, a C6 restart and Wi-Fi reconnect add seconds (not measured). | Wi-Fi link lost |
+| Touch asleep | `esp_lcd_touch_enter_sleep` / `esp_lcd_touch_exit_sleep` (GT911 register 0x8040) | Ran | GT911 scan current | Included above; first touch read after wake returned `ESP_OK` | No touch wake. The idle policy does not use it for that reason (2026-12-16). |
+| C6 off | GPIO32 low (`gpio_config`, `gpio_set_level`) | Ran. Since 2026-12-16 the C6 is off from boot, and an app turns it on. | The C6's idle draw, likely tens of mA (I18443) | Not timed in a power state. The radio test's link to the C6 came up 1.9 s after the enable pin went high (RT-3, Rust on the ESP32-P4). With Wi-Fi in use, a C6 restart and Wi-Fi reconnect add seconds (not measured). | Wi-Fi link lost |
 | DSI chain down | `esp_lcd_panel_del`, `esp_lcd_panel_io_del`, `esp_lcd_del_dsi_bus`, `esp_ldo_release_channel` | Ran | The video stream (PSRAM reads, DSI PHY), LDO3; frees the 1.2 MB frame buffer (PSRAM free 31,365 to 32,565 KB) | 183 to 234 ms (the rebuild takes 157 ms) | Needed before frequency scaling or automatic light sleep: the DSI drivers hold PM locks while they exist (IDF `esp_lcd/dsi/esp_lcd_mipi_dsi_bus.c:67`, `esp_lcd_panel_dpi.c:280`) |
 | Frequency scaling | `CONFIG_PM_ENABLE`, `esp_pm_configure` (360 MHz max, 40 MHz min) | Ran (needs the DSI chain down) | Chip idle 35 mA at 360 MHz to 26 mA at 40 MHz (DS13) | 234 ms (as DSI chain down) | None while the screen is on: the DSI locks keep 360 MHz, and the boot frame rate was the same with and without the option (21.0 and 21.2 fps) |
 | Light sleep, DSI kept | `esp_sleep_enable_timer_wakeup`, `gpio_wakeup_enable`, `esp_sleep_enable_gpio_wakeup`, `esp_sleep_enable_uart_wakeup`, `esp_light_sleep_start` | Ran (timer wake) | Chip to 0.2 to 3.5 mA (DS13), RAM kept | 145 to 178 ms after wake | One DSI underrun error logged at sleep entry, harmless with the panel asleep |
 | Light sleep, DSI down | As above, plus DSI chain down | Ran (timer wake) | As above, plus the video stream | 183 to 216 ms | None beyond the wake time |
-| Deep sleep | `esp_sleep_enable_ext1_wakeup_io` (GPIO9 low), timer, `esp_deep_sleep_start` | Ran (timer wake) | Chip to 25 µA (DS13), if the C6 stays off (see below) | 4.6 s from the timer to a drawn screen; 2.9 s of it from app start, and 2.2 s of that is the first frame (run 8; 7.6 s before the first frame fix) | RAM lost: a full restart |
-| Automatic light sleep with the screen off | `CONFIG_FREERTOS_USE_TICKLESS_IDLE`, `esp_pm_configure` with `light_sleep_enable` | Not tried | Between the frequency scaling and the light sleep figures, with no command needed | Not measured | Console output breaks during sleep |
+| Deep sleep | `esp_sleep_enable_ext1_wakeup_io` (GPIO9 low), timer, `esp_deep_sleep_start` | Ran (timer wake). Since 2026-12-16 it keeps the brightness and the wanted radio state. | Chip to 25 µA (DS13), if the C6 stays off (see below) | 4.6 s from the timer to a drawn screen; 2.9 s of it from app start, and 2.2 s of that is the first frame (run 8; 7.6 s before the first frame fix) | RAM lost: a full restart |
+| Automatic light sleep with the screen off | `CONFIG_FREERTOS_USE_TICKLESS_IDLE`, `esp_pm_configure` with `light_sleep_enable` | Ran 2026-12-16: the low state of the idle policy. 6535 of 6556 ms in the sleep mode, 27 sleeps. | Close to the light sleep figure, with no command needed; the touch controller stays awake | 219 ms after a stand-in touch | Console output stops during sleep. Not used with the link or while the radio chip is on. |
+| Touch interrupt as the wake signal | A level interrupt on GPIO42, `gpio_wakeup_enable` | Ran 2026-12-16 with a stand-in for the touch | The main loop wakes 20 times a second at most with the screen on (100 before), and 4 times a second with the screen off | 172 ms from screen off | A finger has not yet proved it |
 | Peripheral power-down in light sleep | `CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP` | Not tried. Experimental; on v1.x it is the only path to CPU power-down in light sleep (IDF `esp_pm/Kconfig`, PCN 3.5) | Down to the 0.2 mA chip figure (DS13) | Not measured | Turns off UART wake (SLP) |
 | LP core runs the link | `ulp_lp_core_*`, `lp_core_uart_*` | Not tried | The HP cores sleep while the LP core waits for commands (LPC) | Not measured | The LP UART's default pins GPIO14/15 carry the C6 SDIO bus on this board; another LP GPIO needs the LP GPIO matrix (LPC) |
 | C6 power save through esp-hosted | esp-hosted-mcu host power save | Not tried | C6 light sleep while the P4 sleeps (HPS) | Not measured | Needs esp-hosted on the P4 |
@@ -225,6 +369,16 @@ All draw figures are estimates at the board's 5 V input, summed from "Board draw
 | Deep sleep | About 1 to 7 mA if the C6 stays held off; 11 to 28 mA if it starts | Timer (proved); GPIO9 low through ext1 (armed, not proved) | 4.6 s after the timer fired | DS13 (25 µA) and PARTS; I18443 for the C6 |
 | Load switch off | Switch leakage | The core board, through the load switch | About 4.6 s (estimate: a cold boot) | Load switch datasheet, model not chosen |
 
+The states of the idle policy (2026-12-16). In all of them the C6 is off and the touch controller is awake. The rows above count a running C6 until the row "Plus C6 off".
+
+| State | Draw (estimate) | Wake source | Wake to a drawn screen | Source of the draw |
+|---|---|---|---|---|
+| Active, backlight 100 % | About 0.51 to 0.93 A, plus the parts not counted | Not asleep | Not asleep | The "Full on" row less the C6 (10 to 21 mA) |
+| Dimmed to 10 % | About 0.17 to 0.25 A | A touch | No wait: brightness only | The "Dimmed" row less the C6 |
+| Screen off | About 30 to 39 mA, plus the parts not counted | A touch (interrupt line, or the read every 250 ms) | 172 ms (stand-in touch) | The "Backlight off, panel asleep" row less the C6; the lower end has the GT911 in Green mode (3.3 mA) |
+| Low state | About 4 to 13 mA | A touch, the same two ways; each sleep also ends by a timer after 250 ms at most | 219 ms (stand-in touch) | The light sleep row plus the GT911 in Green mode (about 2.5 mA at 5 V) or scanning (about 6 mA) |
+| Low state with the radio chip on | About 43 to 60 mA, more while a radio is in use | The same | 211 ms (stand-in touch) | The "Backlight off, panel asleep" row: the clock stays at 360 MHz and the C6 runs |
+
 ## Board draw by part
 
 Figures at 3.3 V are converted to the 5 V input with a buck efficiency of about 88 % (multiply by about 0.75). That efficiency is an assumption, not a datasheet figure for this board.
@@ -320,39 +474,46 @@ The firmware now turns off that log target (`esp_log_level_set` in `main.rs`). T
 - That the CPU runs at 40 MHz while idle. The log shows the PM configuration (360 MHz max, 40 MHz min) and a lock list where no driver lock is held; any log line itself runs at 360 MHz.
 - Wake by GPIO9 and by a UART1 byte. Both were armed and accepted, but only the timer woke the board: nothing is wired to J2 or J11.
 - That the C6 stays off during deep sleep (see Q4, control from the core board).
+- That a finger wakes the board while the screen is off (2026-12-16). The stand-in for a touch skips the touch controller: see "What the stand-in for a touch skips". ME-9 (finger wake with the screen off) is the check.
+- That the current drops in the low state. The counters prove the chip slept, not what the board draws.
+- That the radio chip is off. The log has a pin level only.
 - That `SLEEP LIGHT` and `SLEEP DEEP` work over the link. The power test called the same sleep functions on a timer; the self-test sent no sleep command. Also, the firmware sends `OK SLEEP` before it sleeps, so a light sleep that the chip refuses still answers `OK SLEEP` (the refusal shows only in the P4's own log). Update 2026-12-16 (RT-18, display firmware fault recovery): both commands ran through the link's command handler on the board, and after such a refusal the screen now comes back on. No command has yet come over the wire from a second board.
 
 ## Measurements for the owner
 
-A USB power meter between the 5 V supply and the board is enough for most of these. Run the power test (`P4_POWER_TEST_FROM=N p4-hub/scripts/build.sh --features power-test`, then flash) and read the meter in each state; each held state lasts 6 s, and each sleep 5 s.
+A USB power meter between the 5 V supply and the board is enough for most of these. Run the power test (`P4_POWER_TEST_FROM=N p4-hub/scripts/build.sh --features power-test`, then flash) and read the meter in each state; each held state lasts 6 s, and each sleep 5 s. For a slow meter, `P4_POWER_HOLD_S=30` in front of the build command holds each state and each sleep for 30 s. Each state logs `power: test: state X held for N s` when it ends, so a reading can be matched to its state. The test has 14 steps since 2026-12-16: steps 9 to 11 are the idle policy's screen off and low states, step 12 is a control, and step 13 is deep sleep.
 
 | ID | Measure | Why |
 |---|---|---|
-| ME-1 | Current at the 5 V input in each state of the power test | Replaces every estimate in "Power states" |
-| ME-2 | Current in deep sleep, and whether the C6 runs (its current, or a scope on its 3.3 V) | Shows whether the GPIO32 hold works on chip revision v1.3 |
+| ME-1 | Current at the 5 V input in each state of the power test, the idle policy's states among them (steps 9 to 11) | Replaces every estimate in "Power states" |
+| ME-2 | Current in deep sleep, and whether the C6 runs (its current, or a scope on its 3.3 V). Once with a normal power test build and once with `P4_DEEP_HOLD_PADS=1` in front of the build command. | Shows whether the GPIO32 hold works on chip revision v1.3, and whether hold-all-pads does better |
 | ME-3 | The LED string voltage between test pads P63 (LED+) and P64 (LED-) at full brightness | Fixes the backlight figure, the largest load |
 | ME-4 | Current with USB data unplugged (power through J10 pin 3) against USB to a computer | The CH340K's share of the floor |
 | ME-5 | The voltage on J10 pins 1 and 2 with nothing connected | Confirms the 5 V pull-ups that rule out J10 for the S3 |
 | ME-6 | A wake by GPIO9 low (J11 pin 5 to ground) and by a byte on J2, in light sleep and in deep sleep | Proves the two wake paths that only the timer proved so far |
-| ME-7 | Look at the screen through one power test run | Proves each return shows the picture, not only that the redraw finished |
+| ME-7 | Look at the screen through one power test run, and leave a normal build alone for 3 minutes | Proves each return shows the picture, not only that the redraw finished, and that the screen dims at 30 s and goes dark at 2 min |
 | ME-8 | The voltage on `VDDPST_5` (capacitor C60) at power-on before the app starts, and in deep sleep | Shows when the link UART pins are at 3.3 V, and so when the S3 may drive its TX pin high |
+| ME-9 | Finger wake with the screen off, with a normal build and a serial monitor. Let the board idle for 2 min (screen off) and touch it. Let it idle for 2 min 15 s (low state) and touch it. Read the `idle: a touch ends ...` line each time. | `seen by the interrupt line` proves the GT911 moves its line with the screen off. `seen by a timed read` means only the 250 ms read found the finger. No line and a dark screen means touch wake does not work. Needs no meter. |
 
 ## Features that remain
 
 | ID | Feature | Cost | Gain |
 |---|---|---|---|
-| FT-1 | Automatic light sleep with the screen off (tickless idle) | A sdkconfig change with a measured reason; the console breaks during sleep; needs the DSI chain down | Light sleep between link polls with no command |
+| FT-1 | Automatic light sleep with the screen off (tickless idle). Done 2026-12-16 for a board that stands alone: the low state. Not done with the link on: the UART would lose bytes. | A wake on a UART byte, or the link on the LP core (FT-4) | Light sleep between link polls with no command |
 | FT-2 | Faster first frame after power-on or deep sleep. Part done: see "First frame fix" below. What remains is a smaller first screen, for example building the Read page's long text only when the page opens. | UI work in `ui.rs`, in RT-6 (GUI toolkit) territory | Most of the 2.2 s first frame that is left |
 | FT-3 | Peripheral power-down in light sleep (`CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP`) | Experimental on v1.x; UART wake stops working | The P4 to 0.2 mA in light sleep |
 | FT-4 | The link on the LP core | LP core firmware, and LP GPIO matrix routing away from GPIO14/15 | The HP cores sleep while waiting for commands |
 | FT-5 | Panel reset on GPIO41 in the panel config | One line and a test | A hard reset path if the panel stops answering (DCS reads already hang) |
-| FT-6 | `gpio_force_hold_all` before deep sleep (I18443) | One call; holds every pad | Keeps the C6 off in deep sleep if the single-pad hold fails (ME-2, the deep-sleep C6 check) |
-| FT-7 | esp-hosted power save for the C6 | Needs esp-hosted on the P4 | The C6 sleeps with Wi-Fi kept |
+| FT-6 | `gpio_force_hold_all` before deep sleep (I18443). The code exists behind `P4_DEEP_HOLD_PADS`; see "Hold-all-pads trial". | A current reading to show what it gains (ME-2, the deep-sleep C6 check) | Keeps the C6 off in deep sleep if the single-pad hold fails |
+| FT-7 | esp-hosted power save for the C6 | Needs esp-hosted on the P4, which so far only the radio test build has (RT-3, Rust on the ESP32-P4) | The C6 sleeps with Wi-Fi kept |
 | FT-8 | Overlap the 120 ms panel wake wait with the touch and C6 wake | Small code change | About 10 ms off the wake time |
+| FT-9 | The low state with the radio chip on: let the clock drop and the chip sleep | A test with a live esp-hosted link through a sleep, and likely FT-7 (esp-hosted power save) | The low state's saving for an app that uses Wi-Fi or BLE |
+| FT-10 | Set the GT911's Green mode time from the firmware | A write to the controller's configuration, which the driver does not offer | A known scan current with the screen off |
 
 ## Open questions
 
-- Which firmware does the C6 run as shipped, and what does it draw?
+- Which firmware does the C6 run as shipped, and what does it draw? Answered in part on 2026-12-16: esp-hosted 2.12.3 (RT-3, Rust on the ESP32-P4, "Radio proof on the board"). Its draw is not measured.
+- After how long without a touch does this board's GT911 enter Green mode? Its stored configuration decides, and the firmware does not read it.
 - Does the STC8 battery monitor sleep when no cell is fitted?
 - Which LED string voltage does this panel use? ME-3 (the LED string voltage) answers it.
 - Is Elecrow's 8 to 10 W right for this board, or for a board with the camera and speaker in use? ME-1 (current per state) answers it.

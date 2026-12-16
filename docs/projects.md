@@ -78,12 +78,12 @@ Fixed points:
 |---|---|---|---|
 | Board bring-up | Panel, touch, backlight, supplies | Exists, in the platform layer (`platform/bringup.rs`), with its facts in the board module | Separated from the demo 2026-12-15 |
 | Recovery | A hang or a failed part ends in a reset or a degraded run, never a dark board or a reboot loop | Missing: a hang does not reset the board | Next |
-| Power | Dim, screen off, sleep, wake on touch; an app can ask to stay awake | The state machine is base logic (`power.rs`) with host tests. States run in a test; the normal build never uses them | Next |
-| Fonts | TrueType text in many scripts; the scripts are a build-time choice | One blob with every script, in an update slot | Next |
+| Power | Dim, screen off, sleep, wake on touch; an app can ask to stay awake | Since 2026-12-16 the base dims after 30 s, turns the screen off after 2 min and then sleeps by itself, and an app can hold it awake (RT-17, display board power, "Stand-alone power"). A finger has not yet proved the touch wake, and no current is measured. | The owner's finger and meter checks |
+| Fonts | TrueType text in many scripts; the scripts are a build-time choice | Since 2026-12-16 a build picks a font set, and the font file has its own partition and is checked before use (RT-19, display firmware flash layout, fonts and boot time) | The owner's look at each script on the glass |
 | UI building blocks | Pages, a long-text reader view, input handling | The shell (LVGL start, input, main loop) is in the base; pages and views are demo code only | The reader view after SD card read |
 | Storage | SD card, a settings store | Missing | Not yet planned |
-| Radio | Wi-Fi and BLE through the ESP32-C6 | Missing and not tested: no firmware of this repo has talked to the C6, and its firmware as shipped is unknown | A proof that both radios answer, with the power work |
-| Update path | A second app slot and a way to fill it | Missing; the fonts occupy the second slot | The flash layout next; the updater not yet planned |
+| Radio | Wi-Fi and BLE through the ESP32-C6 | Proved on 2026-12-16 in a test build: the C6 answers over SDIO with esp-hosted 2.12.3, and one Wi-Fi scan and one BLE scan each found devices (RT-3, Rust on the ESP32-P4, "Radio proof on the board"). That it sends waits for the owner's phone check. The normal build has no radio code, and an app has no network call yet. | Wi-Fi and BLE as features: not yet planned |
+| Update path | A second app slot and a way to fill it | The flash layout has two app slots of 4 MB since 2026-12-16, and the fonts have their own partition (RT-19, display firmware flash layout, fonts and boot time). Nothing fills the second slot yet. | The updater: not yet planned |
 | Link to a core board (optional) | Control commands over a UART | The display board side exists behind the cargo feature `link`, off by default, and is tested on the host and without a second device | Low priority |
 
 ### Flash layout needs
