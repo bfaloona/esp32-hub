@@ -392,7 +392,7 @@ fn reset_words(reason: esp_reset_reason_t) -> (&'static str, ResetClass) {
         esp_reset_reason_t_ESP_RST_POWERON => ("power-on", PowerOn),
         esp_reset_reason_t_ESP_RST_EXT => ("reset pin", PowerOn),
         esp_reset_reason_t_ESP_RST_SW => ("software restart", Asked),
-        esp_reset_reason_t_ESP_RST_DEEPSLEEP => ("deep sleep wake", Asked),
+        esp_reset_reason_t_ESP_RST_DEEPSLEEP => ("deep sleep wake", Woke),
         esp_reset_reason_t_ESP_RST_USB => ("USB", Asked),
         esp_reset_reason_t_ESP_RST_JTAG => ("JTAG", Asked),
         esp_reset_reason_t_ESP_RST_SDIO => ("SDIO", Asked),

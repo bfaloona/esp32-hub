@@ -8,7 +8,7 @@
 //!
 //! The rule: after `SAFE_AFTER` abnormal resets in a row, the next boot skips
 //! the parts the board can run without. A boot that runs for `HEALTHY_AFTER_US`
-//! ends the row.
+//! ends the row, and so does the wake from a deep sleep.
 
 use crate::hal::ResetClass;
 
@@ -58,8 +58,12 @@ impl BootRecord {
         }
         let abnormal = match reset {
             ResetClass::Abnormal => prior.abnormal.saturating_add(1),
+            // The firmware reached a sleep that it asked for, so the last run
+            // worked. Without this, a board that sleeps soon after each wake
+            // never has a healthy run, and three resets weeks apart make a row.
+            ResetClass::Woke => 0,
             // A restart that the firmware asked for neither adds to the row
-            // nor ends it: only a healthy run ends it.
+            // nor ends it: only a healthy run or a sleep ends it.
             _ => prior.abnormal,
         };
         Self::sealed(prior.boots.saturating_add(1), abnormal)
@@ -157,5 +161,17 @@ mod tests {
         let record = BootRecord::next(BootRecord::sealed(u32::MAX, u32::MAX), ResetClass::Abnormal);
         assert_eq!((record.boots, record.abnormal), (u32::MAX, u32::MAX));
         assert!(record.skip_optional());
+    }
+
+    #[test]
+    fn a_deep_sleep_wake_ends_the_row() {
+        let mut record = BootRecord::next(BootRecord::default(), ResetClass::PowerOn);
+        record = BootRecord::next(record, ResetClass::Abnormal);
+        record = BootRecord::next(record, ResetClass::Abnormal);
+        assert_eq!(record.abnormal, 2);
+        record = BootRecord::next(record, ResetClass::Woke);
+        assert_eq!((record.boots, record.abnormal), (4, 0));
+        record = BootRecord::next(record, ResetClass::Abnormal);
+        assert!(!record.skip_optional());
     }
 }

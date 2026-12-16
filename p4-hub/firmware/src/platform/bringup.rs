@@ -142,8 +142,6 @@ const FULL_SEARCH_EVERY: u32 = 6;
 struct TouchSlot {
     bus: i2c_master_bus_handle_t,
     touch: Option<Touch>,
-    /// True: this boot runs without touch on purpose, and does not look for it.
-    skipped: bool,
     /// Searches for a controller that is absent, since the last full one.
     searches: u32,
 }
@@ -196,9 +194,6 @@ impl SharedTouch {
     /// other address, so the old driver cannot stay.
     pub fn recover(&self) -> Outcome {
         let mut slot = self.0.borrow_mut();
-        if slot.skipped {
-            return TOUCH_ABSENT;
-        }
         let addresses = probe_addresses();
         if slot.touch.is_none() {
             // A full search resets the controller and builds a driver for each
@@ -493,7 +488,6 @@ pub fn init(skip_touch: bool) -> Board {
         } else {
             Touch::probe(bus, probe_addresses())
         },
-        skipped: skip_touch,
         searches: 0,
     })));
     let backlight = Backlight::init();

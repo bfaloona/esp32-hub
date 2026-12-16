@@ -71,8 +71,10 @@ pub struct DeepWake {
 pub enum ResetClass {
     /// Power came on, or the reset pin was pulled.
     PowerOn,
-    /// The firmware asked for it: a restart or the wake from a deep sleep.
+    /// The firmware asked for a restart.
     Asked,
+    /// The wake from a deep sleep. The firmware went to sleep in good order.
+    Woke,
     /// A panic, a watchdog, a brownout or an unknown cause.
     Abnormal,
 }

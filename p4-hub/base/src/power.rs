@@ -100,6 +100,8 @@ pub struct Power<H: PowerHw> {
     /// have failed.
     touch_check_us: i64,
     touch_fails: u32,
+    /// False: do not look for a touch controller that is absent.
+    touch_search: bool,
 }
 
 impl<H: PowerHw> Power<H> {
@@ -113,6 +115,7 @@ impl<H: PowerHw> Power<H> {
             touch_slept_us: 0,
             touch_check_us: 0,
             touch_fails: 0,
+            touch_search: true,
         }
     }
 
@@ -123,6 +126,12 @@ impl<H: PowerHw> Power<H> {
     #[cfg(test)]
     pub(crate) fn hw_mut(&mut self) -> &mut H {
         &mut self.hw
+    }
+
+    /// Whether `poll` looks for a touch controller that is absent. A safe boot
+    /// starts without touch and turns the search off until the run is healthy.
+    pub fn set_touch_search(&mut self, on: bool) {
+        self.touch_search = on;
     }
 
     /// True while the panel shows the UI, so LVGL may run.
@@ -231,6 +240,9 @@ impl<H: PowerHw> Power<H> {
             return;
         }
         if !self.hw.touch_present() {
+            if !self.touch_search {
+                return;
+            }
             let found = self.hw.touch_recover();
             if found.ok {
                 log::info!(target: "power", "touch: found");
@@ -899,6 +911,18 @@ mod tests {
             vec![Call::ArmDeepSleep { secs: 5, tag: 9 }, Call::DisarmSleep]
         );
         assert!(p.screen_live());
+    }
+
+    #[test]
+    fn with_the_search_off_an_absent_touch_controller_is_left_alone() {
+        let mut p = power();
+        p.hw_mut().touch_absent = true;
+        p.set_touch_search(false);
+        p.poll(60_000_000);
+        assert_eq!(take(&mut p), vec![]);
+        p.set_touch_search(true);
+        p.poll(60_000_000);
+        assert_eq!(take(&mut p), vec![Call::TouchRecover]);
     }
 
     #[test]

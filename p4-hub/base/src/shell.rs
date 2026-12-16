@@ -384,6 +384,9 @@ impl<P: Sys> Shell<P> {
         let mut screen = hw.screen;
         let buffer = screen.draw_buffer(hor_res * LINES_PER_FLUSH * 2, DRAW_BUFFER_INTERNAL);
         display.register_raw::<_, LvRgb565>(buffer, RenderMode::Partial, move |refresh| {
+            // A flush is progress of the main task. The first frame has
+            // hundreds of them and no pass of the main loop.
+            P::feed_watchdog();
             let t0 = now_us();
             let start = refresh.rectangle.top_left;
             let end = refresh.rectangle.bottom_right().unwrap();
@@ -421,7 +424,7 @@ impl<P: Sys> Shell<P> {
         if record.skip_optional() {
             log::warn!(
                 target: "power",
-                "boot: {} abnormal resets in a row: this boot runs without the flash fonts, touch and the link",
+                "boot: {} abnormal resets in a row: this boot starts without the flash fonts, touch and the link",
                 record.abnormal
             );
         }
@@ -443,6 +446,7 @@ impl<P: Sys> Shell<P> {
         if let Some(wake) = boot.deep_wake {
             power.borrow().report_deep_wake(wake.wake_at_us);
         }
+        power.borrow_mut().set_touch_search(!record.skip_optional());
         power.borrow().log_state("full");
         P::feed_watchdog();
         log_stack::<P>("after the first frame");
@@ -466,6 +470,18 @@ impl<P: Sys> Shell<P> {
                 if record.abnormal > 0 {
                     P::store_boot_record(record.healthy());
                     log::info!(target: "power", "boot record: healthy run, {} abnormal in a row cleared", record.abnormal);
+                }
+                if record.skip_optional() {
+                    // The fault did not come back without the optional parts.
+                    // Touch is how a user wakes the screen, and the link is
+                    // how the core board reaches this one: both come back now.
+                    // If one of them is the fault, the count starts again.
+                    log::info!(target: "power", "boot: touch and the link come back; the flash fonts come back at the next boot");
+                    power.borrow_mut().set_touch_search(true);
+                    #[cfg(feature = "link")]
+                    {
+                        link = crate::link::Link::new(open_link(hw.link, false));
+                    }
                 }
             }
             power.borrow_mut().poll(now);
