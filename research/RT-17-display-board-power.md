@@ -312,7 +312,7 @@ The firmware now turns off that log target (`esp_log_level_set` in `main.rs`). T
 
 ## Measurements for the owner
 
-A USB power meter between the 5 V supply and the board is enough for most of these. Run the power test (`P4_POWER_TEST_FROM=N display/scripts/build.sh --features power-test`, then flash) and read the meter in each state; each held state lasts 6 s, and each sleep 5 s.
+A USB power meter between the 5 V supply and the board is enough for most of these. Run the power test (`P4_POWER_TEST_FROM=N p4-hub/scripts/build.sh --features power-test`, then flash) and read the meter in each state; each held state lasts 6 s, and each sleep 5 s.
 
 | ID | Measure | Why |
 |---|---|---|

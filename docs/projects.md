@@ -17,7 +17,7 @@ This repo is the P4 hub repo. Its main project is PRJ-1, the P4 hub firmware. Th
 
 | Project | Board | Where | State |
 |---|---|---|---|
-| PRJ-1: P4 hub firmware (first named "display board base firmware") | Elecrow CrowPanel Advanced 7" (ESP32-P4) | `display/` | The main project. Board bring-up, a demo UI, power states. The base and the demo are not yet separated. |
+| PRJ-1: P4 hub firmware (first named "display board base firmware") | Elecrow CrowPanel Advanced 7" (ESP32-P4) | `p4-hub/`, `crates/hub-link` | The main project. Board bring-up, a demo app, power states. The base, the demo, the board module and the platform layer are separate (2026-12-15); see [`../p4-hub/README.md`](../p4-hub/README.md). |
 | PRJ-2: core board hub firmware (the LoRa add-on) | Elecrow ThinkNode M2 (ESP32-S3, LoRa) | `firmware/`, `crates/` | Kept for a later move. Listens on the MeshCore radio, opens a hotspot, serves pages to phones. See [`plan-m2-path.md`](plan-m2-path.md). |
 | PRJ-3: two-board offline survival hub with mesh | Both | `docs/`, `research/` | Kept for a later move. The product in [`roadmap.md`](roadmap.md) and [`architecture.md`](architecture.md): PRJ-2 always on, PRJ-1 as its large screen, joined by a serial link and a load switch. |
 
@@ -55,8 +55,8 @@ Fixed points:
 - **Board:** Elecrow CrowPanel Advanced 7", board V1.2, ESP32-P4 at chip revision v1.3. Other board versions: TBD, Brandon to fill.
 - **Board V2.0 (not owned):** the same board with an ESP32-P4 at chip revision v3.2, two microphones and a clock chip ([Elecrow's readme](https://github.com/Elecrow-RD/CrowPanel-Advanced-7inch-ESP32-P4-HMI-AI-Display-1024x600-IPS-Touch-Screen/blob/master/readme.md), read 2026-12-15). esp-hal needs revision v3.0 or later, so esp-hal can run on V2.0 and not on V1.2. On 2026-12-15, esp-hal on the P4 has no Wi-Fi through the C6 and no backlight dimming ([RT-3](../research/RT-3-rust-on-esp32-p4.md)). Elecrow's product page does not say which board version ships. A V2.0 purchase reopens roadmap PD-1 (keep or exchange the display board), decided "keep" on 2026-12-15.
 - **Stack:** Rust `std` on ESP-IDF v5.5.2, LVGL 9.5 through `lv_bevy_ecs` (roadmap PD-2, display board stack and GUI toolkit).
-- **Board module:** what belongs to one physical board (pin numbers, part names, bus addresses, which parts it has) sits in one place, chosen at build time. A second board adds a second module. Not built on 2026-12-15.
-- **Platform layer:** only one layer calls ESP-IDF. The base logic and the apps reach the chip through it. Not built on 2026-12-15.
+- **Board module:** what belongs to one physical board (pin numbers, part names, bus addresses, which parts it has) sits in one place, chosen at build time. A second board adds a second module. Built 2026-12-15: `p4-hub/base/src/board`.
+- **Platform layer:** only one layer calls ESP-IDF. The base logic and the apps reach the chip through it. Built 2026-12-15: `p4-hub/firmware/src/platform`.
 - **Stands alone:** it does not rely on the core board. It wakes and manages power by itself: touch, a timer, its own idle policy. No load switch is assumed.
 - **The link to a core board** is an optional module. PRJ-3 (the two-board hub) turns it on.
 
@@ -64,26 +64,27 @@ Fixed points:
 
 | Term | Meaning |
 |---|---|
-| Base | The code every app on this board needs. It never calls into an app. Its parts: the board module, the platform layer, and the base logic. |
-| Board module | The facts and part choices of one physical board. |
-| Platform layer | The only code that calls ESP-IDF. |
-| Base logic | The rest of the base: state machines, parsers, rules. It names no pin and calls no ESP-IDF function. |
-| App | What a user sees and does. It is built on the base through one small interface. The app model for the product (roadmap PD-10) is open; the interface here is only the smallest seam that lets one app run. |
-| Demo | The first app: the three test pages (Controls, Read, Scripts). It is the fixed load for measurements. It is not optimized, and it is not the product. |
+| Base | The code every app on this board needs. It never calls into an app. Its parts: the board module, the platform layer, and the base logic. The crate `p4-hub-base` (`p4-hub/base`) holds the board module, the base logic and the traits that the platform layer implements. |
+| Board module | The facts and part choices of one physical board. `p4-hub/base/src/board`, one file for each board. |
+| Platform layer | The only code that calls ESP-IDF. `p4-hub/firmware/src/platform`. |
+| Base logic | The rest of the base: state machines, parsers, rules. It names no pin and calls no ESP-IDF function. The power state machine (`power.rs`), the link's command handling (`link.rs`) and the shell (`shell.rs`). |
+| Shell | The part of the base logic that starts LVGL, hands the screen to one app and runs the main loop. |
+| App | What a user sees and does. It is built on the base through one small interface (`p4-hub/base/src/app.rs`: the traits `Base` and `App`). The app model for the product (roadmap PD-10) is open; the interface here is only the smallest seam that lets one app run. |
+| Demo | The first app, the crate `p4-hub-demo` (`p4-hub/demo`): the three test pages (Controls, Read, Scripts). It is the fixed load for measurements. It is not optimized, and it is not the product. |
 
 ### Layers of the base
 
 | Layer | What it gives an app | State on 2026-12-15 | Planned work |
 |---|---|---|---|
-| Board bring-up | Panel, touch, backlight, supplies | Exists | Separate it from the demo |
+| Board bring-up | Panel, touch, backlight, supplies | Exists, in the platform layer (`platform/bringup.rs`), with its facts in the board module | None planned |
 | Recovery | A hang or a failed part ends in a reset or a degraded run, never a dark board or a reboot loop | Missing: a hang does not reset the board | Next |
-| Power | Dim, screen off, sleep, wake on touch; an app can ask to stay awake | States exist in a test; the normal build never uses them | Next |
+| Power | Dim, screen off, sleep, wake on touch; an app can ask to stay awake | The state machine is base logic (`power.rs`) with host tests. States run in a test; the normal build never uses them | Next |
 | Fonts | TrueType text in many scripts; the scripts are a build-time choice | One blob with every script, in an update slot | Next |
-| UI building blocks | Pages, a long-text reader view, input handling | Demo code only | The reader view after SD card read |
+| UI building blocks | Pages, a long-text reader view, input handling | The shell (LVGL start, input, main loop) is in the base; pages and views are demo code only | The reader view after SD card read |
 | Storage | SD card, a settings store | Missing | Not yet planned |
 | Radio | Wi-Fi and BLE through the ESP32-C6 | Missing and not tested: no firmware of this repo has talked to the C6, and its firmware as shipped is unknown | A proof that both radios answer, with the power work |
 | Update path | A second app slot and a way to fill it | Missing; the fonts occupy the second slot | The flash layout next; the updater not yet planned |
-| Link to a core board (optional) | Control commands over a UART | The display board side exists and is tested without a second device | Low priority |
+| Link to a core board (optional) | Control commands over a UART | The display board side exists behind the cargo feature `link`, off by default, and is tested on the host and without a second device | Low priority |
 
 ### Flash layout needs
 
@@ -91,7 +92,7 @@ One partition table change costs a full reflash, so the table should change once
 
 ### Order of work
 
-1. Separate the base from the demo, the board module from the rest, and the ESP-IDF calls from the rest, with no change in behavior.
+1. Separate the base from the demo, the board module from the rest, and the ESP-IDF calls from the rest, with no change in behavior. Done 2026-12-15.
 2. Recovery.
 3. Flash layout, font sets, and two boot costs: the PSRAM memory test and LVGL's info-level logging.
 4. Power that the board manages by itself, and the proof that Wi-Fi and BLE answer.
@@ -113,7 +114,7 @@ A search on 2026-12-15 found no project that combines Rust on ESP-IDF, LVGL and 
 ### Open
 
 - When PRJ-2 (the core board hub firmware) and PRJ-3 (the two-board hub) move out: TBD, Brandon to fill.
-- Names: the crate `hub-display`, the folder `display/` and the word "demo" come from PRJ-3 (the two-board hub). New names: TBD.
+- Names: decided 2026-12-15. The folder is `p4-hub/` and the crates are `p4-hub` (the board build), `p4-hub-base`, `p4-hub-demo` and `p4-hub-sim`. The word "demo" stays for the first app.
 - Roadmap decisions that touch PRJ-1: PD-10 (app model), PD-13 (serial protocol between the boards, content part), PD-9 (clock source).
 - The roadmap has no phase for PRJ-1 (the P4 hub firmware). Its phase PH-2 (display board) describes the display board inside PRJ-3.
 

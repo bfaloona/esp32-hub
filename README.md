@@ -56,7 +56,8 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 
 | Path | What it is |
 |---|---|
-| `display` | The P4 hub firmware (Rust on ESP-IDF, LVGL 9.5 through `lv_bevy_ecs`) and its Mac simulator. A demo UI for now. See [display/README.md](display/README.md). |
+| `p4-hub` | The P4 hub firmware (Rust on ESP-IDF, LVGL 9.5 through `lv_bevy_ecs`): the base, the demo app, the board build and the Mac simulator. See [p4-hub/README.md](p4-hub/README.md). |
+| `crates/hub-link` | The control commands of the link between the P4 hub and the LoRa add-on: parser, replies, line reader. `no_std`. |
 | `crates/hub-logic` | Everything the core board hub decides: MeshCore packet parsing, the message store, the pages, the board state model, the small-screen text, the event log. `no_std`, no hardware code. |
 | `crates/hub-sim` | The Mac simulator. Serves the logic crate's pages and feeds it scripted fake packets. |
 | `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
@@ -68,7 +69,7 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | Document | For |
 |---|---|
 | [Projects](docs/projects.md) | What the repo holds, the P4 hub firmware's plan, and the two other projects |
-| [Display board](display/README.md) | How to build, flash and simulate the P4 hub firmware |
+| [P4 hub firmware](p4-hub/README.md) | Its structure and call rules, how to add an app or a board, and how to build, flash, test and simulate it |
 | [User manual](docs/user-manual.md) | A person with a phone who uses the two-board hub |
 | [Architecture](docs/architecture.md) | The two-board hub: diagrams of the boards, the crates and the path from a radio packet to a page |
 | [Development guide](docs/development.md) | Setup, checks, tests, and how to add a page or a packet type |
