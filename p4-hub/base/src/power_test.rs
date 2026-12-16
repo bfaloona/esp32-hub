@@ -5,8 +5,10 @@
 //! Steps 1 to 8 each switch off one more part than the step before, hold,
 //! then bring everything back and log the time to a drawn screen. Steps 9 and
 //! 10 let the idle policy act by itself with short times, and end it with a
-//! stand-in for a touch. Step 11 shows that the touch line reaches the chip's
-//! wake logic. The last step is deep sleep: the board resets, and the next
+//! stand-in for a touch. Step 11 does the same while an app has the radio chip
+//! on: the low state then keeps the clock and does not sleep. Step 12 shows
+//! that the touch line reaches the chip's wake logic. The last step is deep
+//! sleep: the board resets, and the next
 //! boot logs the wake and ends the test.
 //!
 //! Build settings: `P4_POWER_TEST_FROM=N` starts at step N, for example after
@@ -43,8 +45,9 @@ const SLEEP_S: u32 = match HOLD_SETTING {
 };
 const IDLE_OFF_STEP: u32 = 9;
 const IDLE_LOW_STEP: u32 = 10;
-const WAKE_AT_REST_STEP: u32 = 11;
-const DEEP_STEP: u32 = 12;
+const IDLE_RADIO_STEP: u32 = 11;
+const WAKE_AT_REST_STEP: u32 = 12;
+const DEEP_STEP: u32 = 13;
 /// The brightness the deep sleep step sets, to show that the sleep keeps it.
 const DEEP_BRIGHTNESS: u32 = 40;
 /// The idle times of steps 9 and 10, in seconds: dim, then off, then low.
@@ -80,8 +83,12 @@ fn step_name(step: u32) -> String {
         8 => "light sleep, DSI down".into(),
         9 => "idle policy to screen off".into(),
         10 => "idle policy to the low state".into(),
-        11 => "low state with the touch line's wake level at rest".into(),
-        12 => "deep sleep".into(),
+        11 => format!(
+            "idle policy to the low state with the {} on",
+            BOARD.radio.as_ref().map_or("radio", |r| r.label)
+        ),
+        12 => "low state with the touch line's wake level at rest".into(),
+        13 => "deep sleep".into(),
         _ => "done".into(),
     }
 }
@@ -155,7 +162,7 @@ impl PowerTest {
         }
     }
 
-    /// Steps 9 and 10: wait until the idle policy has the board in the step's
+    /// Steps 9 to 11: wait until the idle policy has the board in the step's
     /// state, hold it, make a stand-in touch, and wait for the policy to bring
     /// the screen back. The shell applies the policy; this only watches.
     fn policy<H: PowerHw>(
@@ -193,6 +200,9 @@ impl PowerTest {
             }
             // The shell has drawn the screen again.
             Some(_) if touched && idle.state() == IdleState::Active && power.screen_live() => {
+                if self.step == IDLE_RADIO_STEP {
+                    power.set_radio(false);
+                }
                 idle.ignore_holds(false, now);
                 idle.set_config(IdleConfig::DEFAULT);
                 power.set_low_may_sleep(!cfg!(feature = "link"));
@@ -245,7 +255,11 @@ impl PowerTest {
                 self.finish(power, woke);
                 held(step, woke - now);
             }
-            IDLE_OFF_STEP | IDLE_LOW_STEP => {
+            IDLE_OFF_STEP | IDLE_LOW_STEP | IDLE_RADIO_STEP => {
+                if step == IDLE_RADIO_STEP {
+                    // What an app does that wants Wi-Fi or BLE.
+                    power.set_radio(true);
+                }
                 // The test lets go of the board: the policy runs as in a
                 // normal build, with short times.
                 idle.set_config(IdleConfig {
