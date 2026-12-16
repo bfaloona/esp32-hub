@@ -11,7 +11,7 @@ How far can firmware bring down the display board's power use (Elecrow CrowPanel
 - Q1 (what the firmware switched): the firmware before this work switched one thing, the backlight brightness. Everything else stayed on.
 - Q2 (power features to add): the firmware can now switch off the backlight driver, sleep the panel and the touch controller, hold the ESP32-C6 off, tear down the MIPI-DSI chain, let the CPU drop to 40 MHz while idle, and enter light or deep sleep. Every state ran on the board and came back to a drawn screen.
 - Q3 (lowest idle draw): the board does not get near the chip's own sleep figures. Parts that no firmware can switch stay on: a 3.3 V buck, a 9.6 V panel boost, three LDOs, a power LED, the USB serial chip and a battery monitor chip. See "Power states".
-- Q4 (control from the core board): yes, over a 3.3 V UART and one wake line, with the load switch for full off. On this board, deep sleep wakes no faster than a cold boot after the load switch (both about 7.6 s to a drawn screen) and draws more. So the useful pair is light sleep (wake in about 0.2 s, RAM kept) and the load switch (off).
+- Q4 (control from the core board): yes, over a 3.3 V UART and one wake line, with the load switch for full off. On this board, deep sleep wakes no faster than a cold boot after the load switch (both about 4.6 s to a drawn screen) and draws more. So the useful pair is light sleep (wake in about 0.2 s, RAM kept) and the load switch (off).
 
 ## Sources
 
@@ -88,7 +88,7 @@ All APIs are ESP-IDF v5.5.2. "Ran" means it ran on this board (chip revision v1.
 | Frequency scaling | `CONFIG_PM_ENABLE`, `esp_pm_configure` (360 MHz max, 40 MHz min) | Ran (needs the DSI chain down) | Chip idle 35 mA at 360 MHz to 26 mA at 40 MHz (DS13) | 234 ms (as DSI chain down) | None while the screen is on: the DSI locks keep 360 MHz, and the boot frame rate was the same with and without the option (21.0 and 21.2 fps) |
 | Light sleep, DSI kept | `esp_sleep_enable_timer_wakeup`, `gpio_wakeup_enable`, `esp_sleep_enable_gpio_wakeup`, `esp_sleep_enable_uart_wakeup`, `esp_light_sleep_start` | Ran (timer wake) | Chip to 0.2 to 3.5 mA (DS13), RAM kept | 145 to 178 ms after wake | One DSI underrun error logged at sleep entry, harmless with the panel asleep |
 | Light sleep, DSI down | As above, plus DSI chain down | Ran (timer wake) | As above, plus the video stream | 183 to 216 ms | None beyond the wake time |
-| Deep sleep | `esp_sleep_enable_ext1_wakeup_io` (GPIO9 low), timer, `esp_deep_sleep_start` | Ran (timer wake) | Chip to 25 µA (DS13), if the C6 stays off (see below) | 7.6 s from the timer to a drawn screen; 5.9 s of it from app start, and 5.2 s of that is the first frame | RAM lost: a full restart |
+| Deep sleep | `esp_sleep_enable_ext1_wakeup_io` (GPIO9 low), timer, `esp_deep_sleep_start` | Ran (timer wake) | Chip to 25 µA (DS13), if the C6 stays off (see below) | 4.6 s from the timer to a drawn screen; 2.9 s of it from app start, and 2.2 s of that is the first frame (run 8; 7.6 s before the first frame fix) | RAM lost: a full restart |
 | Automatic light sleep with the screen off | `CONFIG_FREERTOS_USE_TICKLESS_IDLE`, `esp_pm_configure` with `light_sleep_enable` | Not tried | Between the frequency scaling and the light sleep figures, with no command needed | Not measured | Console output breaks during sleep |
 | Peripheral power-down in light sleep | `CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP` | Not tried. Experimental; on v1.x it is the only path to CPU power-down in light sleep (IDF `esp_pm/Kconfig`, PCN 3.5) | Down to the 0.2 mA chip figure (DS13) | Not measured | Turns off UART wake (SLP) |
 | LP core runs the link | `ulp_lp_core_*`, `lp_core_uart_*` | Not tried | The HP cores sleep while the LP core waits for commands (LPC) | Not measured | The LP UART's default pins GPIO14/15 carry the C6 SDIO bus on this board; another LP GPIO needs the LP GPIO matrix (LPC) |
@@ -187,11 +187,11 @@ The plan for the core board firmware is MP-4 (the repo's Rust hub on the M2, `do
 | | Load switch off | P4 deep sleep | P4 light sleep, screen off |
 |---|---|---|---|
 | Display board draw | The switch's leakage only | The parts in "Board draw by part" that stay on, plus the C6 if its enable is not held | Same as deep sleep, plus the chip's light sleep figure |
-| Wake to a drawn screen | About 7.6 s (estimate: the same cold boot as a deep-sleep wake, plus regulator start) | 7.6 s (RUN) | 0.15 to 0.22 s (RUN) |
+| Wake to a drawn screen | About 4.6 s (estimate: the same cold boot as a deep-sleep wake, plus regulator start) | 4.6 s (RUN) | 0.15 to 0.22 s (RUN) |
 | RAM and UI state | Lost | Lost | Kept |
 | The C6's Wi-Fi link | Lost | Lost if the C6 is off; may keep running and drawing if not (see below) | Kept if the C6 stays on |
 
-The wake time after power-on or deep sleep is mostly the first frame: 5.2 s of software rendering of TrueType text. That is a UI cost, and it can likely be cut. Deep sleep does not wake faster than the load switch, and it draws more. On this board, deep sleep is worth using only if the load switch is missing.
+The wake time after power-on or deep sleep is mostly the first frame: 2.2 s in run 8. Most of it is likely the layout of the demo's long Read page (two `flex_update` steps of about 0.7 s each before the draw). That is a UI cost of the demo, and a smaller first screen can likely cut it. Deep sleep does not wake faster than the load switch, and it draws more. On this board, deep sleep is worth using only if the load switch is missing.
 
 C6 during deep sleep: GPIO32 (C6 enable) is not an LP GPIO. ESP-IDF says holding a single pad through deep sleep needs chip revision v3.0 (IDF `soc/esp32p4/include/soc/soc_caps.h`, comment on `SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP`, "DIG-399"). The firmware tries `gpio_hold_en(32)`. If the hold fails, the 10 kΩ pull-up starts the C6 during deep sleep, and it draws tens of mA (I18443). Only a current measurement can tell.
 
@@ -210,8 +210,8 @@ All draw figures are estimates at the board's 5 V input, summed from "Board draw
 | Plus CPU 40 MHz while idle | About 21 to 27 mA | Link command or timer | 234 ms | DS13 (26 mA at 40 MHz) and PARTS |
 | Light sleep, DSI kept | About 1.5 to 10 mA with the C6 off; add 10 to 21 mA with it on (as in the runs) | Timer (proved); GPIO9 low and a UART1 byte (armed, not proved) | 178 ms after the wake | DS13 (0.2 to 3.5 mA) and PARTS |
 | Light sleep, DSI down | Same as above | Same as above | 216 ms after the wake | Same as above |
-| Deep sleep | About 1 to 7 mA if the C6 stays held off; 11 to 28 mA if it starts | Timer (proved); GPIO9 low through ext1 (armed, not proved) | 7.6 s after the timer fired | DS13 (25 µA) and PARTS; I18443 for the C6 |
-| Load switch off | Switch leakage | The core board, through the load switch | About 7.6 s (estimate: a cold boot) | Load switch datasheet, model not chosen |
+| Deep sleep | About 1 to 7 mA if the C6 stays held off; 11 to 28 mA if it starts | Timer (proved); GPIO9 low through ext1 (armed, not proved) | 4.6 s after the timer fired | DS13 (25 µA) and PARTS; I18443 for the C6 |
+| Load switch off | Switch leakage | The core board, through the load switch | About 4.6 s (estimate: a cold boot) | Load switch datasheet, model not chosen |
 
 ## Board draw by part
 
@@ -276,6 +276,32 @@ Other log facts:
 - Light sleep with the DSI chain kept logged one `lcd.dsi` "underrun happens" error at sleep entry (run 6).
 - The link `STATUS` reply after `SCREEN OFF` read `screen=off bright=40` (run 7).
 
+Run 8 (after the first frame fix, power-test build of the same code), the lines that changed:
+
+```
+perf: first frame: app start to drawn 2873 ms (draw 2186 ms)
+power: test: step 9 (deep sleep)
+perf: first frame: app start to drawn 2912 ms (draw 2184 ms)
+power: returned from deep sleep: screen drawn 4610 ms after the timer fired
+```
+
+The other return lines of run 8 match run 7 within 1 ms, and the link self-test passed 9 of 9.
+
+### First frame fix
+
+The 645 `ttf_get_glyph_dsc_cb: cache not allocated` errors per boot were not a cache fault. In LVGL 9.5 (`src/libs/tiny_ttf/lv_tiny_ttf.c`, `ttf_get_glyph_dsc_cb`), Tiny TTF logs that text when the glyph is not in the font. The scripts page chains six fonts by fallback, so each glyph outside the first font logs one error per font that lacks it. Each line took about 6.3 ms on the 115200 baud console, and the main task waited for it. The lines ran from 3.3 s to 7.4 s after boot, and the task watchdog fired at 7.4 s.
+
+The firmware now turns off that log target (`esp_log_level_set` in `main.rs`). The glyph cache was always in use.
+
+| Figure | Before (run 7 and the normal boot of `75dd406`) | After (run 8 and the normal boot) |
+|---|---|---|
+| `cache not allocated` lines per boot | 645 | 0 |
+| Task watchdog at boot | Fired | Did not fire |
+| First full draw | 5.2 s | 2.2 s |
+| App start to drawn | 5.9 s | 2.9 s |
+| Deep sleep timer to drawn | 7.6 s | 4.6 s |
+| Frame rate during the auto-scroll test | 21.2 fps | 21.2 fps |
+
 ## What the log cannot prove
 
 - That the panel shows the picture after a return. The log proves the redraw reached the frame buffer, not the glass. Check by eye: run the power test and watch each return.
@@ -304,7 +330,7 @@ A USB power meter between the 5 V supply and the board is enough for most of the
 | ID | Feature | Cost | Gain |
 |---|---|---|---|
 | FT-1 | Automatic light sleep with the screen off (tickless idle) | A sdkconfig change with a measured reason; the console breaks during sleep; needs the DSI chain down | Light sleep between link polls with no command |
-| FT-2 | Faster first frame after power-on or deep sleep. Each boot logs 645 `ttf_get_glyph_dsc_cb: cache not allocated` errors (also before this work), so the TrueType glyph cache is likely missing and every glyph renders from scratch. Fix the cache first, then consider bitmap fonts or a smaller first screen. | UI work in `ui.rs`, in RT-6 (GUI toolkit) territory | Cuts most of the 7.6 s cold wake, which makes the load switch cheaper to use |
+| FT-2 | Faster first frame after power-on or deep sleep. Part done: see "First frame fix" below. What remains is a smaller first screen, for example building the Read page's long text only when the page opens. | UI work in `ui.rs`, in RT-6 (GUI toolkit) territory | Most of the 2.2 s first frame that is left |
 | FT-3 | Peripheral power-down in light sleep (`CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP`) | Experimental on v1.x; UART wake stops working | The P4 to 0.2 mA in light sleep |
 | FT-4 | The link on the LP core | LP core firmware, and LP GPIO matrix routing away from GPIO14/15 | The HP cores sleep while waiting for commands |
 | FT-5 | Panel reset on GPIO41 in the panel config | One line and a test | A hard reset path if the panel stops answering (DCS reads already hang) |
