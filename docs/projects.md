@@ -23,6 +23,7 @@ The owner asked on 2026-12-16 for rules that keep the three projects from being 
 - **Branches.** New work starts from `main`. A branch is named for its project and topic: `p4-hub/reader-view`, `core/battery-reading`, `docs/roadmap`. Do not put work for one project on a branch named for another. The branch `poc/core-esp-hal` holds work of both kinds from before this rule.
 - **Research numbers.** A new research file takes the next free RT number in [`../research/topics.md`](../research/topics.md), and its row there is added in the same commit, so two sessions do not pick the same number.
 - **A document from before 2026-12-15** that says "the hub" means PRJ-3 (the two-board hub).
+- **The survival source program** (RT-16, research on survival content and its sources) will get a repo of its own at some point (owner, 2026-12-16). No date is set. Until then its files stay in `research/`, and it is not part of PRJ-1 (the P4 hub firmware).
 
 ## The projects
 
