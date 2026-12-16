@@ -7,6 +7,8 @@
 use alloc::string::String;
 use core::fmt;
 
+use crate::boot::BootRecord;
+
 /// The result of one hardware call, with the platform's name for it. The name
 /// goes into log lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +70,8 @@ pub struct BootInfo {
     /// The reset reason in words, for the log.
     pub reset_name: &'static str,
     pub reset_class: ResetClass,
+    /// The boot record as the last boot left it, not yet checked.
+    pub prior_record: BootRecord,
     pub wake_source: &'static str,
     pub deep_wake: Option<DeepWake>,
 }

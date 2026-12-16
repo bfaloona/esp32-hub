@@ -10,6 +10,7 @@ use core::ffi::CStr;
 use core::ptr;
 
 use esp_idf_svc::sys::*;
+use p4_hub_base::boot::BootRecord;
 use p4_hub_base::hal::BootInfo;
 use p4_hub_base::shell::{FontSource, Hardware, Sys};
 
@@ -44,6 +45,14 @@ impl Sys for Esp {
 
     fn main_stack_min_free() -> u32 {
         unsafe { uxTaskGetStackHighWaterMark(ptr::null_mut()) }
+    }
+
+    fn store_boot_record(record: BootRecord) {
+        power::store_boot_record(record);
+    }
+
+    fn restart() -> ! {
+        unsafe { esp_restart() }
     }
 }
 

@@ -25,6 +25,7 @@ use lv_bevy_ecs::{
 
 use crate::app::{App, Base};
 use crate::board::BOARD;
+use crate::boot::{self, BootRecord};
 use crate::fonts::FontBlob;
 use crate::hal::{BootInfo, PowerHw};
 use crate::power::{self, Power};
@@ -54,6 +55,10 @@ pub trait Sys: 'static {
     fn feed_watchdog();
     /// The least free stack the main task has had, in bytes.
     fn main_stack_min_free() -> u32;
+    /// Keep the boot record where the next boot finds it, whatever the reset.
+    fn store_boot_record(record: BootRecord);
+    /// Restart the chip now.
+    fn restart() -> !;
 }
 
 /// Which cargo features this build has. Every build writes the same output
@@ -71,10 +76,11 @@ fn build_variant() -> String {
 
 /// Make the fault that this build was given (cargo feature `fault-test`).
 #[cfg(feature = "fault-test")]
-fn make_fault<P: Sys>() {
-    use crate::fault_test::{FAULT, Fault};
-    match FAULT {
-        Fault::None => {}
+fn make_fault<P: Sys>(fault: crate::fault_test::Fault) {
+    use crate::fault_test::Fault;
+    match fault {
+        Fault::None | Fault::Resets => {}
+        Fault::Restart => P::restart(),
         Fault::Spin => loop {
             core::hint::spin_loop();
         },
@@ -192,6 +198,7 @@ pub struct Shell<P: Sys> {
     sys: PhantomData<P>,
     boot: BootInfo,
     boot_us: i64,
+    record: BootRecord,
 }
 
 impl<P: Sys> Shell<P> {
@@ -200,11 +207,32 @@ impl<P: Sys> Shell<P> {
         let boot_us = P::now_us();
         log::info!(target: "power", "build: {}", build_variant());
         power::log_boot(&boot);
+        let prior = boot.prior_record;
+        let record = BootRecord::next(prior, boot.reset_class);
+        P::store_boot_record(record);
+        log::info!(
+            target: "power",
+            "boot record: found {:08x} {} {} {:08x} ({}); now boot {} since power-on, {} abnormal in a row",
+            prior.magic,
+            prior.boots,
+            prior.abnormal,
+            prior.check,
+            if prior.valid() { "valid" } else { "not valid" },
+            record.boots,
+            record.abnormal
+        );
         Shell {
             sys: PhantomData,
             boot,
             boot_us,
+            record,
         }
+    }
+
+    /// True: so many resets in a row were abnormal that this boot runs
+    /// without the parts the board can run without.
+    pub fn skip_optional(&self) -> bool {
+        self.record.skip_optional()
     }
 
     /// Start LVGL on the board, let `app` build its UI, draw the first frame,
@@ -215,7 +243,12 @@ impl<P: Sys> Shell<P> {
         S: ScreenPort,
         T: TouchPort,
     {
-        let Shell { boot, boot_us, .. } = self;
+        let Shell {
+            boot,
+            boot_us,
+            record,
+            ..
+        } = self;
         let now_us = P::now_us;
         log::info!(target: "ui", "board up: panel, touch, backlight");
         log::info!(target: "mem", "after board init: {}", P::mem_report());
@@ -289,6 +322,7 @@ impl<P: Sys> Shell<P> {
         P::feed_watchdog();
         log_stack::<P>("after the first frame");
         let mut stack_logged = false;
+        let mut healthy = false;
 
         #[cfg(feature = "link")]
         let mut link = crate::link::Link::new((hw.link)());
@@ -296,7 +330,7 @@ impl<P: Sys> Shell<P> {
         let mut test =
             crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.tag));
         #[cfg(feature = "fault-test")]
-        let mut fault = crate::fault_test::FaultTest::new(now_us(), true);
+        let mut fault = crate::fault_test::FaultTest::new(now_us(), &record);
 
         loop {
             P::feed_watchdog();
@@ -306,13 +340,20 @@ impl<P: Sys> Shell<P> {
                 stack_logged = true;
                 log_stack::<P>("after 30 s");
             }
+            if !healthy && now_us() - boot_us > boot::HEALTHY_AFTER_US {
+                healthy = true;
+                if record.abnormal > 0 {
+                    P::store_boot_record(record.healthy());
+                    log::info!(target: "power", "boot record: healthy run, {} abnormal in a row cleared", record.abnormal);
+                }
+            }
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
             test.tick(now_us(), &mut power.borrow_mut(), &mut link);
             #[cfg(feature = "fault-test")]
-            if fault.due(now_us()) {
-                make_fault::<P>();
+            if let Some(fault) = fault.due(now_us()) {
+                make_fault::<P>(fault);
             }
             let live = power.borrow().screen_live();
             // While the panel is off, LVGL does not run: there is nothing to show,

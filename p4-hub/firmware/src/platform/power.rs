@@ -3,11 +3,13 @@
 //! chip's enable pin, frequency scaling, light sleep and deep sleep. The pins
 //! come from the board module.
 
+use core::mem::MaybeUninit;
 use core::ptr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
+use p4_hub_base::boot::BootRecord;
 use p4_hub_base::hal::{
     BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw, ResetClass,
 };
@@ -48,6 +50,18 @@ static mut RECORD: DeepSleepRecord = DeepSleepRecord {
     tag: 0,
     wake_at_us: 0,
 };
+
+/// The boot record (`p4_hub_base::boot`). `.rtc_noinit` is in LP memory, and
+/// neither the bootloader nor the start-up code writes to it: `.rtc.data`
+/// above is loaded again on every boot that is not a deep sleep wake, so a
+/// count kept there would start again after each panic. After a power-on this
+/// memory holds anything; the base checks the record before it trusts it.
+#[unsafe(link_section = ".rtc_noinit")]
+static mut BOOT_RECORD: MaybeUninit<BootRecord> = MaybeUninit::uninit();
+
+pub fn store_boot_record(record: BootRecord) {
+    unsafe { (&raw mut BOOT_RECORD).cast::<BootRecord>().write_volatile(record) };
+}
 
 fn wall_us() -> u64 {
     SystemTime::now()
@@ -297,6 +311,7 @@ pub fn boot_info() -> BootInfo {
         reset_reason: reason,
         reset_name,
         reset_class,
+        prior_record: unsafe { (&raw const BOOT_RECORD).cast::<BootRecord>().read_volatile() },
         wake_source: wake_cause_name(cause),
         deep_wake,
     }
