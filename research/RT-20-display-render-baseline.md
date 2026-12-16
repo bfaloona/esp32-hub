@@ -131,6 +131,7 @@ The test is a scripted drag in the `frame-test` build. It stands in for the touc
 - A shorter period lowers the worst case by 16 to 21 ms. The average moved in one boot of two. The two Read page boots at 33 ms differ by 13 ms, so where the read timer stands against the finger matters as much as the period.
 - The period is not kept shorter. One frame takes 45 ms, and LVGL reads the input once between two frames whatever the period. With no finger on the screen, a shorter period wakes the main loop two or three times as often, which works against the idle savings of RT-17 (display board power). The owner can decide after a finger drag.
 - The simulator's scripted drag (`--drag-test`) runs the same UI: press to scroll begin 117 ms, of which 100 ms is its script's rest, and the slowest LVGL handler call 41 ms. It proves the drag path, not board timing.
+- A limit of these runs: the script put the finger down every 1370 ms. That is a multiple of 10 ms, so at a 10 ms read period all ten drags of a boot met the read timer at one point of its cycle, and at 33 ms they fell in two bands of it. This can explain the difference between the two boots at 33 ms. The script's period is 1373 ms now, which spreads the ten drags over the cycle at 10, 16 and 33 ms. The table was not run again with it.
 - The stand-in skips the touch controller, its interrupt line and the I2C read. The read itself takes 0.04 ms in the timer above, so the I2C time is not in these figures.
 
 ## Memory
@@ -186,5 +187,6 @@ Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redr
 - OPEN-3: a finger drag on the TrueType page. The scripted drag does not show how the scroll feels at 14 frames a second.
 - OPEN-4: the touch read period with a finger, and the wake count of the idle loop at each period.
 - OPEN-5: the wake times of a normal build after this work. Only the power test build ran.
+- OPEN-6: the touch read period table with the new drag period of 1373 ms, and the checks on the board of the review fixes in the frame test code (the frame run now waits for the TrueType page's first complete draw; a run without a font file stops with an error line). The simulator ran both runs in the right order.
 
 The tuning items that this run left out (compiler and cache trials, a second draw unit, direct mode, an async flush) are in the owner's list for a later goal.
