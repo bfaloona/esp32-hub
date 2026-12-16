@@ -287,8 +287,12 @@ pub fn show_page(index: usize) {
         let t0 = now_us();
         #[cfg(feature = "frame-test")]
         if index == TTF_PAGE {
+            // Built in steps; its line comes when the last step is done.
             build_ttf(FRAME_RUN == "ttf-mixed");
+        } else {
+            FIRST_SHOW.set(Some((index, t0, now_us() - t0)));
         }
+        #[cfg(not(feature = "frame-test"))]
         FIRST_SHOW.set(Some((index, t0, now_us() - t0)));
     }
     with_ui(|ui| {
@@ -575,16 +579,99 @@ fn text_box(
         }
     }
 
-    for para in text.split(|&c| c == 0).filter(|p| !p.is_empty()) {
+    add_paragraphs(
+        &mut b,
+        text.split(|&c| c == 0).filter(|p| !p.is_empty()),
+        font,
+    );
+    box_ptr
+}
+
+/// One label for each paragraph. A paragraph's bytes end in a NUL (the one
+/// that `split` removed), so its pointer is a valid C string.
+fn add_paragraphs(
+    b: &mut Wdg,
+    paragraphs: impl Iterator<Item = &'static [u8]>,
+    font: &'static sys::lv_font_t,
+) {
+    for para in paragraphs {
         let mut l = Label::new();
-        l.set_parent(&mut b);
+        l.set_parent(b);
         l.set_width(950);
         l.set_style_text_font(font, 0);
-        // The text ends in the NUL that split() removed, so the pointer is a valid C string.
         unsafe { sys::lv_label_set_text_static(l.raw_mut(), para.as_ptr().cast()) };
         Label::leak(l);
     }
-    box_ptr
+}
+
+/// The TrueType page while it is built.
+#[cfg(feature = "frame-test")]
+struct TtfBuild {
+    paragraphs: Vec<&'static [u8]>,
+    next: usize,
+    font: &'static sys::lv_font_t,
+    /// When the page was asked for.
+    asked_us: i64,
+    /// The time inside the build steps, and the longest step.
+    build_us: i64,
+    longest_us: i64,
+}
+
+#[cfg(feature = "frame-test")]
+thread_local! {
+    static TTF_BUILD: RefCell<Option<TtfBuild>> = const { RefCell::new(None) };
+    static TTF_READY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Paragraphs for each build step of the TrueType page. LVGL lays a label's
+/// text out when the label gets it, and with a TrueType font the whole text
+/// in one step took more than the 5 s that the base's watchdog allows.
+#[cfg(feature = "frame-test")]
+const TTF_STEP_PARAGRAPHS: usize = 2;
+
+#[cfg(feature = "frame-test")]
+unsafe extern "C" fn ttf_build_step(t: *mut sys::lv_timer_t) {
+    let t0 = now_us();
+    let (mut b, range, font) = TTF_BUILD.with_borrow(|build| {
+        let build = build.as_ref().expect("no TrueType build");
+        let end = (build.next + TTF_STEP_PARAGRAPHS).min(build.paragraphs.len());
+        (
+            Wdg::from_ptr(with_ui(|ui| ui.ttf_box)),
+            build.paragraphs[build.next..end].to_vec(),
+            build.font,
+        )
+    });
+    add_paragraphs(&mut b, range.iter().copied(), font);
+    let took = now_us() - t0;
+    let done = TTF_BUILD.with_borrow_mut(|build| {
+        let build = build.as_mut().unwrap();
+        build.next += range.len();
+        build.build_us += took;
+        build.longest_us = build.longest_us.max(took);
+        build.next >= build.paragraphs.len()
+    });
+    if done {
+        unsafe { sys::lv_timer_delete(t) };
+        let build = TTF_BUILD.take().unwrap();
+        // LVGL lays the new labels out at the start of its next refresh, so
+        // the refresh time less the render time is the layout.
+        let (_, refreshes, refresh_us, _) = REFR.get();
+        let render = RUN.get();
+        log::info!(
+            target: "perf",
+            "page TrueType built: {} paragraphs in steps of {TTF_STEP_PARAGRAPHS}, {} ms after the request: {} ms in the steps (longest {} ms), {} ms in {refreshes} refreshes, of which {} ms in {} renders",
+            build.paragraphs.len(),
+            (now_us() - build.asked_us) / 1000,
+            build.build_us / 1000,
+            build.longest_us / 1000,
+            refresh_us / 1000,
+            render.total_us / 1000,
+            render.frames
+        );
+        // The line with the first draw of the whole page follows.
+        FIRST_SHOW.set(Some((TTF_PAGE, build.asked_us, build.build_us)));
+        TTF_READY.set(true);
+    }
 }
 
 /// Builds the TrueType page: the Read page's box and text in the font set's
@@ -612,8 +699,19 @@ fn build_ttf(mixed: bool) {
         f20(),
     );
     note.set_pos(20, 22);
-    let b = text_box(&mut page, text, font);
+    let b = text_box(&mut page, &[], font);
     with_ui(|ui| ui.ttf_box = b);
+    RUN.set(FrameStats::default());
+    REFR.set((0, 0, 0, 0));
+    TTF_BUILD.set(Some(TtfBuild {
+        paragraphs: text.split(|&c| c == 0).filter(|p| !p.is_empty()).collect(),
+        next: 0,
+        font,
+        asked_us: now_us(),
+        build_us: 0,
+        longest_us: 0,
+    }));
+    unsafe { sys::lv_timer_create(Some(ttf_build_step), 1, ptr::null_mut()) };
 }
 
 /// The reading text with a line in another script after each sentence group:
@@ -674,6 +772,10 @@ unsafe extern "C" fn boot_run(t: *mut sys::lv_timer_t) {
             READ_PAGE
         });
         unsafe { sys::lv_timer_set_period(t, 1000) };
+        return;
+    }
+    if FRAME_RUN.starts_with("ttf") && !TTF_READY.get() {
+        // Still building: look again in 1 s.
         return;
     }
     done();
