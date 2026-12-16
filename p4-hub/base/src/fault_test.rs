@@ -47,12 +47,14 @@ pub enum Fault {
     /// wake the board, then on the first boot `SLEEP DEEP`. Build with a short
     /// `P4_SLEEP_MAX_S`.
     LinkSleep,
-    /// The font blob ends inside its table.
+    /// The font file ends at half the length its header gives.
     FontCut,
-    /// The font blob's count is far too large.
-    FontCount,
-    /// The first font's offset points past the end of the blob.
-    FontOffset,
+    /// One byte of the last font is changed.
+    FontCrc,
+    /// The font file has format version 1.
+    FontVersion,
+    /// The header gives a length far past the end of the partition.
+    FontLength,
     /// One kind of reset on each boot: a panic, then a watchdog timeout, then
     /// a restart. Shows what the boot record keeps over each.
     Resets,
@@ -102,10 +104,12 @@ const fn pick(name: &str) -> Fault {
         Fault::LinkSleep
     } else if same(name, "font-cut") {
         Fault::FontCut
-    } else if same(name, "font-count") {
-        Fault::FontCount
-    } else if same(name, "font-offset") {
-        Fault::FontOffset
+    } else if same(name, "font-crc") {
+        Fault::FontCrc
+    } else if same(name, "font-version") {
+        Fault::FontVersion
+    } else if same(name, "font-length") {
+        Fault::FontLength
     } else if same(name, "resets") {
         Fault::Resets
     } else if same(name, "none") {
@@ -141,21 +145,33 @@ impl Fault {
     }
 }
 
-/// The font blob with this build's fault in it, or as it is.
+/// The font file with this build's fault in it, or as it is.
 pub fn corrupt(fault: Fault, blob: &'static [u8]) -> &'static [u8] {
-    // The header and the start of the table, copied so that it can change.
+    if blob.len() < 12 {
+        return blob;
+    }
+    // The length the header gives, held inside the bytes that are there.
+    let stated = u32::from_le_bytes([blob[8], blob[9], blob[10], blob[11]]) as usize;
+    let file = &blob[..stated.min(blob.len())];
+    // The header, copied so that it can change.
     let head = || blob[..blob.len().min(64)].to_vec();
     match fault {
-        Fault::FontCut => &blob[..blob.len().min(20)],
-        Fault::FontCount if blob.len() >= 8 => {
-            let mut bytes = head();
-            bytes[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        Fault::FontCut => &file[..file.len() / 2],
+        Fault::FontCrc => {
+            let mut bytes = file.to_vec();
+            if let Some(last) = bytes.last_mut() {
+                *last ^= 0x80;
+            }
             bytes.leak()
         }
-        Fault::FontOffset if blob.len() >= 12 => {
+        Fault::FontVersion => {
             let mut bytes = head();
             bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
-            bytes[8..12].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+            bytes.leak()
+        }
+        Fault::FontLength => {
+            let mut bytes = head();
+            bytes[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
             bytes.leak()
         }
         _ => blob,
@@ -247,18 +263,32 @@ mod tests {
         let good: &'static [u8] =
             pack(&[("latin", &[0, 1, 0, 0, 9, 9]), ("cjk", b"OTTO..")]).leak();
         assert!(FontBlob::parse(corrupt(Fault::None, good)).is_ok());
-        assert_eq!(
-            FontBlob::parse(corrupt(Fault::FontCut, good)).err(),
-            Some(FontError::Table(2))
-        );
-        assert_eq!(
-            FontBlob::parse(corrupt(Fault::FontCount, good)).err(),
-            Some(FontError::Count(u32::MAX))
-        );
-        assert_eq!(
-            FontBlob::parse(corrupt(Fault::FontOffset, good)).err(),
-            Some(FontError::Range { index: 0 })
-        );
+        // With an erased partition after the file, as on the board.
+        let mut long = good.to_vec();
+        long.extend_from_slice(&[0xFF; 256]);
+        let long: &'static [u8] = long.leak();
+        for blob in [good, long] {
+            let have = blob.len() as u32;
+            assert!(matches!(
+                FontBlob::parse(corrupt(Fault::FontCut, blob)).err(),
+                Some(FontError::Length { .. })
+            ));
+            assert!(matches!(
+                FontBlob::parse(corrupt(Fault::FontCrc, blob)).err(),
+                Some(FontError::Checksum { .. })
+            ));
+            assert_eq!(
+                FontBlob::parse(corrupt(Fault::FontVersion, blob)).err(),
+                Some(FontError::Version(1))
+            );
+            assert_eq!(
+                FontBlob::parse(corrupt(Fault::FontLength, blob)).err(),
+                Some(FontError::Length {
+                    stated: u32::MAX,
+                    have: have.min(64)
+                })
+            );
+        }
     }
 
     #[test]

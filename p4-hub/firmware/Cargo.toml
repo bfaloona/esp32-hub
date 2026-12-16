@@ -16,8 +16,11 @@ harness = false
 # firmware stands alone.
 link = ["p4-hub-base/link"]
 # A test that steps through the power states on a timer. Its first step is a
-# self-test of the link.
-power-test = ["link", "p4-hub-base/power-test"]
+# self-test of the link. Its timing relies on the frame time run at start.
+power-test = ["link", "p4-hub-base/power-test", "frame-test"]
+# The frame time run: the demo opens its Read page 3 s after start and scrolls
+# it for 5 s, then logs `perf: autoscroll done`. Off in a normal build.
+frame-test = ["p4-hub-demo/boot-autoscroll", "p4-hub-base/frame-test"]
 # A test that makes one fault on purpose. P4_FAULT=name at build time picks it.
 # With `link`, the sleep faults also go through the link's commands.
 fault-test = ["p4-hub-base/fault-test"]

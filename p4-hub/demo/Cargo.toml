@@ -8,6 +8,11 @@ publish = false
 # Own workspace: keeps this crate out of the esp32-hub Cargo workspace.
 [workspace]
 
+[features]
+# Open the Read page 3 s after start and run the auto-scroll once, so a frame
+# time run needs no finger. Off in a normal build.
+boot-autoscroll = []
+
 [dependencies]
 log = "0.4"
 # The crate that builds the app picks the LVGL features (allocator, critical section).

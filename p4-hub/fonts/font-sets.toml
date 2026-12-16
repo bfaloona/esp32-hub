@@ -1,0 +1,52 @@
+# The scripts the font tools know, and the named font sets a build can pick.
+#
+# build_fonts.py packs one set into one font file, fonts-NAME.bin.
+# fetch.sh downloads each source file at its pinned commit and checks its hash.
+# To add a set, add a line under [sets]. To add a script, add a [scripts.NAME]
+# table; the name is at most 16 bytes long.
+
+[sets]
+# Scripts in fallback order: a character is drawn with the first font that has it.
+# The default set: a full Latin font, one right-to-left script, emoji.
+default = ["latin", "hebrew", "emoji"]
+# Every script the tools know.
+all = ["latin", "hebrew", "arabic", "devanagari", "cjk", "emoji"]
+
+[scripts.latin]
+covers = "Latin, Latin Extended, Greek, Cyrillic"
+file = "NotoSans-Regular.ttf"
+url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/0e03236297f1d4827976821753e93efc2bce365a/fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf"
+sha256 = "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823"
+
+[scripts.hebrew]
+covers = "Hebrew"
+file = "NotoSansHebrew-Regular.ttf"
+url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/0e03236297f1d4827976821753e93efc2bce365a/fonts/NotoSansHebrew/hinted/ttf/NotoSansHebrew-Regular.ttf"
+sha256 = "cdefaf8efd47045f6820928eba84db5bed7557539328952b5f828315485e02ee"
+
+[scripts.arabic]
+covers = "Arabic"
+file = "NotoSansArabic-Regular.ttf"
+url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/0e03236297f1d4827976821753e93efc2bce365a/fonts/NotoSansArabic/hinted/ttf/NotoSansArabic-Regular.ttf"
+sha256 = "bdff3e5659d67e67def05b33f749683b9376ae819d65d3dd62ac4640b3aaef48"
+
+[scripts.devanagari]
+covers = "Devanagari"
+file = "NotoSansDevanagari-Regular.ttf"
+url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/0e03236297f1d4827976821753e93efc2bce365a/fonts/NotoSansDevanagari/hinted/ttf/NotoSansDevanagari-Regular.ttf"
+sha256 = "4e3c66638958c3e2ab5d37f47a8deb89fffeb7be9985c665a519bbc7ba762313"
+
+[scripts.cjk]
+covers = "Chinese, the 3,755 most common characters (GB2312 level 1)"
+file = "NotoSansSC-Regular.otf"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf"
+sha256 = "faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9"
+# The whole font is 8 MB. build_fonts.py cuts it to this list of characters.
+subset = "gb2312-level-1"
+
+[scripts.emoji]
+covers = "Emoji and symbols, the main blocks"
+file = "NotoEmoji.ttf"
+url = "https://raw.githubusercontent.com/google/fonts/214da10a99e5a6d390cb7465c4bd217f4d3f41ce/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf"
+sha256 = "de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551"
+subset = "emoji-main"

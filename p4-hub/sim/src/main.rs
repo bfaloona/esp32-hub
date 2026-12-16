@@ -5,7 +5,8 @@
 //!   p4-hub-sim                 open a window; the mouse is the finger
 //!   p4-hub-sim --shots DIR     write one PNG per page to DIR and exit
 //!   p4-hub-sim --drag-test     time a scripted drag on the Read page
-//! Fonts for the Scripts page come from `p4-hub/fonts/fonts.bin` (see ../README.md).
+//!   --font-set NAME            with any of the above: the font set to load (default: default)
+//! Fonts for the Scripts page come from `p4-hub/fonts/fonts-NAME.bin` (see ../README.md).
 
 use p4_hub_base::app::{App, Base};
 use p4_hub_base::board::BOARD;
@@ -99,11 +100,13 @@ impl log::Log for StderrLogger {
     fn flush(&self) {}
 }
 
-fn fonts() -> Option<FontBlob> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../fonts/fonts.bin");
-    let bytes = std::fs::read(path).ok()?;
+fn fonts(set: &str) -> Option<FontBlob> {
+    let path = format!("{}/../fonts/fonts-{set}.bin", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(&path)
+        .inspect_err(|why| eprintln!("no font file {path}: {why}"))
+        .ok()?;
     FontBlob::parse(Box::leak(bytes.into_boxed_slice()))
-        .inspect_err(|why| eprintln!("font blob refused: {why}"))
+        .inspect_err(|why| eprintln!("font file {path} refused: {why}"))
         .ok()
 }
 
@@ -147,7 +150,13 @@ fn main() {
     let input = Input::default();
     let _touch = input.register();
 
-    let base = Rc::new(SimBase { fonts: fonts() });
+    let font_set = args
+        .iter()
+        .position(|a| a == "--font-set")
+        .map_or("default", |i| args[i + 1].as_str());
+    let base = Rc::new(SimBase {
+        fonts: fonts(font_set),
+    });
     ui::Demo::new("esp32-hub (Rust, lv_bevy_ecs, simulator)").build(base);
 
     if args.iter().any(|a| a == "--drag-test") {

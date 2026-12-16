@@ -23,6 +23,8 @@ link = ["dep:hub-link"]
 # A test mode that steps through the power states on a timer. Its first step
 # is a self-test of the link.
 power-test = ["link"]
+# Only names the build in the boot log: the app runs a frame time test at start.
+frame-test = []
 # A test mode that makes one fault on purpose, picked at build time with
 # P4_FAULT.
 fault-test = []

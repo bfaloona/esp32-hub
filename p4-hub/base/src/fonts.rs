@@ -1,36 +1,62 @@
-//! The font blob: TrueType fonts by name, packed into one file by
+//! The font file: TrueType fonts by script name, packed into one file by
 //! `p4-hub/fonts/build_fonts.py`. The platform layer supplies the bytes.
 //!
 //! The bytes come from flash and may be anything: an empty partition, a file
-//! cut short, or another image. The parser checks every number before it uses
-//! it, and the board runs without the flash fonts when a check fails.
+//! cut short, an older format, or another image. The parser checks the version,
+//! the length, the checksum and every number before it uses a font, and the
+//! board runs without the flash fonts when a check fails.
+//!
+//! Format 2, numbers little-endian:
+//!
+//! | Offset | Field |
+//! |---|---|
+//! | 0 | magic "P4FT" |
+//! | 4 | u32 format version (2) |
+//! | 8 | u32 length of the whole file |
+//! | 12 | u32 CRC-32 (as zlib) of the bytes from offset 16 to the end |
+//! | 16 | u32 font count |
+//! | 20 | 16-byte name of the font set, padded with zeros |
+//! | 36 | one entry for each font: u32 offset, u32 length, 16-byte script name |
+//! | | the font files, each padded to 4 bytes |
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
 const MAGIC: &[u8; 4] = b"P4FT";
-/// The magic and the font count.
-const HEADER_LEN: u64 = 8;
+/// The format this parser reads. `build_fonts.py` writes the same number.
+pub const FORMAT_VERSION: u32 = 2;
+/// The magic, the version, the length, the checksum, the count, the set name.
+const HEADER_LEN: u64 = 36;
+/// The checksum covers the file from here on.
+const CHECKED_FROM: usize = 16;
 /// One table entry: u32 offset, u32 length, 16-byte name.
 const ENTRY_LEN: u64 = 24;
-/// More fonts than any build packs. A larger count is a corrupt blob.
+const NAME_LEN: usize = 16;
+/// More fonts than any build packs. A larger count is a corrupt file.
 const MAX_FONTS: u64 = 64;
 /// The first bytes of a TrueType or OpenType file.
 const FONT_TAGS: [&[u8; 4]; 4] = [&[0, 1, 0, 0], b"OTTO", b"true", b"ttcf"];
 
-/// Why a blob was refused.
+/// Why a font file was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontError {
     /// Shorter than the header.
     TooShort,
     /// The first four bytes are not "P4FT".
     Magic,
+    /// Another format version than `FORMAT_VERSION`.
+    Version(u32),
+    /// The length in the header is shorter than the header, or longer than
+    /// the bytes that are there.
+    Length { stated: u32, have: u32 },
+    /// The bytes do not give the checksum in the header.
+    Checksum { stated: u32, found: u32 },
     /// The count is 0 or above `MAX_FONTS`.
     Count(u32),
-    /// The table of `count` entries does not fit in the blob.
+    /// The table of `count` entries does not fit in the file.
     Table(u32),
-    /// Font `index` lies outside the blob or inside the table.
+    /// Font `index` lies outside the file or inside the table.
     Range { index: u32 },
     /// Font `index` does not start like a TrueType or OpenType file.
     NotAFont { index: u32 },
@@ -41,25 +67,101 @@ impl fmt::Display for FontError {
         match self {
             FontError::TooShort => f.write_str("shorter than the header"),
             FontError::Magic => f.write_str("no P4FT magic"),
+            FontError::Version(n) => {
+                write!(
+                    f,
+                    "format version {n}, this firmware reads {FORMAT_VERSION}"
+                )
+            }
+            FontError::Length { stated, have } => {
+                write!(f, "the header gives {stated} bytes, {have} are there")
+            }
+            FontError::Checksum { stated, found } => {
+                write!(f, "checksum {found:08x}, the header gives {stated:08x}")
+            }
             FontError::Count(n) => write!(f, "font count {n} is not 1 to {MAX_FONTS}"),
             FontError::Table(n) => write!(f, "the table of {n} fonts does not fit"),
-            FontError::Range { index } => write!(f, "font {index} lies outside the blob"),
+            FontError::Range { index } => write!(f, "font {index} lies outside the file"),
             FontError::NotAFont { index } => write!(f, "font {index} is not a TrueType file"),
         }
     }
 }
 
-/// TrueType fonts by name.
-pub struct FontBlob(pub Vec<(String, &'static [u8])>);
+/// CRC-32 as zlib computes it, eight bytes in one step. The font file is
+/// megabytes long and the check runs at every boot, so one byte in one step
+/// was too slow.
+const CRC_TABLES: [[u32; 256]; 8] = {
+    let mut tables = [[0u32; 256]; 8];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+            bit += 1;
+        }
+        tables[0][i] = c;
+        i += 1;
+    }
+    let mut t = 1;
+    while t < 8 {
+        let mut i = 0;
+        while i < 256 {
+            let prev = tables[t - 1][i];
+            tables[t][i] = (prev >> 8) ^ tables[0][(prev & 0xFF) as usize];
+            i += 1;
+        }
+        t += 1;
+    }
+    tables
+};
+
+/// CRC-32 of `bytes`, the same value as Python's `zlib.crc32`.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let t = &CRC_TABLES;
+    let mut crc = !0u32;
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for c in chunks {
+        let lo = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) ^ crc;
+        let hi = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
+        crc = t[7][(lo & 0xFF) as usize]
+            ^ t[6][((lo >> 8) & 0xFF) as usize]
+            ^ t[5][((lo >> 16) & 0xFF) as usize]
+            ^ t[4][(lo >> 24) as usize]
+            ^ t[3][(hi & 0xFF) as usize]
+            ^ t[2][((hi >> 8) & 0xFF) as usize]
+            ^ t[1][((hi >> 16) & 0xFF) as usize]
+            ^ t[0][(hi >> 24) as usize];
+    }
+    for &b in rest {
+        crc = t[0][((crc ^ u32::from(b)) & 0xFF) as usize] ^ (crc >> 8);
+    }
+    !crc
+}
+
+fn name_at(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .trim_end_matches('\0')
+        .to_string()
+}
+
+/// The fonts of one font set, by script name, in fallback order.
+pub struct FontBlob {
+    set: String,
+    fonts: Vec<(String, &'static [u8])>,
+}
 
 impl FontBlob {
-    /// Parses the "P4FT" blob: u32 count, then (u32 offset, u32 size, 16-byte
-    /// name) each, then the font files. Numbers are little-endian.
+    /// Checks and reads a font file. `blob` may be longer than the file: a
+    /// flash partition has erased bytes after it.
     pub fn parse(blob: &'static [u8]) -> Result<Self, FontError> {
         // All sums are in u64: the fields are u32, and `usize` is 32 bits on
         // the board, where a sum of two of them can wrap.
-        let total = blob.len() as u64;
-        if total < HEADER_LEN {
+        if (blob.len() as u64) < HEADER_LEN {
             return Err(FontError::TooShort);
         }
         if &blob[..4] != MAGIC {
@@ -67,7 +169,27 @@ impl FontBlob {
         }
         let u32_at =
             |i: usize| u32::from_le_bytes([blob[i], blob[i + 1], blob[i + 2], blob[i + 3]]);
-        let count = u32_at(4);
+        let version = u32_at(4);
+        if version != FORMAT_VERSION {
+            return Err(FontError::Version(version));
+        }
+        let stated = u32_at(8);
+        let total = u64::from(stated);
+        if total < HEADER_LEN || total > blob.len() as u64 {
+            return Err(FontError::Length {
+                stated,
+                have: blob.len().min(u32::MAX as usize) as u32,
+            });
+        }
+        // Inside the slice, so the cast cannot cut.
+        let blob = &blob[..total as usize];
+        let (stated, found) = (u32_at(12), crc32(&blob[CHECKED_FROM..]));
+        if stated != found {
+            return Err(FontError::Checksum { stated, found });
+        }
+        // The checksum proves the bytes are the ones the build tool wrote. The
+        // checks below guard against a tool that wrote a wrong table.
+        let count = u32_at(16);
         if count == 0 || u64::from(count) > MAX_FONTS {
             return Err(FontError::Count(count));
         }
@@ -77,7 +199,7 @@ impl FontBlob {
         }
         let mut fonts = Vec::new();
         for index in 0..count {
-            // Inside the table, so inside the blob: the casts cannot cut.
+            // Inside the table, so inside the file: the casts cannot cut.
             let entry = (HEADER_LEN + u64::from(index) * ENTRY_LEN) as usize;
             let (off, len) = (u64::from(u32_at(entry)), u64::from(u32_at(entry + 4)));
             if off < table_end || len < 4 || off + len > total {
@@ -87,12 +209,27 @@ impl FontBlob {
             if !FONT_TAGS.iter().any(|tag| font[..4] == tag[..]) {
                 return Err(FontError::NotAFont { index });
             }
-            let name = String::from_utf8_lossy(&blob[entry + 8..entry + 24])
-                .trim_end_matches('\0')
-                .to_string();
-            fonts.push((name, font));
+            fonts.push((name_at(&blob[entry + 8..entry + 8 + NAME_LEN]), font));
         }
-        Ok(FontBlob(fonts))
+        Ok(FontBlob {
+            set: name_at(&blob[20..20 + NAME_LEN]),
+            fonts,
+        })
+    }
+
+    /// The name of the font set that the build tool packed.
+    pub fn set(&self) -> &str {
+        &self.set
+    }
+
+    /// Each script's name and font file, in fallback order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &'static [u8])> {
+        self.fonts.iter().map(|(name, font)| (name.as_str(), *font))
+    }
+
+    /// True: the font file carries a font for this script.
+    pub fn has(&self, script: &str) -> bool {
+        self.fonts.iter().any(|(name, _)| name == script)
     }
 }
 
@@ -102,16 +239,21 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// A blob with the given fonts, as `build_fonts.py` packs it.
+    /// A font file with the given fonts, as `build_fonts.py` packs it.
     pub(crate) fn pack(fonts: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = vec![];
         out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        out.extend_from_slice(&[0; 8]); // length and checksum, set by `seal`
         out.extend_from_slice(&(fonts.len() as u32).to_le_bytes());
-        let mut offset = 8 + 24 * fonts.len();
+        let mut set = [0u8; NAME_LEN];
+        set[..4].copy_from_slice(b"test");
+        out.extend_from_slice(&set);
+        let mut offset = HEADER_LEN as usize + ENTRY_LEN as usize * fonts.len();
         for (name, data) in fonts {
             out.extend_from_slice(&(offset as u32).to_le_bytes());
             out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            let mut field = [0u8; 16];
+            let mut field = [0u8; NAME_LEN];
             field[..name.len()].copy_from_slice(name.as_bytes());
             out.extend_from_slice(&field);
             offset += data.len();
@@ -119,11 +261,23 @@ pub(crate) mod tests {
         for (_, data) in fonts {
             out.extend_from_slice(data);
         }
+        seal(&mut out);
         out
+    }
+
+    /// Write the length and the checksum that fit the bytes.
+    pub(crate) fn seal(blob: &mut [u8]) {
+        let len = blob.len() as u32;
+        put_u32(blob, 8, len);
+        let crc = crc32(&blob[CHECKED_FROM..]);
+        put_u32(blob, 12, crc);
     }
 
     const TTF: &[u8] = &[0, 1, 0, 0, 0xAA, 0xBB, 0xCC, 0xDD];
     const OTF: &[u8] = b"OTTO-and-more";
+    /// The first entry of the table.
+    const ENTRY_0: usize = HEADER_LEN as usize;
+    const ENTRY_1: usize = ENTRY_0 + ENTRY_LEN as usize;
 
     fn good() -> Vec<u8> {
         pack(&[("latin", TTF), ("cjk", OTF)])
@@ -137,19 +291,41 @@ pub(crate) mod tests {
         blob[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
 
-    #[test]
-    fn a_good_blob_gives_each_font_by_name() {
-        let fonts = parse(good()).unwrap().0;
-        assert_eq!(fonts.len(), 2);
-        assert_eq!((fonts[0].0.as_str(), fonts[0].1), ("latin", TTF));
-        assert_eq!((fonts[1].0.as_str(), fonts[1].1), ("cjk", OTF));
+    /// A good file with one field changed and the checksum made to fit, as
+    /// a build tool with a fault would write it.
+    fn sealed_with(at: usize, value: u32) -> Vec<u8> {
+        let mut blob = good();
+        put_u32(&mut blob, at, value);
+        seal(&mut blob);
+        blob
     }
 
     #[test]
-    fn a_good_blob_with_an_erased_partition_after_it_parses() {
+    fn crc32_gives_the_zlib_values() {
+        assert_eq!(crc32(b""), 0);
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        // Longer than one 8-byte step, with a rest.
+        assert_eq!(
+            crc32(b"The quick brown fox jumps over the lazy dog"),
+            0x414F_A339
+        );
+    }
+
+    #[test]
+    fn a_good_file_gives_each_font_by_script_and_the_set_name() {
+        let fonts = parse(good()).unwrap();
+        assert_eq!(fonts.set(), "test");
+        let list: Vec<_> = fonts.iter().collect();
+        assert_eq!(list, [("latin", TTF), ("cjk", OTF)]);
+        assert!(fonts.has("cjk"));
+        assert!(!fonts.has("arabic"));
+    }
+
+    #[test]
+    fn a_good_file_with_an_erased_partition_after_it_parses() {
         let mut blob = good();
         blob.extend_from_slice(&[0xFF; 4096]);
-        assert_eq!(parse(blob).unwrap().0.len(), 2);
+        assert_eq!(parse(blob).unwrap().iter().count(), 2);
     }
 
     #[test]
@@ -163,12 +339,75 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_blob_cut_short_is_refused_at_every_length() {
+    fn a_file_cut_short_is_refused_at_every_length() {
         let blob = good();
         for len in 0..blob.len() {
             let cut = blob[..len].to_vec();
-            assert!(parse(cut).is_err(), "cut to {len} bytes");
+            let want_length_error = len >= HEADER_LEN as usize;
+            match parse(cut).err() {
+                Some(FontError::Length { stated, have }) => {
+                    assert!(want_length_error, "cut to {len} bytes");
+                    assert_eq!((stated, have), (blob.len() as u32, len as u32));
+                }
+                Some(FontError::TooShort) => assert!(!want_length_error, "cut to {len} bytes"),
+                other => panic!("cut to {len} bytes: {other:?}"),
+            }
         }
+    }
+
+    #[test]
+    fn a_changed_byte_is_refused_wherever_it_is() {
+        let good = good();
+        for at in 0..good.len() {
+            let mut blob = good.clone();
+            blob[at] ^= 0x04;
+            assert!(parse(blob).is_err(), "byte {at} changed");
+        }
+        // A byte in a font: only the checksum can catch it.
+        let mut blob = good.clone();
+        let last = blob.len() - 1;
+        blob[last] ^= 0x80;
+        assert!(matches!(
+            parse(blob).err(),
+            Some(FontError::Checksum { .. })
+        ));
+    }
+
+    #[test]
+    fn another_format_version_is_refused() {
+        for version in [0, 1, 3, u32::MAX] {
+            assert_eq!(
+                parse(sealed_with(4, version)).err(),
+                Some(FontError::Version(version))
+            );
+        }
+        // A file of format 1 has its font count where the version is now.
+        let mut old = vec![];
+        old.extend_from_slice(b"P4FT");
+        old.extend_from_slice(&6u32.to_le_bytes());
+        old.extend_from_slice(&[0; 200]);
+        assert_eq!(parse(old).err(), Some(FontError::Version(6)));
+    }
+
+    #[test]
+    fn a_wrong_length_is_refused() {
+        let len = good().len() as u32;
+        for stated in [0, HEADER_LEN as u32 - 1, len + 1, u32::MAX] {
+            let mut blob = good();
+            put_u32(&mut blob, 8, stated);
+            assert_eq!(
+                parse(blob).err(),
+                Some(FontError::Length { stated, have: len }),
+                "stated {stated}"
+            );
+        }
+        // Shorter than the file but inside it: the checksum does not fit.
+        let mut blob = good();
+        put_u32(&mut blob, 8, len - 1);
+        assert!(matches!(
+            parse(blob).err(),
+            Some(FontError::Checksum { .. })
+        ));
     }
 
     #[test]
@@ -180,9 +419,11 @@ pub(crate) mod tests {
             (65, FontError::Count(65)),
             (u32::MAX, FontError::Count(u32::MAX)),
         ] {
-            let mut blob = good();
-            put_u32(&mut blob, 4, count);
-            assert_eq!(parse(blob).err(), Some(want), "count {count}");
+            assert_eq!(
+                parse(sealed_with(16, count)).err(),
+                Some(want),
+                "count {count}"
+            );
         }
     }
 
@@ -198,10 +439,8 @@ pub(crate) mod tests {
             (4, u32::MAX),
             (4, 0),
         ] {
-            let mut blob = good();
-            put_u32(&mut blob, 8 + 24 + at, value);
             assert_eq!(
-                parse(blob).err(),
+                parse(sealed_with(ENTRY_1 + at, value)).err(),
                 Some(FontError::Range { index: 1 }),
                 "field {at} = {value:#x}"
             );
@@ -210,18 +449,20 @@ pub(crate) mod tests {
 
     #[test]
     fn an_offset_and_a_length_that_wrap_in_32_bits_are_refused() {
-        // 0xFFFF_FFF0 + 0x20 is 0x10 in 32-bit arithmetic: inside the blob.
+        // 0xFFFF_FFF0 + 0x20 is 0x10 in 32-bit arithmetic: inside the file.
         let mut blob = good();
-        put_u32(&mut blob, 8, 0xFFFF_FFF0);
-        put_u32(&mut blob, 12, 0x20);
+        put_u32(&mut blob, ENTRY_0, 0xFFFF_FFF0);
+        put_u32(&mut blob, ENTRY_0 + 4, 0x20);
+        seal(&mut blob);
         assert_eq!(parse(blob).err(), Some(FontError::Range { index: 0 }));
     }
 
     #[test]
     fn an_offset_into_the_table_is_refused() {
-        let mut blob = good();
-        put_u32(&mut blob, 8, 8);
-        assert_eq!(parse(blob).err(), Some(FontError::Range { index: 0 }));
+        assert_eq!(
+            parse(sealed_with(ENTRY_0, HEADER_LEN as u32)).err(),
+            Some(FontError::Range { index: 0 })
+        );
     }
 
     #[test]

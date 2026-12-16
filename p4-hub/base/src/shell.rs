@@ -70,6 +70,8 @@ fn build_variant() -> String {
     let mut name = String::from("default");
     #[cfg(feature = "link")]
     name.push_str(" +link");
+    #[cfg(feature = "frame-test")]
+    name.push_str(" +frame-test");
     #[cfg(feature = "power-test")]
     name.push_str(" +power-test");
     #[cfg(feature = "fault-test")]
@@ -181,19 +183,39 @@ fn make_fault<P: Sys, H: PowerHw>(
     }
 }
 
-/// Parse the font blob. None, with the reason logged: the board runs without
-/// the flash fonts.
-fn load_fonts(source: FontSource) -> Option<FontBlob> {
+/// Check and read the font file. None, with the reason logged: the board runs
+/// without the flash fonts.
+fn load_fonts<P: Sys>(source: FontSource) -> Option<FontBlob> {
     let Some(bytes) = source.bytes else {
-        log::warn!(target: "ui", "no font blob: {} is not there", source.place);
+        log::warn!(target: "ui", "no font file: the partition {} is not there", source.place);
         return None;
     };
     #[cfg(feature = "fault-test")]
     let bytes = crate::fault_test::corrupt(crate::fault_test::FAULT, bytes);
+    let t0 = P::now_us();
     match FontBlob::parse(bytes) {
-        Ok(fonts) => Some(fonts),
+        Ok(fonts) => {
+            let mut scripts = String::new();
+            let mut total = 0;
+            for (script, font) in fonts.iter() {
+                if !scripts.is_empty() {
+                    scripts.push_str(", ");
+                }
+                scripts.push_str(script);
+                total += font.len();
+            }
+            log::info!(
+                target: "ui",
+                "fonts: set \"{}\" from the partition {}: {scripts} ({} KB, checked in {} ms)",
+                fonts.set(),
+                source.place,
+                total / 1024,
+                (P::now_us() - t0) / 1000
+            );
+            Some(fonts)
+        }
         Err(why) => {
-            log::warn!(target: "ui", "font blob in {} refused: {why}; running without the flash fonts", source.place);
+            log::warn!(target: "ui", "font file in the partition {} refused: {why}; running without the flash fonts", source.place);
             None
         }
     }
@@ -440,7 +462,7 @@ impl<P: Sys> Shell<P> {
         let fonts = if record.skip_optional() {
             None
         } else {
-            load_fonts((hw.fonts)())
+            load_fonts::<P>((hw.fonts)())
         };
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,

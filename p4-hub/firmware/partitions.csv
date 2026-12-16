@@ -1,8 +1,13 @@
-# Name,   Type, SubType, Offset,  Size, Flags
-nvs,      data, nvs,     ,        0x4000,
-otadata,  data, ota,     ,        0x2000,
-phy_init, data, phy,     ,        0x1000,
-factory,  app,  factory, ,        0x3F0000,
-ota_0,    app,  ota_0,   ,        0x3F0000,
-# Holds the font file (../fonts), not an update image.
-ota_1,    app,  ota_1,   ,        0x3F0000,
+# The flash layout of the 16 MB flash. What each partition is for: ../README.md, "Flash layout".
+# Name,   Type, SubType,   Offset,   Size, Flags
+nvs,      data, nvs,       0x9000,   0x4000,
+otadata,  data, ota,       0xd000,   0x2000,
+phy_init, data, phy,       0xf000,   0x1000,
+# Two app slots for an update path and no factory app: with a blank otadata the
+# bootloader starts ota_0, and that is where a flash over USB writes the app.
+ota_0,    app,  ota_0,     0x10000,  0x400000,
+ota_1,    app,  ota_1,     0x410000, 0x400000,
+# The font file (../fonts). The firmware finds it by this name.
+fonts,    data, undefined, 0x810000, 0x400000,
+# Reserved for files and settings. No file system yet: nothing reads or formats it.
+storage,  data, undefined, 0xc10000, 0x3f0000,

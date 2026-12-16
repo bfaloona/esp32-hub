@@ -14,6 +14,7 @@ pub const BOARD: Board = Board {
     },
     flash_mb: 16,
     psram_mb: 32,
+    fonts_partition: c"fonts",
     // LDO4 feeds the VDDPST_5 pad supply. It stays on for the whole run.
     io_supply: Supply {
         channel: 4,

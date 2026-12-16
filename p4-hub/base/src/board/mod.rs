@@ -20,6 +20,9 @@ pub struct Board {
     /// Sizes the build settings rely on (`sdkconfig.defaults`, `partitions.csv`).
     pub flash_mb: u32,
     pub psram_mb: u32,
+    /// The label of the flash partition that holds the font file. The
+    /// firmware finds the partition by this label, never by an offset.
+    pub fonts_partition: &'static core::ffi::CStr,
     /// The supply of the pad bank that holds the touch bus and the link UART.
     pub io_supply: Supply,
     pub panel: Panel,

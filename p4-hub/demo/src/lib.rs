@@ -213,8 +213,11 @@ fn build(base: Rc<dyn Base>, title: &str) {
         );
         sys::lv_timer_create(Some(stats_tick), 1000, ptr::null_mut());
         // Run the P-3 auto-scroll once after boot, so frame times need no tap.
-        let t = sys::lv_timer_create(Some(boot_autoscroll), 3000, ptr::null_mut());
-        sys::lv_timer_set_repeat_count(t, 1);
+        #[cfg(feature = "boot-autoscroll")]
+        {
+            let t = sys::lv_timer_create(Some(boot_autoscroll), 3000, ptr::null_mut());
+            sys::lv_timer_set_repeat_count(t, 1);
+        }
     }
     log::info!(target: "mem", "after build: {}", base.mem_report());
 }
@@ -484,6 +487,7 @@ fn build_read(page: &mut Wdg) -> (Wdg, *mut sys::lv_obj_t) {
     (status, box_ptr)
 }
 
+#[cfg(feature = "boot-autoscroll")]
 unsafe extern "C" fn boot_autoscroll(_t: *mut sys::lv_timer_t) {
     show_page(1);
     start_autoscroll();
@@ -650,25 +654,34 @@ unsafe extern "C" fn stats_tick(_t: *mut sys::lv_timer_t) {
 
 /// The RT-6 proof P-1 lines, plus the RT-11 TR-5 lines (right to left, mixed,
 /// combining scripts, and a name with U+202E).
-pub const SCRIPT_LINES: [(&str, &str); 11] = [
-    ("English", "The bridge is open again."),
-    ("Accented Latin", "Ça va? Señor Müller, Ångström, Dvořák"),
-    ("Cyrillic", "Мост снова открыт."),
-    ("Chinese", "桥又开通了。"),
-    ("Emoji", "🌉 ✅ 📡 🔋"),
-    ("Hebrew", "הגשר פתוח שוב!"),
-    ("Arabic", "مرحبا بكم 3"),
-    ("Mixed", "Robin: שלום 3 hops"),
-    ("Devanagari", "नमस्ते"),
-    ("Thai (no font)", "สวัสดี"),
-    ("U+202E name", "Eve\u{202E}lived"),
+///
+/// Each line: its name, its text, and the script of the font set it needs. A
+/// line shows only when the board's font file carries that script. The line
+/// with no script shows always: no font set has Thai, so it shows what text in
+/// an absent script looks like.
+pub const SCRIPT_LINES: [(&str, &str, &str); 11] = [
+    ("English", "The bridge is open again.", "latin"),
+    (
+        "Accented Latin",
+        "Ça va? Señor Müller, Ångström, Dvořák",
+        "latin",
+    ),
+    ("Cyrillic", "Мост снова открыт.", "latin"),
+    ("Chinese", "桥又开通了。", "cjk"),
+    ("Emoji", "🌉 ✅ 📡 🔋", "emoji"),
+    ("Hebrew", "הגשר פתוח שוב!", "hebrew"),
+    ("Arabic", "مرحبا بكم 3", "arabic"),
+    ("Mixed", "Robin: שלום 3 hops", "hebrew"),
+    ("Devanagari", "नमस्ते", "devanagari"),
+    ("Thai (no font)", "สวัสดี", ""),
+    ("U+202E name", "Eve\u{202E}lived", "latin"),
 ];
 
 fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
     let Some(fonts) = fonts else {
         let mut l = label(
             page,
-            "No font data found (flash fonts.bin to the ota_1 partition).",
+            "No font file found (see the README: scripts/flash-fonts.sh).",
             f24(),
         );
         l.set_pos(30, 30);
@@ -676,13 +689,10 @@ fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
         return;
     };
 
-    // One TrueType font per script, chained by LVGL's glyph fallback.
-    let order = ["latin", "hebrew", "arabic", "devanagari", "cjk", "emoji"];
+    // One TrueType font per script of the font set, chained by LVGL's glyph
+    // fallback in the set's order.
     let mut chain: Vec<*mut sys::lv_font_t> = Vec::new();
-    for name in order {
-        let Some((_, data)) = fonts.0.iter().find(|(n, _)| n == name) else {
-            continue;
-        };
+    for (name, data) in fonts.iter() {
         let f = unsafe {
             sys::lv_tiny_ttf_create_data_ex(
                 data.as_ptr().cast::<c_void>(),
@@ -709,11 +719,17 @@ fn build_scripts(page: &mut Wdg, fonts: Option<&FontBlob>) {
 
     let mut note = label(
         page,
-        "Noto fonts through Tiny TTF, 28 px, bidi and Arabic forms on",
+        &format!(
+            "Noto fonts through Tiny TTF, 28 px, bidi and Arabic forms on; font set \"{}\"",
+            fonts.set()
+        ),
         f20(),
     );
     note.set_pos(30, 8);
-    for (i, (name, text)) in SCRIPT_LINES.iter().enumerate() {
+    let lines = SCRIPT_LINES
+        .iter()
+        .filter(|(_, _, script)| script.is_empty() || fonts.has(script));
+    for (i, (name, text, _)) in lines.enumerate() {
         let y = 44 + i as i32 * 42;
         let mut n = label(page, name, f20());
         n.set_pos(30, y + 6);

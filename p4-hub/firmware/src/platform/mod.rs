@@ -10,6 +10,7 @@ use core::ffi::CStr;
 use core::ptr;
 
 use esp_idf_svc::sys::*;
+use p4_hub_base::board::BOARD;
 use p4_hub_base::boot::BootRecord;
 use p4_hub_base::hal::BootInfo;
 use p4_hub_base::shell::{FontSource, Hardware, Sys};
@@ -95,20 +96,24 @@ fn delay_ms(ms: u32) {
     std::thread::sleep(std::time::Duration::from_millis(ms.into()));
 }
 
-/// Maps the font blob that `espflash write-bin` put in the unused ota_1 partition.
+/// Maps the font file that `scripts/flash-fonts.sh` put in the board's font
+/// partition.
 fn fonts() -> FontSource {
+    let label = BOARD.fonts_partition;
     FontSource {
-        bytes: font_bytes(),
-        place: "ota_1",
+        bytes: font_bytes(label),
+        place: label.to_str().unwrap_or("?"),
     }
 }
 
-fn font_bytes() -> Option<&'static [u8]> {
+/// The whole font partition, found by its label. The partition table can move
+/// it; the label stays.
+fn font_bytes(label: &CStr) -> Option<&'static [u8]> {
     unsafe {
         let part = esp_partition_find_first(
-            esp_partition_type_t_ESP_PARTITION_TYPE_APP,
-            esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_APP_OTA_1,
-            ptr::null(),
+            esp_partition_type_t_ESP_PARTITION_TYPE_DATA,
+            esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_ANY,
+            label.as_ptr(),
         );
         if part.is_null() {
             return None;

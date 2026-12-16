@@ -1,0 +1,2 @@
+# For build_fonts.py. Python 3.11 or later (it reads font-sets.toml with tomllib).
+fonttools==4.69.1
