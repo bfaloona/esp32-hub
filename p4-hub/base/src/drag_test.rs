@@ -22,9 +22,10 @@ pub const FRAME_RUN: &str = match option_env!("P4_FRAME_RUN") {
 };
 
 /// The finger goes down this long after the script's start, and then once
-/// every `PERIOD_US`. The period is no multiple of LVGL's input read period,
-/// so the drags meet the read timer at different points of its cycle.
-const PERIOD_US: i64 = 1_370_000;
+/// every `PERIOD_US`. The period shares no factor with a read period of 10,
+/// 16 or 33 ms, so each of the ten drags meets the read timer at another
+/// point of its cycle.
+const PERIOD_US: i64 = 1_373_000;
 /// The finger rests before it moves.
 const HOLD_US: i64 = 100_000;
 /// The finger moves up one step in each of these.
@@ -102,6 +103,18 @@ mod tests {
         assert_eq!(s.point(last), Some(Some((500, 80))));
         assert_eq!(s.point(last + 1), Some(None), "lifted");
         assert_eq!(s.point(s.down_us(1)), Some(Some(DOWN)), "the second drag");
+    }
+
+    #[test]
+    fn each_drag_meets_a_read_timer_at_another_point_of_its_cycle() {
+        for read_ms in [10, 16, 33] {
+            let phase = |n: i64| (n * PERIOD_US / 1000) % read_ms;
+            for a in 0..DRAGS {
+                for b in 0..a {
+                    assert_ne!(phase(a), phase(b), "read period {read_ms} ms");
+                }
+            }
+        }
     }
 
     #[test]

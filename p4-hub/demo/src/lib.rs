@@ -611,7 +611,11 @@ struct TtfBuild {
 #[cfg(feature = "frame-test")]
 thread_local! {
     static TTF_BUILD: RefCell<Option<TtfBuild>> = const { RefCell::new(None) };
-    static TTF_READY: Cell<bool> = const { Cell::new(false) };
+    /// True from the request for the TrueType page until the line about its
+    /// first complete draw is logged. The frame run waits for it.
+    static TTF_PENDING: Cell<bool> = const { Cell::new(false) };
+    /// True when the page was asked for and no font file was there.
+    static TTF_NO_FONT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Paragraphs for each build step of the TrueType page. LVGL lays a label's
@@ -655,7 +659,6 @@ unsafe extern "C" fn ttf_build_step(t: *mut sys::lv_timer_t) {
         );
         // The line with the first draw of the whole page follows.
         FIRST_SHOW.set(Some((TTF_PAGE, build.asked_us, build.build_us)));
-        TTF_READY.set(true);
     }
 }
 
@@ -672,8 +675,11 @@ fn build_ttf(mixed: bool) {
     let Some(Some(font)) = fonts else {
         let mut l = label(&mut page, "No font file: no TrueType page.", f24());
         l.set_pos(30, 30);
+        log::error!(target: "perf", "page TrueType: no font file, so no TrueType text");
+        TTF_NO_FONT.set(true);
         return;
     };
+    TTF_PENDING.set(true);
     let text = if mixed { mixed_text() } else { text };
     let mut note = label(
         &mut page,
@@ -720,6 +726,10 @@ fn mixed_text() -> &'static [u8] {
 #[cfg(feature = "frame-test")]
 unsafe extern "C" fn boot_run(t: *mut sys::lv_timer_t) {
     thread_local! { static STEP: Cell<usize> = const { Cell::new(0) }; }
+    if TTF_PENDING.get() {
+        // The TrueType page is not built and drawn yet: look again later.
+        return;
+    }
     let step = STEP.replace(STEP.get() + 1);
     let done = || unsafe { sys::lv_timer_delete(t) };
     if FRAME_RUN == "pages" {
@@ -744,11 +754,11 @@ unsafe extern "C" fn boot_run(t: *mut sys::lv_timer_t) {
         unsafe { sys::lv_timer_set_period(t, 1000) };
         return;
     }
-    if FRAME_RUN.starts_with("ttf") && !TTF_READY.get() {
-        // Still building: look again in 1 s.
+    done();
+    if TTF_NO_FONT.get() {
+        log::error!(target: "perf", "frame run \"{FRAME_RUN}\" stops: it needs the TrueType page");
         return;
     }
-    done();
     if !FRAME_RUN.ends_with("-drag") {
         start_autoscroll();
     }
@@ -868,6 +878,10 @@ unsafe extern "C" fn display_event(e: *mut sys::lv_event_t) {
                 build_us / 1000
             );
             log::info!(target: "mem", "after the first show of {}: {mem}", PAGE_NAMES[page]);
+            #[cfg(feature = "frame-test")]
+            if page == TTF_PAGE {
+                TTF_PENDING.set(false);
+            }
         }
         REFR.with(|c| {
             let (start, n, t, m) = c.get();
