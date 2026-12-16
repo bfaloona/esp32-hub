@@ -10,7 +10,7 @@ use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
 use p4_hub_base::hal::{BootInfo, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw};
 
-use super::bringup::{self, Backlight, Dsi, FlushDone, err_name, outcome};
+use super::bringup::{self, Backlight, Dsi, FlushDone, SharedTouch, err_name, outcome};
 
 const RADIO_ENABLE_GPIO: Option<i32> = match &BOARD.radio {
     Some(radio) => Some(radio.enable_gpio),
@@ -70,7 +70,7 @@ fn wake_cause_name(cause: esp_sleep_source_t) -> &'static str {
 pub struct EspPower {
     dsi: Option<Dsi>,
     flush_done: FlushDone,
-    touch: esp_lcd_touch_handle_t,
+    touch: SharedTouch,
     backlight: Backlight,
     redraw: fn(),
 }
@@ -80,7 +80,7 @@ impl EspPower {
     pub fn new(
         dsi: Dsi,
         flush_done: FlushDone,
-        touch: esp_lcd_touch_handle_t,
+        touch: SharedTouch,
         backlight: Backlight,
         redraw: fn(),
     ) -> Self {
@@ -133,15 +133,15 @@ impl PowerHw for EspPower {
     }
 
     fn touch_sleep(&mut self) -> Outcome {
-        outcome(unsafe { esp_lcd_touch_enter_sleep(self.touch) })
+        self.touch.sleep()
     }
 
     fn touch_wake(&mut self) -> Outcome {
-        outcome(unsafe { esp_lcd_touch_exit_sleep(self.touch) })
+        self.touch.wake()
     }
 
     fn touch_read(&mut self) -> Outcome {
-        outcome(unsafe { esp_lcd_touch_read_data(self.touch) })
+        self.touch.read_data()
     }
 
     fn radio_enable(&mut self, on: bool) {

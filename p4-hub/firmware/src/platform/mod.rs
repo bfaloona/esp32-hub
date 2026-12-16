@@ -13,7 +13,7 @@ use esp_idf_svc::sys::*;
 use p4_hub_base::hal::BootInfo;
 use p4_hub_base::shell::{FontSource, Hardware, Sys};
 
-pub use bringup::{Screen, Touch};
+pub use bringup::{Screen, SharedTouch};
 pub use power::EspPower;
 
 /// The platform's stateless functions, as the base calls them.
@@ -47,13 +47,13 @@ pub fn start() -> BootInfo {
 
 /// Bring up the board. `redraw` draws the whole screen and returns when it is
 /// on the panel.
-pub fn board_up(redraw: fn()) -> Hardware<EspPower, Screen, Touch> {
+pub fn board_up(redraw: fn()) -> Hardware<EspPower, Screen, SharedTouch> {
     let board = bringup::init();
     Hardware {
         power: EspPower::new(
             board.dsi,
             board.flush_done,
-            board.touch.raw(),
+            board.touch.clone(),
             board.backlight,
             redraw,
         ),

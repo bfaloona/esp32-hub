@@ -2,9 +2,11 @@
 //! bus and controller, the backlight PWM and the MIPI-DSI panel. Every pin,
 //! voltage and timing comes from the board module.
 
+use core::cell::RefCell;
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
+use std::rc::Rc;
 
 use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
@@ -108,8 +110,37 @@ impl Backlight {
     }
 }
 
+/// The touch controller. The one holder of its driver handle: the input glue
+/// and the power code share this struct, so neither can keep a handle that the
+/// other has replaced.
 pub struct Touch {
     handle: esp_lcd_touch_handle_t,
+}
+
+/// The touch controller as shared by the input glue and the power code. Both
+/// run on the main task, one at a time.
+#[derive(Clone)]
+pub struct SharedTouch(Rc<RefCell<Touch>>);
+
+impl SharedTouch {
+    pub fn sleep(&self) -> Outcome {
+        outcome(unsafe { esp_lcd_touch_enter_sleep(self.0.borrow().handle) })
+    }
+
+    pub fn wake(&self) -> Outcome {
+        outcome(unsafe { esp_lcd_touch_exit_sleep(self.0.borrow().handle) })
+    }
+
+    /// Read the controller's data and discard it.
+    pub fn read_data(&self) -> Outcome {
+        outcome(unsafe { esp_lcd_touch_read_data(self.0.borrow().handle) })
+    }
+}
+
+impl TouchPort for SharedTouch {
+    fn read(&mut self) -> Option<(u16, u16)> {
+        self.0.borrow_mut().read()
+    }
 }
 
 impl Touch {
@@ -151,12 +182,7 @@ impl Touch {
         );
     }
 
-    pub fn raw(&self) -> esp_lcd_touch_handle_t {
-        self.handle
-    }
-}
-
-impl TouchPort for Touch {
+    /// One touch point, or None when nothing touches the screen.
     fn read(&mut self) -> Option<(u16, u16)> {
         let (mut x, mut y, mut strength, mut count) = (0u16, 0u16, 0u16, 0u8);
         let pressed = unsafe {
@@ -220,7 +246,7 @@ pub struct Board {
     pub dsi: Dsi,
     pub flush_done: FlushDone,
     pub screen: Screen,
-    pub touch: Touch,
+    pub touch: SharedTouch,
     pub backlight: Backlight,
 }
 
@@ -358,7 +384,7 @@ pub fn init() -> Board {
     // run, so its handle is dropped.
     ldo(&BOARD.io_supply);
     let bus = i2c_bus();
-    let touch = Touch::init(bus);
+    let touch = SharedTouch(Rc::new(RefCell::new(Touch::init(bus))));
     let backlight = Backlight::init();
     // queueQUEUE_TYPE_BINARY_SEMAPHORE is 3.
     let flush_done = FlushDone(unsafe { xQueueGenericCreate(1, 0, 3) });
