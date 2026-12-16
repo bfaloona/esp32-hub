@@ -14,7 +14,7 @@ use alloc::string::ToString;
 use core::fmt;
 
 use crate::board::BOARD;
-use crate::hal::{BootInfo, PanelCmd, PowerHw};
+use crate::hal::{Outcome, BootInfo, PanelCmd, PowerHw};
 
 /// MIPI DCS: wait 120 ms after sleep out before the next command, and 5 ms
 /// after sleep in.
@@ -87,11 +87,11 @@ impl<H: PowerHw> Power<H> {
         self.brightness
     }
 
-    pub fn set_brightness(&mut self, percent: u32) {
+    /// Set the brightness the screen has when it is on. Returns the backlight's
+    /// result, or None while the screen is off: the value is kept for the return.
+    pub fn set_brightness(&mut self, percent: u32) -> Option<Outcome> {
         self.brightness = percent;
-        if self.screen_live() {
-            self.hw.backlight(percent);
-        }
+        self.screen_live().then(|| self.hw.backlight(percent))
     }
 
     /// Change the backlight only, leaving the kept brightness alone.

@@ -131,8 +131,18 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
         self.power.borrow().brightness()
     }
 
+    /// Goes through the power state, so the link's STATUS reports the value and
+    /// a screen-on restores it.
     fn set_brightness(&self, percent: u32) -> &'static str {
-        self.power.borrow_mut().hw_mut().backlight(percent).name
+        // An app calls this from an LVGL event. The main loop holds the power
+        // state only outside LVGL's handler, except during a forced redraw.
+        let Ok(mut power) = self.power.try_borrow_mut() else {
+            return "busy";
+        };
+        match power.set_brightness(percent) {
+            Some(outcome) => outcome.name,
+            None => "kept for screen on",
+        }
     }
 }
 
