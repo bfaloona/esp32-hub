@@ -60,6 +60,9 @@ pub trait Sys: 'static {
     fn restart() -> !;
 }
 
+/// The longest time between two feeds of the watchdog from the flush.
+const WATCHDOG_FEED_US: i64 = 1_000_000;
+
 /// Which cargo features this build has. Every build writes the same output
 /// file, so this log line is the proof of which one runs.
 fn build_variant() -> String {
@@ -383,11 +386,16 @@ impl<P: Sys> Shell<P> {
         let mut display = Display::new(hor_res, ver_res);
         let mut screen = hw.screen;
         let buffer = screen.draw_buffer(hor_res * LINES_PER_FLUSH * 2, DRAW_BUFFER_INTERNAL);
+        let fed_us = core::cell::Cell::new(0i64);
         display.register_raw::<_, LvRgb565>(buffer, RenderMode::Partial, move |refresh| {
-            // A flush is progress of the main task. The first frame has
-            // hundreds of them and no pass of the main loop.
-            P::feed_watchdog();
             let t0 = now_us();
+            // A flush is progress of the main task, and the first frame has
+            // hundreds of them with no pass of the main loop. Once a second
+            // is enough: a feed in every flush cost 22 ms of the first frame.
+            if t0 - fed_us.get() > WATCHDOG_FEED_US {
+                fed_us.set(t0);
+                P::feed_watchdog();
+            }
             let start = refresh.rectangle.top_left;
             let end = refresh.rectangle.bottom_right().unwrap();
             if !screen.flush(
