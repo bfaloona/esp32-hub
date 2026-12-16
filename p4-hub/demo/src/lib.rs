@@ -25,6 +25,8 @@ use p4_hub_base::fonts::FontBlob;
 const TEXT: u32 = 0xe8e8e8;
 
 pub const PAGE_NAMES: [&str; 3] = ["Controls", "Read", "Scripts"];
+/// The index of the Read page in `PAGE_NAMES`.
+const READ_PAGE: usize = 1;
 
 /// Paragraphs in the Read page. 100 paragraphs of about 2 KB give the 200 KB
 /// text that proof P-2 asks for.
@@ -39,6 +41,8 @@ struct Ui {
     base: Rc<dyn Base>,
     count: i32,
     last_drag_log_us: i64,
+    /// True while the Read page holds the board awake.
+    reading: bool,
     count_label: Wdg,
     switch_label: Wdg,
     slider_label: Wdg,
@@ -191,6 +195,7 @@ fn build(base: Rc<dyn Base>, title: &str) {
         base: base.clone(),
         count: 0,
         last_drag_log_us: 0,
+        reading: false,
         count_label: parts.0,
         switch_label: parts.1,
         slider_label: parts.2,
@@ -232,6 +237,16 @@ pub fn show_page(index: usize) {
                 } else {
                     sys::lv_obj_add_flag(p, sys::lv_obj_flag_t_LV_OBJ_FLAG_HIDDEN);
                 }
+            }
+        }
+        // A page of text takes longer to read than the idle times allow.
+        let reading = index == READ_PAGE;
+        if reading != ui.reading {
+            ui.reading = reading;
+            if reading {
+                ui.base.keep_awake();
+            } else {
+                ui.base.release_awake();
             }
         }
     });
