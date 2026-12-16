@@ -17,7 +17,7 @@ use esp_idf_svc::sys::*;
 use lv_bevy_ecs::sys as lv;
 use p4_hub_base::board::BOARD;
 
-use crate::board::{self, Backlight, Dsi, FlushDone, err_name};
+use super::bringup::{self as board, Backlight, Dsi, FlushDone, err_name};
 use crate::now_us;
 
 const C6_ENABLE_GPIO: i32 = match &BOARD.radio {

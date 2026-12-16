@@ -4,8 +4,7 @@
 //! Espressif's EK79007 and GT911 components; no Elecrow C file and no
 //! esp_lvgl_port.
 
-mod board;
-mod power;
+mod platform;
 #[cfg(feature = "power-test")]
 mod power_test;
 
@@ -24,6 +23,8 @@ use lv_bevy_ecs::{
 use p4_hub_base::board::BOARD;
 use p4_hub_base::fonts::FontBlob;
 use p4_hub_demo as ui;
+
+use platform::{bringup as board, power};
 
 const HOR_RES: usize = BOARD.panel.width as usize;
 const VER_RES: usize = BOARD.panel.height as usize;
