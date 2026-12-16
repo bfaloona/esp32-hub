@@ -66,7 +66,7 @@ impl Backlight {
     fn init() -> Self {
         let timer = ledc_timer_config_t {
             speed_mode: ledc_mode_t_LEDC_LOW_SPEED_MODE,
-            duty_resolution: ledc_timer_bit_t_LEDC_TIMER_11_BIT,
+            duty_resolution: BOARD.backlight.duty_bits,
             timer_num: ledc_timer_t_LEDC_TIMER_0,
             freq_hz: BOARD.backlight.pwm_hz,
             clk_cfg: soc_periph_ledc_clk_src_legacy_t_LEDC_USE_PLL_DIV_CLK,

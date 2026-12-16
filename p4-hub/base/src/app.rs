@@ -20,24 +20,13 @@ pub trait Base {
     /// Time spent pushing pixels to the panel since the last call, then reset.
     fn flush_report(&self) -> String;
 
-    /// The brightness the screen has when it is on, 0 to 100.
-    fn brightness(&self) -> u32;
-    /// Set the brightness. Returns a status word for a log line.
+    /// Set the brightness the screen has when it is on, 0 to 100. Returns a
+    /// status word for a log line.
     fn set_brightness(&self, percent: u32) -> &'static str;
-}
-
-/// A power state change that an app can hear.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PowerEvent {
-    /// The panel no longer shows the UI. LVGL does not run until `ScreenOn`.
-    ScreenOff,
-    ScreenOn,
 }
 
 /// What an app gives the base.
 pub trait App {
     /// Build the UI on the active screen. Called once, after the display exists.
     fn build(&mut self, base: Rc<dyn Base>);
-    /// The screen went off or came back.
-    fn on_power(&mut self, _event: PowerEvent) {}
 }

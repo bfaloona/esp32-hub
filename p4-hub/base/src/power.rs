@@ -14,7 +14,7 @@ use alloc::string::ToString;
 use core::fmt;
 
 use crate::board::BOARD;
-use crate::hal::{Outcome, BootInfo, PanelCmd, PowerHw};
+use crate::hal::{BootInfo, Outcome, PanelCmd, PowerHw};
 
 /// MIPI DCS: wait 120 ms after sleep out before the next command, and 5 ms
 /// after sleep in.
@@ -69,7 +69,8 @@ impl<H: PowerHw> Power<H> {
         &self.hw
     }
 
-    pub fn hw_mut(&mut self) -> &mut H {
+    #[cfg(test)]
+    pub(crate) fn hw_mut(&mut self) -> &mut H {
         &mut self.hw
     }
 

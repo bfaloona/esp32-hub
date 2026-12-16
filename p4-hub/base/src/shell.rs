@@ -23,7 +23,7 @@ use lv_bevy_ecs::{
     sys as lv,
 };
 
-use crate::app::{App, Base, PowerEvent};
+use crate::app::{App, Base};
 use crate::board::BOARD;
 use crate::fonts::FontBlob;
 use crate::hal::{BootInfo, PowerHw};
@@ -125,10 +125,6 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
 
     fn flush_report(&self) -> String {
         flush_report()
-    }
-
-    fn brightness(&self) -> u32 {
-        self.power.borrow().brightness()
     }
 
     /// Goes through the power state, so the link's STATUS reports the value and
@@ -235,7 +231,7 @@ impl<P: Sys> Shell<P> {
             power: power.clone(),
             fonts,
         }));
-        power.borrow_mut().hw_mut().backlight(100);
+        power.borrow_mut().set_brightness(100);
         log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
         let draw_us = power.borrow_mut().draw_now();
         log::info!(target: "perf", "first frame: app start to drawn {} ms (draw {} ms)", (now_us() - boot_us) / 1000, draw_us / 1000);
@@ -250,21 +246,12 @@ impl<P: Sys> Shell<P> {
         let mut test =
             crate::power_test::PowerTest::new(now_us(), boot.deep_wake.map(|wake| wake.tag));
 
-        let mut was_live = true;
         loop {
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
             test.tick(now_us(), &mut power.borrow_mut(), &mut link);
             let live = power.borrow().screen_live();
-            if live != was_live {
-                was_live = live;
-                app.on_power(if live {
-                    PowerEvent::ScreenOn
-                } else {
-                    PowerEvent::ScreenOff
-                });
-            }
             // While the panel is off, LVGL does not run: there is nothing to show,
             // and a flush to a sleeping panel would only wait.
             let ms = if !live {

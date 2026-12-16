@@ -58,11 +58,13 @@ impl<P: LinkPort> Link<P> {
         }
     }
 
-    pub fn port(&self) -> &P {
+    #[cfg(test)]
+    pub(crate) fn port(&self) -> &P {
         &self.port
     }
 
-    pub fn port_mut(&mut self) -> &mut P {
+    #[cfg(test)]
+    pub(crate) fn port_mut(&mut self) -> &mut P {
         &mut self.port
     }
 
@@ -238,7 +240,11 @@ mod tests {
     #[test]
     fn status_reports_a_brightness_that_the_app_set() {
         let mut rig = Rig::new();
-        assert!(rig.power.set_brightness(35).is_some_and(|outcome| outcome.ok));
+        assert!(
+            rig.power
+                .set_brightness(35)
+                .is_some_and(|outcome| outcome.ok)
+        );
         let (reply, _) = rig.send(b"STATUS\n");
         assert!(reply.starts_with("STATUS screen=on bright=35 "), "{reply}");
     }

@@ -5,6 +5,9 @@
 //! time; a second board is a second file in this folder and a second feature.
 //! The module holds facts only and calls nothing, so it builds for the host.
 
+#[cfg(not(feature = "board-crowpanel-adv7-v12"))]
+compile_error!("pick a board: turn on one board feature of p4-hub-base");
+
 #[cfg(feature = "board-crowpanel-adv7-v12")]
 mod crowpanel_adv7_v12;
 #[cfg(feature = "board-crowpanel-adv7-v12")]

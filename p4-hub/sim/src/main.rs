@@ -1,5 +1,5 @@
 //! Mac simulator for the display board UI (RT-6 proof P-4). It runs the same
-//! demo app as the board build, on LVGL 9.5 through lv_bevy_ecs, at 1024x600.
+//! demo app as the board build, on LVGL 9.5 through lv_bevy_ecs, at the board's screen size.
 //!
 //! Usage:
 //!   p4-hub-sim                 open a window; the mouse is the finger
@@ -8,6 +8,7 @@
 //! Fonts for the Scripts page come from `p4-hub/fonts/fonts.bin` (see ../README.md).
 
 use p4_hub_base::app::{App, Base};
+use p4_hub_base::board::BOARD;
 use p4_hub_base::fonts::FontBlob;
 use p4_hub_demo as ui;
 use std::cell::RefCell;
@@ -26,8 +27,8 @@ use lv_bevy_ecs::{
     support::LvRgb565,
 };
 
-const HOR_RES: usize = 1024;
-const VER_RES: usize = 600;
+const HOR_RES: usize = BOARD.panel.width as usize;
+const VER_RES: usize = BOARD.panel.height as usize;
 
 static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
@@ -38,7 +39,6 @@ fn now_us() -> i64 {
 /// The simulator's side of the base and app interface.
 struct SimBase {
     fonts: Option<FontBlob>,
-    brightness: Cell<u32>,
 }
 
 impl Base for SimBase {
@@ -58,12 +58,7 @@ impl Base for SimBase {
         String::new()
     }
 
-    fn brightness(&self) -> u32 {
-        self.brightness.get()
-    }
-
-    fn set_brightness(&self, percent: u32) -> &'static str {
-        self.brightness.set(percent);
+    fn set_brightness(&self, _percent: u32) -> &'static str {
         "simulated"
     }
 }
@@ -150,10 +145,7 @@ fn main() {
     let input = Input::default();
     let _touch = input.register();
 
-    let base = Rc::new(SimBase {
-        fonts: fonts(),
-        brightness: Cell::new(100),
-    });
+    let base = Rc::new(SimBase { fonts: fonts() });
     ui::Demo::new("esp32-hub (Rust, lv_bevy_ecs, simulator)").build(base);
 
     if args.iter().any(|a| a == "--drag-test") {
