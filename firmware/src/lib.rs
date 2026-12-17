@@ -10,7 +10,7 @@ use hub_logic::Hub;
 
 pub mod dns;
 pub mod radio;
-pub mod sx126x;
+pub mod sx1262;
 pub mod web;
 
 /// The hub, shared by the main loop, the radio task and the web tasks. Each holds the lock
