@@ -111,6 +111,8 @@ impl NodeHeard {
 pub enum DropReason {
     /// The packet ends before a field that must be there.
     TooShort,
+    /// The path or the payload is longer than MeshCore allows.
+    TooLong,
     /// A group text for a channel other than the public channel.
     OtherChannel,
     /// The check code does not match: wrong key or damaged packet.
@@ -127,6 +129,7 @@ impl DropReason {
     pub fn explain(&self) -> &'static str {
         match self {
             DropReason::TooShort => "the packet is cut short",
+            DropReason::TooLong => "the packet is longer than MeshCore allows",
             DropReason::OtherChannel => "it is for a channel the hub has no key for",
             DropReason::BadMac => "its check code does not match the public channel key",
             DropReason::BadLength => "its encrypted part has the wrong length",
