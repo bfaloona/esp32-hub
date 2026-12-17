@@ -73,7 +73,7 @@ p4-base:
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 
-# Format-check, lint and build the firmware for the ESP32-S3
+# Format-check, lint and build the firmware for the ESP32-S3 (ThinkNode M2 and Heltec V4)
 firmware:
     #!/bin/sh
     set -eu
@@ -90,6 +90,9 @@ firmware:
         cargo clippy --quiet -- -D warnings
         cargo build --locked --quiet
         cargo clippy --quiet --features teaching -- -D warnings
+        # The Heltec V4 build (board-heltec-v4) swaps the pins, the TCXO voltage and the front end.
+        cargo clippy --quiet --features teaching,board-heltec-v4 -- -D warnings
+        cargo build --locked --quiet --features board-heltec-v4
     else
         echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
