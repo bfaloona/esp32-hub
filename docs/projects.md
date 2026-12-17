@@ -109,7 +109,7 @@ One partition table change costs a full reflash, so the table should change once
 3. Flash layout, font sets, and two boot costs: the PSRAM memory test and LVGL's info-level logging. Done 2026-12-16 (RT-19, display firmware flash layout, fonts and boot time).
 4. Power that the board manages by itself, and the proof that Wi-Fi and BLE answer. Done 2026-12-16, but for the owner's finger, phone and meter checks and one deep sleep trial (RT-17, display board power).
 5. A render and touch baseline with TrueType fonts. Measured 2026-12-16; a last set of board checks is open (RT-20, display firmware render and touch baseline).
-6. Then, in an order still to decide: SD card read, the settings store, the reader view, Wi-Fi through the C6, an updater.
+6. Then the stages of [`p4-hub-roadmap.md`](p4-hub-roadmap.md): finish what is nearly done, core utility (SD card, settings, a UI kit, update), hub features (hotspot, pages for phones, files, a reader), and later work.
 
 ### Existing projects
 
@@ -128,7 +128,7 @@ A search on 2026-12-15 found no project that combines Rust on ESP-IDF, LVGL and 
 - When PRJ-2 (the core board hub firmware) and PRJ-3 (the two-board hub) move out: TBD, Brandon to fill.
 - Names: decided 2026-12-15. The folder is `p4-hub/` and the crates are `p4-hub` (the board build), `p4-hub-base`, `p4-hub-demo` and `p4-hub-sim`. The word "demo" stays for the first app.
 - Roadmap decisions that touch PRJ-1: PD-10 (app model), PD-13 (serial protocol between the boards, content part), PD-9 (clock source).
-- The roadmap has no phase for PRJ-1 (the P4 hub firmware). Its phase PH-2 (display board) describes the display board inside PRJ-3.
+- [`roadmap.md`](roadmap.md) has no phase for PRJ-1 (the P4 hub firmware). Its phase PH-2 (display board) describes the display board inside PRJ-3. PRJ-1 has its own roadmap since 2026-12-16: [`p4-hub-roadmap.md`](p4-hub-roadmap.md).
 
 ## PRJ-2: core board hub firmware
 

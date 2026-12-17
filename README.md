@@ -81,6 +81,7 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | Document | For |
 |---|---|
 | [Projects](docs/projects.md) | What the repo holds, the P4 hub firmware's plan, and the two other projects |
+| [P4 hub roadmap](docs/p4-hub-roadmap.md) | The P4 hub firmware: what comes next, in four stages with no dates |
 | [P4 hub firmware](p4-hub/README.md) | Its structure and call rules, how to add an app or a board, and how to build, flash, test and simulate it |
 | [User manual](docs/user-manual.md) | A person with a phone who uses the two-board hub |
 | [Architecture](docs/architecture.md) | The two-board hub: diagrams of the boards, the crates and the path from a radio packet to a page |
