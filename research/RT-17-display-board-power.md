@@ -131,9 +131,15 @@ A finger proved touch wake on 2026-12-16 (ME-9, finger wake with the screen off)
 - From the low state: `idle: a touch ended low, seen by the interrupt line`, and the screen was drawn 180 ms after the wake.
 - From screen off: `idle: a touch ended screen off, seen by the interrupt line`, and the screen was drawn 139 ms after the wake.
 
-So the GT911 finds a finger with the screen off and moves its line, and the line ends both states. The pin as a wake source of a sleeping chip is still not proved by a finger, because of the next finding.
+So the GT911 finds a finger with the screen off and moves its line, and the line ends both states. The pin as a wake source of a sleeping chip is likely proved by the finger as well: the next finding shows the normal build's low state does sleep. No tick count was taken in the finger run itself.
 
-Open finding from the same run: in the normal build the low state hardly slept. In 32.5 s the chip spent 0.76 s in the sleep mode (130 sleeps of about 6 ms) and 31.7 s at the full clock. The power test's step 10 sleeps for all but 20 ms. ESP-IDF's lock table showed the lock of core 1 held for the whole time while core 1 ran only its idle task. The cause is not known yet.
+Finding from the same run, and its likely cause: the normal build's low state seemed to hardly sleep. In 32.5 s ESP-IDF's mode table put 0.76 s in the sleep mode (130 sleeps of about 6 ms) and 31.7 s at the full clock, while the power test's step 10 sleeps for all but 20 ms. The table also showed the lock of core 1 held for the whole time while core 1 ran only its idle task.
+
+The chip does sleep; the table's figure is wrong. A diagnostic build on 2026-12-16 counted the real tick interrupts of each core during a 12.07 s low state, in 3 boots. Each core took 221 or 222 of them, where an awake chip takes about 12,000. In the same 12.07 s the mode table again showed almost no sleep (under 7 ms) and the lock of core 1 held for 11.97 s, though it was taken only 125 times.
+
+The likely mechanism, from the ESP-IDF v5.5.2 source (`components/esp_pm/pm_locks.c`, `pm_impl.c`): core 0 holds the mode switch lock for the whole light sleep. An interrupt on core 1 that lands between that lock and the stall of core 1 takes core 1's lock, reads the time, and then waits for the switch lock through the sleep. The table then books the whole sleep as full clock time held by core 1. The table's sleep row is time with no lock held, not time asleep.
+
+Still open: the firmware's `power: low state for N ms` line reads this table, so it under-reports the sleep. A tick count, or the slept time summed from ESP-IDF's light sleep callbacks (`CONFIG_PM_LIGHT_SLEEP_CALLBACKS`), would give a true figure. Not measured: the current (ME-1, current per state).
 
 ### Proofs and their strength
 
@@ -146,7 +152,7 @@ Open finding from the same run: in the normal build the low state hardly slept. 
 | The chip sleeps in the low state | The profiling counters: 6534 of 6556 ms in the sleep mode, 27 sleeps, 0 refused | Strong that the chip entered light sleep; the current is not measured (ME-1, current per state) |
 | The clock is at 40 MHz between the sleeps | The counters put the awake time at the idle clock (4 ms) and at the full clock (16 ms) | Medium: a counter, not a clock reading |
 | The level on the touch line reaches the wake logic | Step 12: 0 sleeps, 1872 refused with the wake level at rest | Strong for the pin; says nothing about the controller |
-| A finger wakes the board with the screen off | The `idle: a touch ended ...` line with a finger on the screen, 2026-12-16 | Strong for screen off and for the low state as the normal build ran it (it hardly slept: see "What the stand-in for a touch skips") |
+| A finger wakes the board with the screen off | The `idle: a touch ended ...` line with a finger on the screen, 2026-12-16 | Strong for screen off and for the low state. That the chip was asleep at the touch is likely, not measured in that run (see "What the stand-in for a touch skips") |
 | The radio chip is off from boot | The parts list in each state line (`c6_off: true`); the enable pin read back low in the radio test | Weak: a pin level. The current is ME-1 (current per state) and ME-2 (deep sleep C6 check). |
 | The low state keeps the clock with the radio chip on | Step 11: the state line `low (clock kept, no sleep)` | Medium: the line reports what the base chose; no esp-hosted link was up in that build |
 | A deep sleep keeps the brightness | The line `deep sleep kept: brightness 40` on the wake boot | Strong |
@@ -480,7 +486,7 @@ The firmware now turns off that log target (`esp_log_level_set` in `main.rs`). T
 - That the CPU runs at 40 MHz while idle. The log shows the PM configuration (360 MHz max, 40 MHz min) and a lock list where no driver lock is held; any log line itself runs at 360 MHz.
 - Wake by GPIO9 and by a UART1 byte. Both were armed and accepted, but only the timer woke the board: nothing is wired to J2 or J11.
 - That the C6 stays off during deep sleep (see Q4, control from the core board).
-- That a finger wakes a chip that sleeps. A finger woke the board from screen off and from the low state on 2026-12-16, but in that run the normal build's low state hardly slept: see "What the stand-in for a touch skips".
+- That a finger wakes a chip that sleeps. A finger woke the board from the low state on 2026-12-16, and a later tick count shows that low state sleeps, but no tick count was taken in the finger run: see "What the stand-in for a touch skips".
 - That the current drops in the low state. The counters prove the chip slept, not what the board draws.
 - That the radio chip is off. The log has a pin level only.
 - That `SLEEP LIGHT` and `SLEEP DEEP` work over the link. The power test called the same sleep functions on a timer; the self-test sent no sleep command. Also, the firmware sends `OK SLEEP` before it sleeps, so a light sleep that the chip refuses still answers `OK SLEEP` (the refusal shows only in the P4's own log). Update 2026-12-16 (RT-18, display firmware fault recovery): both commands ran through the link's command handler on the board, and after such a refusal the screen now comes back on. No command has yet come over the wire from a second board.
