@@ -42,6 +42,7 @@ Files of the platform layer:
 | `mod.rs` | Start of the runtime and the logger, time, delay, memory figures, the font partition (found by its label), the task watchdog, the main task's stack figure |
 | `bringup.rs` | Supplies, the touch bus and controller, the backlight PWM, the MIPI-DSI panel, the draw buffer and the flush |
 | `parts.rs` | The calls that create the panel driver and the touch driver. The one file outside the board module that names a part. |
+| `touch_io.rs` | The touch controller's bus IO, in place of ESP-IDF's I2C panel IO: the same calls, each with a time limit of 50 ms |
 | `power.rs` | `EspPower`, the real `PowerHw`: backlight, panel commands, touch sleep, the radio chip's enable pin, frequency scaling, light sleep, deep sleep, the reset reason, the boot record's memory |
 | `link.rs` | `EspLink`, the UART under the link (feature `link`) |
 
@@ -276,11 +277,12 @@ Flash a normal build afterward (`scripts/build.sh`, `scripts/flash.sh PORT`).
 | The touch controller stops answering while it must be awake | After 3 failed reads the wake signal goes out again. After 6 the controller is reset and looked for at both addresses. |
 | The font partition holds no valid font file (empty, cut short, a changed byte, another format version) | The log names the reason, and the board runs with the fonts in the image. |
 | The link's UART does not open (feature `link`) | The board runs without the link. |
+| A read or write on the touch controller's bus that does not finish | It stops at the time limit of 50 ms and the log says so. At start the board then runs without touch, and the touch search finds the controller later. |
 | Three abnormal resets in a row (panic, a watchdog, a brownout) | The next boot is a safe boot: it starts with no flash fonts, no touch and no link. A run of 30 s clears the count and brings touch and the link back; the flash fonts come back at the next boot. The wake from a deep sleep also clears the count. |
 | The wake timer of a sleep cannot be armed | The sleep does not start. Over the link the reply is `ERR sleep`. |
 | Nobody wakes a sleeping board | The wake timer ends every sleep: 10 minutes unless the caller names a shorter time. After a light sleep that the link asked for, the screen comes back on. |
 
-The backlight, the panel and the draw buffer are required: a failure there is a panic, and after three of them the safe boot still needs those parts. A board with a dead panel resets in a loop.
+The backlight, the panel and the draw buffer are required: a failure there is a panic, and after three of them the safe boot still needs those parts. When the safe boot does not end the row, each later boot waits before it starts the board: 2 s after the fourth abnormal reset in a row, then 4 s, 8 s and so on, up to 60 s. The log line `boot: N abnormal resets in a row, the safe boot did not end them: pause of N s` names the wait. The healthy run of 30 s counts from the end of the wait. So a board with a dead panel still resets, but at most once a minute.
 
 `boot.rs` counts the resets in memory that a reset does not clear. A power-on starts the count again. A reset by the serial adapter's pin, which every flash and every serial capture makes, counts as a power-on.
 
@@ -292,7 +294,7 @@ The feature `fault-test` builds an image that makes one fault. `P4_FAULT=name` a
 P4_FAULT=spin p4-hub/scripts/build.sh --features fault-test
 ```
 
-A fault at a set time happens 5 s after the first frame, on the first three boots after a power-on, and never on a safe boot. So every run ends with a board that works.
+A fault at a set time happens 5 s after the first frame, on the first three boots after a power-on, and never on a safe boot. So every run ends with a board that works. Three faults have their own rule: `panel-dead` acts on boots 1 to 7, `touch-hang` sleeps on boot 1 only, and `deep-loop` sleeps on boots 1 to 30.
 
 | Name | The fault |
 |---|---|
@@ -311,6 +313,9 @@ A fault at a set time happens 5 s after the first frame, on the first three boot
 | `sleep-no-line` | The wake line cannot be armed. The image asks for a light sleep of 5 s. |
 | `sleep-long` | Not a fault: a light sleep of 12 s, longer than the watchdog's 5 s. |
 | `link-sleep` | Not a fault, needs `link`: `SLEEP LIGHT` and then `SLEEP DEEP` with nothing to wake the board. Build with a short `P4_SLEEP_MAX_S`. |
+| `panel-dead` | The panel's init step fails on boots 1 to 7 after a power-on, safe boots included, then works. Shows the pause between resets. |
+| `touch-hang` | A deep sleep of 3 s on the first boot. At the start after the wake, every read of the touch controller is held to the time limit. |
+| `deep-loop` | Not a fault: a deep sleep of 3 s on each boot, 30 times, to count hangs at the start after a wake. |
 
 `P4_SLEEP_MAX_S=N` at build time sets the longest sleep (default 600 s) for any build.
 

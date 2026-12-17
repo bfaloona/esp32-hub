@@ -1,6 +1,6 @@
 # RT-18: Display firmware fault recovery
 
-Status: code and board runs done 2026-12-16. Each fix ran on the display board (Elecrow CrowPanel Advanced 7", board V1.2, ESP32-P4 at chip revision v1.3).
+Status: code and board runs done 2026-12-16; the pause between resets and the touch bus limit added the same day (R1-5). Each fix ran on the display board (Elecrow CrowPanel Advanced 7", board V1.2, ESP32-P4 at chip revision v1.3).
 
 ## Question
 
@@ -13,8 +13,8 @@ Which faults leave the display board dark or in a reset loop, and does the base 
 - A missing touch controller, a corrupt font file and a link UART that does not open no longer stop the board. Each one is logged, and the board runs without that part.
 - Every sleep has a wake timer. A sleep whose timer cannot be armed does not start, and the link answers `ERR sleep`.
 - The touch controller lost its wake when the wake signal came 15 ms or less after the sleep command. The firmware now waits, checks the controller once a second, and resets it when it stops answering.
-- Still open: a board with a dead panel resets in a loop, because the panel is a required part.
-- Found in the last run: one wake from deep sleep in nine on this firmware hung in the touch driver at start. The watchdog reset the board after 5 s and the next boot was good (see "A hang at start after a deep sleep").
+- A board with a dead panel still resets, because the panel is a required part. Since 2026-12-16 the resets slow down: once the safe boot has not helped, each boot waits 2 s, 4 s, 8 s and so on, up to 60 s (see "Pause between resets and the touch bus limit").
+- Found in the last run: one wake from deep sleep in nine on this firmware hung in the touch driver at start. The watchdog reset the board after 5 s and the next boot was good (see "A hang at start after a deep sleep"). Since 2026-12-16 every transfer on the touch bus has a time limit of 50 ms.
 
 ## Method
 
@@ -63,7 +63,39 @@ In the last run of the power test, the boot after the deep sleep stopped in the 
 
 Likely cause: the touch driver's first read waits on the I2C bus with no time limit. On each of the ten good wakes the first bus address fails and the second one answers, so the controller is in a different state there than after a power-on. The two wakes on the firmware before this work show the same pattern, so that state is not new. Whether that firmware also has the hang is not known: two wakes are too few to tell. A hang there now costs 5 s and one abnormal reset.
 
-Not fixed here: the wait is inside a library (`local/display-fw-fork-items.md`, LIB-5).
+The wait is inside ESP-IDF's I2C panel IO (`local/display-fw-fork-items.md`, LIB-5). Since 2026-12-16 the firmware gives the touch driver its own IO with a time limit (see the next section).
+
+## Pause between resets and the touch bus limit (2026-12-16)
+
+R1-5 (recovery's open items) of the roadmap. Logs: `local/p4-hub-stage-1/r15/` (not in git).
+
+### A pause between resets
+
+The boot record now gives each boot a pause before the board starts (`BootRecord::pause_ms`, host tests): none for the first three abnormal resets in a row, so the safe boot comes as before; then 2 s after the fourth, 4 s, 8 s and so on, with 60 s as the longest. The pause is a delay, not a deep sleep, because a wake from a deep sleep ends the row. The main task feeds the watchdog once a second during it. The healthy run of 30 s counts from the end of the pause, so a long pause cannot clear the row by itself.
+
+Proof: the fault `panel-dead` fails the panel's init step on boots 1 to 7 after a power-on, safe boots included. One capture of 4 minutes (`panel-dead-4min.log`):
+
+| Boot | Abnormal in a row | Pause | Panel |
+|---|---|---|---|
+| 1 to 4 | 0 to 3 (boot 4 is the safe boot) | None | Fails, panic |
+| 5 | 4 | 2 s | Fails, panic |
+| 6 | 5 | 4 s | Fails, panic |
+| 7 | 6 | 8 s | Fails, panic |
+| 8 | 7 | 16 s | Works: first frame at 19.1 s |
+
+Each pause has its line, for example `boot: 7 abnormal resets in a row, the safe boot did not end them: pause of 16 s before the board starts`. At 46.8 s, 30.0 s after the last pause ended: `boot record: healthy run, 7 abnormal in a row cleared`. On a boot with a pause, the first frame line's "app start to drawn" time counts from the end of the pause.
+
+Still open: a real dead panel may hang and not fail, because the firmware never reads from the panel. The watchdog's reset would then count in the same row, but that case is not proved on a board.
+
+### A time limit on the touch bus
+
+The hung boot of `final/power-test.log` stops after the driver's line `I2C address initialization procedure skipped`. In the driver (`espressif/esp_lcd_touch_gt911` 1.1.3) that line comes before the controller's reset pulse and the first read of its config. Both cores ran their idle tasks, so the main task waited. ESP-IDF's I2C panel IO passes -1 to every transfer, which waits forever. A read before the driver is created could not cover this, because the driver resets the controller after it. So the firmware now gives the driver its own IO (`firmware/src/platform/touch_io.rs`): the same calls over ESP-IDF's I2C master, each with a time limit of 50 ms. It bounds every later read, sleep and wake too. A transfer that stops at the limit logs `touch bus: ... stopped at the time limit of 50 ms`.
+
+Proof with the fault `touch-hang` (`touch-hang.log`): a deep sleep of 3 s on the first boot; at the start after the wake, every read is held to the limit. The log shows the limit line at both addresses, `GT911 not found at [5d, 14]`, the first frame drawn without touch (`returned from deep sleep: screen drawn 3494 ms after the timer fired`), the touch search finding the controller at 3.6 s (`GT911 at 0x14`, `touch: found`), and no watchdog reset.
+
+Without the fault (`deep-loop-30.log`, the fault `deep-loop`): 30 timed deep sleeps of 3 s in a row, each with the touch controller asleep before the sleep, as in the hung run. 30 wakes, 0 watchdog resets, 0 transfers at the limit, the controller found at start each time, wake to a drawn screen 3320 to 3359 ms. At one hang in nine, 30 clean wakes would happen by chance about 3 % of the time without any fix, so this is support, not proof.
+
+What the fault test cannot show: that ESP-IDF's I2C master returns at its limit on a bus that is really stuck. The fault holds the read in the firmware's own IO. The I2C master's source (`i2c_master.c`) waits on a semaphore with the limit and resets the bus state on the next transfer; that path did not run on the board.
 
 ## The normal build against the baseline
 
@@ -88,16 +120,16 @@ Baseline: commit `2d6aa3e`, the firmware before this work. Final: the normal bui
 
 ## Library items
 
-The touch driver component (`espressif/esp_lcd_touch_gt911` 1.1.3) has three items that the firmware works around: the wake function has no minimum time after a sleep, each failed read prints an error line, and the reset function is not public. A fourth item has no workaround but the watchdog: a read that waits on the bus with no time limit. All are recorded for the library goal in `local/display-fw-fork-items.md`.
+The touch driver component (`espressif/esp_lcd_touch_gt911` 1.1.3) has three items that the firmware works around: the wake function has no minimum time after a sleep, each failed read prints an error line, and the reset function is not public. A fourth item, a read that waits on the bus with no time limit, is in ESP-IDF's I2C panel IO; since 2026-12-16 the firmware works around it with its own IO. All are recorded for the library goal in `local/display-fw-fork-items.md`.
 
 ## Still open
 
-- OPEN-1: a required part that fails (panel, backlight, draw buffer) is a reset loop with no pause. A pause that grows, or a deep sleep between tries, would save the battery.
+- OPEN-1: a required part that fails (panel, backlight, draw buffer) is a reset loop. Closed in part on 2026-12-16: the resets now come with a pause that grows to 60 s. Still open: a dead panel that hangs in place of failing, and a deep sleep between tries, which would save more battery but ends the row.
 - OPEN-2: a crash that comes later than 30 s into every run is not counted as a row, so it never leads to a safe boot.
 - OPEN-3: the font file has no checksum (a later goal changes the file's format).
 - OPEN-4: the chip can refuse a light sleep after `OK SLEEP` went out.
 - OPEN-5: the safe boot skips all three optional parts. It does not find which part is at fault. If touch or the link is the fault, it comes back after 30 s with the part, and the row starts again.
-- OPEN-6: the hang at start after a deep sleep, one wake in nine on this firmware.
+- OPEN-6: the hang at start after a deep sleep, one wake in nine on this firmware. Closed in part on 2026-12-16: every transfer on the touch bus has a time limit, and the fault test shows the board starts without touch and finds the controller later. Still open: the hang did not come back in 30 wakes, so the real stuck bus has not met the limit on the board, and its cause is not known.
 
 ## For the owner
 
