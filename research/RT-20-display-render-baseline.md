@@ -122,16 +122,16 @@ The test is a scripted drag in the `frame-test` build. It stands in for the touc
 
 | Read period | First move to first scroll step: average of 10 drags, two boots | Range | Render time during the drags |
 |---|---|---|---|
-| 33 ms (today), Read page | 23.6 and 36.2 ms | 18.6 to 48.6 ms | 44.6 to 44.7 ms |
-| 16 ms, Read page | 23.4 and 24.1 ms | 16.7 to 32.7 ms | 45.0 to 45.1 ms |
-| 10 ms, Read page | 22.1 and 22.2 ms | 16.7 to 27.6 ms | 44.8 to 44.9 ms |
-| 33 ms, TrueType page | 36.4 and 33.4 ms | 19.6 to 48.6 ms | 66.6 to 66.7 ms |
+| 33 ms (today), Read page | 29.0 and 30.8 ms | 16.6 to 49.6 ms | 44.8 ms |
+| 16 ms, Read page | 22.3 and 24.2 ms | 16.7 to 32.7 ms | 44.3 to 44.4 ms |
+| 10 ms, Read page | 21.5 and 19.9 ms | 17.6 to 27.6 ms | 44.3 to 44.4 ms |
+| 33 ms, TrueType page (earlier run, see below) | 36.4 and 33.4 ms | 19.6 to 48.6 ms | 66.6 to 66.7 ms |
 
 - LVGL needs a move of 10 px before it scrolls, which is the script's second step, 16 ms after the first move. So 16 ms of each figure is the script.
-- A shorter period lowers the worst case by 16 to 21 ms. The average moved in one boot of two. The two Read page boots at 33 ms differ by 13 ms, so where the read timer stands against the finger matters as much as the period.
+- A shorter period lowers the worst case by 17 to 22 ms and the average by 5 to 11 ms. The render time during the drags does not rise.
 - The period is not kept shorter. One frame takes 45 ms, and LVGL reads the input once between two frames whatever the period. With no finger on the screen, a shorter period wakes the main loop two or three times as often, which works against the idle savings of RT-17 (display board power). The owner can decide after a finger drag.
 - The simulator's scripted drag (`--drag-test`) runs the same UI: press to scroll begin 117 ms, of which 100 ms is its script's rest, and the slowest LVGL handler call 41 ms. It proves the drag path, not board timing.
-- A limit of these runs: the script put the finger down every 1370 ms. That is a multiple of 10 ms, so at a 10 ms read period all ten drags of a boot met the read timer at one point of its cycle, and at 33 ms they fell in two bands of it. This can explain the difference between the two boots at 33 ms. The script's period is 1373 ms now, which spreads the ten drags over the cycle at 10, 16 and 33 ms. The table was not run again with it.
+- The script puts the finger down every 1373 ms, which spreads the ten drags of a boot over the read timer's cycle at 10, 16 and 33 ms. The three Read page rows are from that script. The TrueType row is from an earlier script with a period of 1370 ms: its drags fell in two bands of the 33 ms cycle, so its two boots can differ for that reason alone. In that earlier script the two Read page boots at 33 ms differed by 13 ms; they differ by 2 ms now.
 - The stand-in skips the touch controller, its interrupt line and the I2C read. The read itself takes 0.04 ms in the timer above, so the I2C time is not in these figures.
 
 ## Memory
@@ -151,7 +151,7 @@ Free internal RAM at fixed points (`mem:` lines; the `pages` run shows each page
 
 - The largest free block of internal RAM is 180 KB after the UI is built and 90 to 110 KB with every page shown.
 - MM-3 (Tiny TTF caches): the TrueType page costs about 61 KB of internal RAM (its three fonts at 24 px and 100 labels), and the Scripts page 29 KB with the default set and 40 KB with every script. Tiny TTF bounds its caches by count, not by bytes: 128 glyph entries and 128 glyph bitmaps for each font (the last argument of `lv_tiny_ttf_create_data_ex`), and 256 kerning pairs (`LV_TINY_TTF_CACHE_KERNING_CNT`). An app bounds the cost by the count it asks for and by the number of fonts it creates: each size of each script is one font.
-- The firmware now logs `mem: after the fonts`, and for each page but the first `perf: page NAME first show` and `mem: after the first show of NAME`. Logged before the first frame, the line at boot cost about 10 ms (first frame 2573 to 2576 ms, against 2565 ms before). The firmware now takes the figures at that point and logs the line after the first frame. The frame test build then draws its first frame after 2556 to 2559 ms. The normal build was not measured again.
+- The firmware now logs `mem: after the fonts`, and for each page but the first `perf: page NAME first show` and `mem: after the first show of NAME`. Logged before the first frame, the line at boot cost about 10 ms (first frame 2573 to 2576 ms, against 2565 ms before). The firmware now takes the figures at that point and logs the line after the first frame. The normal build then draws its first frame after 2562 to 2568 ms.
 
 ## Checks against the baseline
 
@@ -159,7 +159,7 @@ Free internal RAM at fixed points (`mem:` lines; the `pages` run shows each page
 |---|---|---|
 | Render time, Read page | 44.8 ms | 44.8 ms |
 | Flush time for each call | 0.431 ms | 0.429 to 0.431 ms |
-| First frame, normal build | 2565 ms | 2573 to 2576 ms with the memory line before the first frame. Not measured again after the line moved; the frame test build gives 2556 to 2559 ms |
+| First frame, normal build | 2565 ms | 2562 to 2568 ms (three boots, with the memory line logged after the first frame) |
 | Power test: link self-test | 9 of 9 | 9 of 9 |
 | Power test: the ten wake times of the earlier states | 181, 50, 50, 171, 176, 176, 218, 231, 178, 216 ms | 183, 52, 53, 173, 178, 178, 220, 233, 180, 218 ms |
 | Power test: idle screen off, idle low, low with the radio chip on | 172, 213, 210 ms | 174, 215, 213 ms |
@@ -187,6 +187,6 @@ Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redr
 - OPEN-3: a finger drag on the TrueType page. The scripted drag does not show how the scroll feels at 14 frames a second.
 - OPEN-4: the touch read period with a finger, and the wake count of the idle loop at each period.
 - OPEN-5: the wake times of a normal build after this work. Only the power test build ran.
-- OPEN-6: the touch read period table with the new drag period of 1373 ms, and the checks on the board of the review fixes in the frame test code (the frame run now waits for the TrueType page's first complete draw; a run without a font file stops with an error line). The simulator ran both runs in the right order.
+- OPEN-6: two runs on the board that the 1373 ms drag period and the review fixes of the frame test code still lack. The TrueType row of the touch read table is from the earlier script. A frame run without a font file should stop with an error line: no board run has shown it. The other fixes ran on the board: in the `pages` run the `mem: after every page` line comes after the TrueType page's first show (180 KB free, as in the table above), and the `ttf` run gives 68.3 ms a frame and 71 frames in each of three boots.
 
 The tuning items that this run left out (compiler and cache trials, a second draw unit, direct mode, an async flush) are in the owner's list for a later goal.

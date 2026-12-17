@@ -15,7 +15,7 @@ use core::fmt;
 
 use crate::board::BOARD;
 use crate::hal::{
-    AutoSleep, BootInfo, DeepKeep, LightSleep, ModeTimes, Outcome, PanelCmd, PowerHw,
+    AutoSleep, BootInfo, DeepKeep, LightSleep, Outcome, PanelCmd, PowerHw, SleepTimes,
 };
 
 /// MIPI DCS: wait 120 ms after sleep out before the next command, and 5 ms
@@ -127,8 +127,8 @@ pub struct Power<H: PowerHw> {
     radio_wanted: bool,
     /// True: the low state may let the chip sleep by itself.
     low_may_sleep: bool,
-    /// The clock mode times and the time at the start of the low state.
-    low_start: Option<(ModeTimes, i64)>,
+    /// The sleep times and the time at the start of the low state.
+    low_start: Option<(SleepTimes, i64)>,
 }
 
 impl<H: PowerHw> Power<H> {
@@ -462,7 +462,7 @@ impl<H: PowerHw> Power<H> {
                 // After the switch: the platform reports the sleep time and
                 // the sleep counts, which run from boot, only while the
                 // sleeps are on.
-                self.low_start = self.hw.mode_times().map(|t| (t, self.hw.now_us()));
+                self.low_start = self.hw.sleep_times().map(|t| (t, self.hw.now_us()));
                 if !err.ok {
                     log::error!(target: "power", "low state: no automatic sleep: {err}");
                 }
@@ -478,20 +478,14 @@ impl<H: PowerHw> Power<H> {
         }
         // Read the counters first: the platform stops counting sleeps with
         // the sleep itself.
-        let end = self.hw.mode_times();
+        let end = self.hw.sleep_times();
         let now = self.hw.now_us();
         let err = self.hw.auto_sleep(AutoSleep::Off);
         self.parts.auto_sleep = false;
         Some(match (self.low_start.take(), end) {
-            (Some((start, since)), Some(end)) => format!(
-                "low state for {} ms: {} ms in the sleep mode ({} sleeps, {} refused), awake {} ms at the idle clock and {} ms at the full clock; sleep off: {err}",
-                (now - since) / 1000,
-                (end.light_sleep_us - start.light_sleep_us) / 1000,
-                end.sleeps.wrapping_sub(start.sleeps),
-                end.refused.wrapping_sub(start.refused),
-                (end.slow_us - start.slow_us) / 1000,
-                (end.fast_us - start.fast_us) / 1000,
-            ),
+            (Some((start, since)), Some(end)) => {
+                format!("{}; sleep off: {err}", low_report(start, end, now - since))
+            }
             _ => {
                 format!("low state: the time asleep is not counted in this build; sleep off: {err}")
             }
@@ -681,6 +675,26 @@ pub fn log_boot(boot: &BootInfo) {
     );
 }
 
+/// What the chip did in a low state of `elapsed_us`, from the sleep times at
+/// its start and its end. The awake time is the rest of the elapsed time, and
+/// is left out once a sleep was refused: a refused sleep adds its call time.
+fn low_report(start: SleepTimes, end: SleepTimes, elapsed_us: i64) -> String {
+    let asleep_us = end.asleep_us - start.asleep_us;
+    let sleeps = end.sleeps.wrapping_sub(start.sleeps);
+    let refused = end.refused.wrapping_sub(start.refused);
+    let (elapsed, asleep) = (elapsed_us / 1000, asleep_us / 1000);
+    if refused == 0 {
+        format!(
+            "low state for {elapsed} ms: asleep {asleep} ms ({sleeps} sleeps, 0 refused), awake {} ms",
+            (elapsed_us - asleep_us) / 1000,
+        )
+    } else {
+        format!(
+            "low state for {elapsed} ms: {asleep} ms in the sleep call, refused attempts included ({sleeps} sleeps, {refused} refused)"
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::vec;
@@ -696,6 +710,37 @@ mod tests {
 
     fn power() -> Power<FakeHw> {
         Power::new(FakeHw::default())
+    }
+
+    #[test]
+    fn low_report_counts_from_the_start_of_the_low_state() {
+        let start = SleepTimes {
+            asleep_us: 5_000_000,
+            sleeps: 40,
+            refused: 2,
+        };
+        let end = SleepTimes {
+            asleep_us: 16_920_000,
+            sleeps: 170,
+            refused: 2,
+        };
+        assert_eq!(
+            low_report(start, end, 12_070_000),
+            "low state for 12070 ms: asleep 11920 ms (130 sleeps, 0 refused), awake 150 ms"
+        );
+    }
+
+    #[test]
+    fn low_report_gives_no_awake_time_after_a_refused_sleep() {
+        let end = SleepTimes {
+            asleep_us: 3_911_000,
+            sleeps: 0,
+            refused: 1872,
+        };
+        assert_eq!(
+            low_report(SleepTimes::default(), end, 5_982_000),
+            "low state for 5982 ms: 3911 ms in the sleep call, refused attempts included (0 sleeps, 1872 refused)"
+        );
     }
 
     /// The calls since the last `take`.

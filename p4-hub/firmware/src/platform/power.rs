@@ -11,8 +11,8 @@ use esp_idf_svc::sys::*;
 use p4_hub_base::board::BOARD;
 use p4_hub_base::boot::BootRecord;
 use p4_hub_base::hal::{
-    Armed, AutoSleep, BootInfo, DeepKeep, DeepWake, LightSleep, ModeTimes, Outcome, PanelCmd,
-    PowerHw, ResetClass,
+    Armed, AutoSleep, BootInfo, DeepKeep, DeepWake, LightSleep, Outcome, PanelCmd, PowerHw,
+    ResetClass, SleepTimes,
 };
 
 use p4_hub_base::power::DEEP_HOLD_PADS;
@@ -90,38 +90,72 @@ fn pm_dump_text() -> Option<String> {
     }
 }
 
-/// Read the mode times out of the profiling text of ESP-IDF v5.5 (`pm_impl.c`,
-/// `esp_pm_impl_dump_stats`): one line for each mode with its name, its clock
-/// and its time in microseconds, then a line with the two sleep counts. None:
-/// the text has no such lines, because CONFIG_PM_PROFILING is off.
-fn parse_mode_times(text: &str) -> Option<ModeTimes> {
-    let mut times = ModeTimes::default();
-    let mut found = false;
-    for line in text.lines() {
-        let mut words = line.split_whitespace();
-        let Some(first) = words.next() else { continue };
-        if let Some(sleeps) = first.strip_prefix("light_sleep_counts:") {
-            times.sleeps = sleeps.parse().ok()?;
-            times.refused = words
-                .next()?
-                .strip_prefix("light_sleep_reject_counts:")?
-                .parse()
-                .ok()?;
-            continue;
+/// Read the two sleep counts out of the profiling text of ESP-IDF v5.5
+/// (`pm_impl.c`, `esp_pm_impl_dump_stats`). The time rows of that text are
+/// not read: see `SleepTimes::asleep_us`. None: no such line, because
+/// CONFIG_PM_PROFILING is off.
+fn parse_sleep_counts(text: &str) -> Option<(u32, u32)> {
+    let mut words = text
+        .lines()
+        .find_map(|line| line.strip_prefix("light_sleep_counts:"))?
+        .split_whitespace();
+    let sleeps = words.next()?.parse().ok()?;
+    let refused = words
+        .next()?
+        .strip_prefix("light_sleep_reject_counts:")?
+        .parse()
+        .ok()?;
+    Some((sleeps, refused))
+}
+
+/// The time asleep since start, summed by ESP-IDF's light sleep exit callback.
+/// ESP-IDF's clock mode table is not used for it: it books a sleep as full
+/// clock time when an interrupt on the other core lands as the sleep starts
+/// (RT-17, display board power). The target has no 64-bit atomics; the
+/// callback runs inside ESP-IDF's own critical section (a spinlock), and this
+/// one is a spinlock too.
+mod slept {
+    use core::cell::Cell;
+
+    use esp_idf_svc::hal::interrupt::IsrCriticalSection;
+    use esp_idf_svc::sys::*;
+
+    static LOCK: IsrCriticalSection = IsrCriticalSection::new();
+    /// None until the callback is registered.
+    struct Total(Cell<Option<i64>>);
+    // Every access holds LOCK.
+    unsafe impl Sync for Total {}
+    static TOTAL: Total = Total(Cell::new(None));
+
+    unsafe extern "C" fn on_exit(slept_us: i64, _arg: *mut core::ffi::c_void) -> esp_err_t {
+        // Most idle passes do not try a sleep.
+        if slept_us != 0 {
+            let _guard = LOCK.enter();
+            TOTAL.0.set(TOTAL.0.get().map(|total| total + slept_us));
         }
-        let slot = match first {
-            "SLEEP" => &mut times.light_sleep_us,
-            "APB_MIN" => &mut times.slow_us,
-            "APB_MAX" | "CPU_MAX" => &mut times.fast_us,
-            _ => continue,
-        };
-        // The clock is printed as "360M" or, for two digits, as "40 M": the
-        // time is the word after the one that ends in M.
-        words.find(|word| word.ends_with('M'))?;
-        *slot += words.next()?.parse::<i64>().ok()?;
-        found = true;
+        ESP_OK
     }
-    found.then_some(times)
+
+    /// Start the sum. Call once: ESP-IDF refuses a second registration.
+    pub fn register() {
+        let mut cfg = esp_pm_sleep_cbs_register_config_t {
+            exit_cb: Some(on_exit),
+            ..Default::default()
+        };
+        let err = unsafe { esp_pm_light_sleep_register_cbs(&mut cfg) };
+        if err == ESP_OK {
+            let _guard = LOCK.enter();
+            TOTAL.0.set(Some(0));
+        } else {
+            log::warn!(target: "power", "the time asleep cannot be counted: {err}");
+        }
+    }
+
+    /// None: the sum never started.
+    pub fn total_us() -> Option<i64> {
+        let _guard = LOCK.enter();
+        TOTAL.0.get()
+    }
 }
 
 /// The boot record (`p4_hub_base::boot`). `.rtc_noinit` is in LP memory, and
@@ -198,6 +232,7 @@ impl EspPower {
         backlight: Backlight,
         redraw: fn(),
     ) -> Self {
+        slept::register();
         EspPower {
             dsi: Some(dsi),
             flush_done,
@@ -352,8 +387,14 @@ impl PowerHw for EspPower {
         outcome(err)
     }
 
-    fn mode_times(&mut self) -> Option<ModeTimes> {
-        parse_mode_times(&pm_dump_text()?)
+    fn sleep_times(&mut self) -> Option<SleepTimes> {
+        let asleep_us = slept::total_us()?;
+        let (sleeps, refused) = parse_sleep_counts(&pm_dump_text()?)?;
+        Some(SleepTimes {
+            asleep_us,
+            sleeps,
+            refused,
+        })
     }
 
     fn touch_signals(&self) -> u32 {

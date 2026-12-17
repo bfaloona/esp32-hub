@@ -100,17 +100,13 @@ pub enum AutoSleep {
     OnWakeAtRest,
 }
 
-/// How long the chip has spent in each clock mode since start, in
-/// microseconds, and how often it slept by itself.
+/// How long the chip has slept by itself since start, and how often.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ModeTimes {
-    /// Time in the sleep mode. It includes the attempts the chip refused, so
-    /// it proves a sleep only beside `sleeps`.
-    pub light_sleep_us: i64,
-    /// Awake with the CPU clock at its idle value.
-    pub slow_us: i64,
-    /// Awake with the CPU clock at its maximum.
-    pub fast_us: i64,
+pub struct SleepTimes {
+    /// Time asleep in microseconds, summed from each sleep's own length. A
+    /// refused sleep adds the time of its call too, so with refusals this is
+    /// not all sleep.
+    pub asleep_us: i64,
     pub sleeps: u32,
     /// Sleeps the chip refused, because a wake source was already active.
     pub refused: u32,
@@ -210,8 +206,8 @@ pub trait PowerHw {
     /// at its idle value between the sleeps. `Off` also puts the clock back to
     /// the maximum. Needs the panel's video chain down.
     fn auto_sleep(&mut self, mode: AutoSleep) -> Outcome;
-    /// The time in each clock mode. None: this build does not count it.
-    fn mode_times(&mut self) -> Option<ModeTimes>;
+    /// The time asleep and the sleep counts. None: this build does not count them.
+    fn sleep_times(&mut self) -> Option<SleepTimes>;
     /// How often the touch interrupt line has signaled since start.
     fn touch_signals(&self) -> u32;
     /// A test: make the touch interrupt line signal after `ms`, as a touch
