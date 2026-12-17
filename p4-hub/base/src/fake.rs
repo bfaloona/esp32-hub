@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::hal::{Armed, AutoSleep, DeepKeep, LightSleep, ModeTimes, Outcome, PanelCmd, PowerHw};
+use crate::hal::{Armed, AutoSleep, DeepKeep, LightSleep, Outcome, PanelCmd, PowerHw, SleepTimes};
 
 pub const OK: Outcome = Outcome {
     ok: true,
@@ -182,7 +182,7 @@ impl PowerHw for FakeHw {
         self.call(Call::AutoSleep(mode))
     }
 
-    fn mode_times(&mut self) -> Option<ModeTimes> {
+    fn sleep_times(&mut self) -> Option<SleepTimes> {
         None
     }
 

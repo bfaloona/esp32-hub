@@ -48,8 +48,12 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 # itself is switched on only while the panel's video chain is down.
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 
-# Counts the time the chip spends asleep and at each CPU clock, and how many
-# sleeps it took or refused. Nobody measures the current yet, so this count is
-# the proof that the low state is reached: the firmware logs it at each return
+# Counts how many sleeps the chip took or refused. Nobody measures the
+# current yet, so the counts and the time asleep are the proof that the low
+# state is reached: the firmware logs them at each return
 # (`power: low state for ... ms: asleep ... ms`).
 CONFIG_PM_PROFILING=y
+# The time asleep comes from the light sleep exit callback, which gets each
+# sleep's own length. The profiling table's sleep time is wrong when an
+# interrupt on the other core lands as a sleep starts (RT-17, display board power).
+CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
