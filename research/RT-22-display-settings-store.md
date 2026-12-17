@@ -8,8 +8,8 @@ Can the display firmware keep named values across a reset (brightness, the four 
 
 ## Short answer
 
-- Yes. NVS starts in 4 to 7 ms and costs about 2 KB of internal RAM. Values written in one boot read back in the next, through a reset, a factory reset and a deep sleep.
-- A write takes 0.6 to 1.5 ms, but every 126th write erases a page, and that takes 39 to 47 ms. With 212 live entries it still took 45 ms at most. During a scroll that is a frame of 91 to 93 ms against 49 ms, so the firmware writes nothing while the screen is on, except when a slider is released or an idle time changes.
+- Yes. NVS starts in 4 to 7 ms (`s1-a.log`, `script.log`) and costs about 2 KB of internal RAM. Values written in one boot read back in the next, through a reset and a deep sleep, and a factory reset returns them to the defaults.
+- A write takes 1.1 to 1.5 ms on average, 0.6 ms at least, but about every 126th write erases a page, and that takes 39 to 47 ms. With 212 live entries it still took 45 ms at most. During a scroll that is a frame of 91 to 93 ms against 49 ms, so the firmware writes nothing while the screen is on, except when a slider is released or an idle time changes.
 - A reset in the middle of a write left one of the two values every time: 20 of 20 boots for a number, and 20 of 20 for a number, a string and a blob together.
 - esp-idf-svc 0.54.2 erases a string or blob key before it sets the new value, which loses the value to a reset between the two calls. The firmware calls NVS's own set for these.
 - A store from a newer firmware is left as it is: the hub runs on defaults, shows a notice and writes nothing.
@@ -44,7 +44,7 @@ Can the display firmware keep named values across a reset (brightness, the four 
 
 The `nvs` partition holds 504 entries, 378 of them usable (one page stays empty). The ceiling for live entries is 378, less one page (126), less the largest value (18 entries for a 512-byte blob): 234.
 
-| User | Namespace | Live entries allowed | Used now |
+| User | Namespace | Live entries allowed | Used by this item |
 |---|---|---|---|
 | Settings | `hub` | 48 | 9 |
 | Secrets | `hubsec` | 12 | 6 |
@@ -53,7 +53,7 @@ The `nvs` partition holds 504 entries, 378 of them usable (one page stays empty)
 | Namespace list | | 6 | 3 |
 | Total | | 210 (ceiling 234) | 18 |
 
-Wear, estimated and not measured: one sector erase for about every 126 entry writes. At an assumed 100,000 erases a sector (not from a data sheet), the store lasts about 15 to 37 million entry writes. This run used, by estimate, about 110,000 writes (most in the two loops of S5 and S5b) and about 900 erases, about 225 for each of the four sectors.
+Wear, estimated and not measured: one page erase (one flash sector) for about every 126 entry writes. At an assumed 100,000 erases a sector (not from a data sheet), the store lasts about 15 to 37 million entry writes. This run used, by estimate, about 110,000 writes (most in the two loops of S5 and S5b) and about 900 erases, about 225 for each of the four sectors.
 
 Lines of the normal build at the end (`normal-5.log`):
 
@@ -68,7 +68,7 @@ Lines of the normal build at the end (`normal-5.log`):
 - A page erase blocks the flash for 39 to 47 ms, with 1 or 212 live entries. A frame during a scroll grows to 91 to 93 ms then.
 - With the store's start before the board's bring-up, the touch controller was not found at either address in 2 of 3 power-on boots of the normal build, and on every boot whose store wrote before the bring-up. With the start after the bring-up, it was found at its first address on every boot measured (4 of 4, then every later run). The cause is not known.
 - The first frame, by uptime, is drawn at 3,340 to 3,384 ms, against 3,336 ms before this item. The `first frame:` figure grew from 2,559 to 2,578 ms to 2,595 to 2,600 ms because the app starts earlier (`power: build:` at 745 to 785 ms against 777 ms), not because the screen is drawn later.
-- Frame runs at the end: `ttf` 68.2 ms (`render_avg_ms`, 71 frames) against 68.3 ms. `read` 45.1 ms (107 frames) against 44.5 ms (108 frames): 0.6 ms more, 0.1 ms past the limit. The run writes nothing while the screen is on; the cause is not known.
+- Frame runs at the end: `ttf` 68.2 ms (`render_avg_ms`, 71 frames) against 68.3 ms. `read` 45.1 ms (107 frames) against 44.5 ms (108 frames): 0.6 ms more, 0.1 ms past the 0.5 ms limit of this comparison. The run writes nothing while the screen is on; the cause is not known.
 
 ## What changed in the firmware
 
@@ -82,6 +82,6 @@ Lines of the normal build at the end (`normal-5.log`):
 
 - OPEN-1: why the store's work before the board's bring-up made the touch controller go missing.
 - OPEN-2: the 0.6 ms in the `read` frame run.
-- OPEN-3: a power loss inside a factory reset (between the two namespace erases) or inside the start's erase. Neither was tested. A cut factory reset leaves the settings; the owner runs it again.
+- OPEN-3: a power loss inside a factory reset (between the two namespace erases) or inside the start's erase. Neither was tested. A cut factory reset should leave the settings; the owner runs it again.
 - OPEN-4: a start that hangs on every boot gives a working board every second boot, because the skip lasts one boot.
 - OPEN-5: the `crash` namespace has no version key yet. R2-6 (crash record) adds one before it stores records.
