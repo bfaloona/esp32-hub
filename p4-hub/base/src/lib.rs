@@ -29,6 +29,9 @@ pub mod power;
 pub mod power_test;
 #[cfg(feature = "radio-test")]
 pub mod radio_test;
+pub mod settings;
+#[cfg(feature = "settings-test")]
+pub mod settings_test;
 #[cfg(feature = "lvgl")]
 pub mod shell;
 pub mod storage;

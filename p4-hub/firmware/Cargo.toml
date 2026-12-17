@@ -31,6 +31,9 @@ fault-test = ["p4-hub-base/fault-test"]
 # A scripted run through the SD card service after start. P4_CARD_LOAD=clean
 # instead removes the test folder p4test/.
 card-test = []
+# The scripted board test of the settings store. P4_SETTINGS_RUN=name at build
+# time picks the run.
+settings-test = ["p4-hub-base/settings-test"]
 
 [dependencies]
 p4-hub-base = { path = "../base", features = ["lvgl"] }
