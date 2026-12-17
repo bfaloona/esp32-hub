@@ -95,11 +95,11 @@ Some facts of the board in hand are still in the platform layer, because moving 
 
 ### Places for parts with no code yet
 
-The board module lists every part of the board with its state (`BOARD.parts`). Of these files, only `base/src/hal.rs`, `base/src/link.rs`, `platform/power.rs` and `platform/link.rs` exist.
+The board module lists every part of the board with its state (`BOARD.parts`). Of these files, only `base/src/hal.rs`, `base/src/link.rs`, `base/src/storage.rs`, `platform/power.rs`, `platform/link.rs` and `platform/storage.rs` exist.
 
 | Part | Trait in the base | Real code in the platform layer |
 |---|---|---|
-| Storage (SD card, settings store) | `base/src/storage.rs` | `platform/storage.rs` |
+| Storage (SD card, settings store) | `base/src/storage.rs` (SD card exists) | `platform/storage.rs` (SD card exists) |
 | Wi-Fi through the radio chip | `base/src/net.rs` | `platform/wifi.rs` |
 | BLE through the radio chip | `base/src/net.rs` | `platform/ble.rs` |
 | Speakers | `base/src/audio.rs` | `platform/audio.rs` |
@@ -156,6 +156,7 @@ A possible gap in the board module: `Backlight` describes a PWM pin only. If the
 | `power-test` | The test mode that steps through the power states on a timer. It turns on `link`, because its first step is a self-test of the link, and `frame-test`, because its timing counts on that run. `P4_POWER_TEST_FROM=N` at build time starts at step N. |
 | `radio-test` | The radio proof: one run after start that reaches the radio chip and uses Wi-Fi and BLE. Only `scripts/build.sh` builds it. See "Radio test". |
 | `fault-test` | The fault test: one fault, chosen at build time with `P4_FAULT=name`. See "Fault test". |
+| `card-test` | The SD card test: 5 s after start, a scripted list, read, safe write, streamed write and UTF-8 names, each step logged under `card:`. `P4_CARD_LOAD=clean` at build time instead removes the test folder `p4test/`. See "SD card". |
 
 The line `power: build: ...` in the boot log names the features of the image that runs. The line `ui: fonts: set "NAME" ...` names the font set in the font partition and its scripts.
 
@@ -316,8 +317,20 @@ A fault at a set time happens 5 s after the first frame, on the first three boot
 | `panel-dead` | The panel's init step fails on boots 1 to 7 after a power-on, safe boots included, then works. Shows the pause between resets. |
 | `touch-hang` | A deep sleep of 3 s on the first boot. At the start after the wake, every read of the touch controller is held to the time limit. |
 | `deep-loop` | Not a fault: a deep sleep of 3 s on each boot, 30 times, to count hangs at the start after a wake. |
+| `card-absent` | No SD card answers. |
+| `card-corrupt` | The SD card's sector 0 reads as zeros, as on a card with no file system. The card's own bytes do not change. |
 
 `P4_SLEEP_MAX_S=N` at build time sets the longest sleep (default 600 s) for any build.
+
+## SD card
+
+The card is on SDMMC slot 0, at 1 bit and 20 MHz. The radio link uses slot 1 of the same controller. RT-21 (SD card on the display board, `research/RT-21-display-sd-card.md`) has the board runs and what stays open.
+
+- An app reaches the card through `Base::storage()`, the trait `Storage`. No call waits: `submit` gives a ticket, and `poll` gives the reply later. A task of its own does the card work.
+- A write is safe against a power cut: the data goes to `NAME.p4new` first, and a rename puts it in place. The leftovers of a cut are cleaned up at the next mount.
+- The firmware never formats a card. A card that is missing, unreadable or not FAT leaves a running board, and `card: state ...` in the log says why.
+- A safe boot mounts the card only after the healthy run of 30 s. While the screen is off, the card's removal check stops. The card unmounts before a deep sleep or a planned restart.
+- esp-hosted's stop takes the whole controller down. So the firmware's radio stop unmounts the card first and mounts it again after, and it refuses to stop while the card still holds slot 0.
 
 ## Host tests
 
@@ -338,7 +351,7 @@ cargo build
 target/debug/p4-hub-sim
 ```
 
-`--shots DIR` writes one PNG for each page. `--drag-test` times a scripted drag on the Read page. `--font-set NAME` loads `fonts/fonts-NAME.bin` in place of the default set.
+`--shots DIR` writes one PNG for each page. `--drag-test` times a scripted drag on the Read page. `--font-set NAME` loads `fonts/fonts-NAME.bin` in place of the default set. `--card DIR` uses a folder as the SD card; without it the card is absent.
 
 ## Fonts
 

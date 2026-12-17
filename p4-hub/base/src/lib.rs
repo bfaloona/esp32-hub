@@ -31,6 +31,7 @@ pub mod power_test;
 pub mod radio_test;
 #[cfg(feature = "lvgl")]
 pub mod shell;
+pub mod storage;
 
 /// Parses a build-time number, for example `option_env!("P4_DRAW_LINES")`.
 #[allow(dead_code)]

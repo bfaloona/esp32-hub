@@ -57,3 +57,15 @@ CONFIG_PM_PROFILING=y
 # sleep's own length. The profiling table's sleep time is wrong when an
 # interrupt on the other core lands as a sleep starts (RT-17, display board power).
 CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
+# SD card file names (RT-21, SD card on the display board): long names up to
+# 255 bytes in UTF-8, so a listing shows the names a phone or computer wrote,
+# and the safe write's NAME.p4new fits. The name buffer is on the heap, not on
+# the storage task's 12 KB stack. Code page 437 stays: a dynamic code page
+# adds about 480 KB to the image.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+CONFIG_FATFS_CODEPAGE_437=y
+# FatFs's file lock refuses to open a file twice for writing, or to rename or
+# remove an open file. One entry for each file the mount may hold open.
+CONFIG_FATFS_FS_LOCK=4

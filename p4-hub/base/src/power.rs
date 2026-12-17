@@ -129,6 +129,9 @@ pub struct Power<H: PowerHw> {
     low_may_sleep: bool,
     /// The sleep times and the time at the start of the low state.
     low_start: Option<(SleepTimes, i64)>,
+    /// Runs once a deep sleep is armed and sure to start: the SD card
+    /// unmounts here, on every path into a deep sleep.
+    before_deep_sleep: Option<alloc::boxed::Box<dyn FnMut()>>,
 }
 
 impl<H: PowerHw> Power<H> {
@@ -148,7 +151,12 @@ impl<H: PowerHw> Power<H> {
             // with the link stays awake in the low state.
             low_may_sleep: LOW_MAY_SLEEP_DEFAULT,
             low_start: None,
+            before_deep_sleep: None,
         }
+    }
+
+    pub fn set_before_deep_sleep(&mut self, f: alloc::boxed::Box<dyn FnMut()>) {
+        self.before_deep_sleep = Some(f);
     }
 
     /// Hold the radio chip off from the start of a run, with no log line: the
@@ -604,6 +612,9 @@ impl<H: PowerHw> Power<H> {
         self.touch_sleep();
         let keep_dsi = match armed.kind {
             SleepKind::Deep { .. } => {
+                if let Some(f) = self.before_deep_sleep.as_mut() {
+                    f();
+                }
                 self.radio_off();
                 self.log_state("deep-sleep-entry");
                 self.hw.flush_console();

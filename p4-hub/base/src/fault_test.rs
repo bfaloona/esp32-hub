@@ -72,6 +72,12 @@ pub enum Fault {
     /// Not a fault: a deep sleep of `DEEP_SLEEP_S` on each boot, for
     /// `DEEP_LOOP_WAKES` wakes, to count hangs at the start after a wake.
     DeepLoop,
+    /// No card answers: the platform layer's card probe fails as an empty
+    /// socket's does.
+    CardAbsent,
+    /// The card's sector 0 reads as zeros: a card with no file system. The
+    /// card's own bytes do not change.
+    CardCorrupt,
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -132,6 +138,10 @@ const fn pick(name: &str) -> Fault {
         Fault::TouchHang
     } else if same(name, "deep-loop") {
         Fault::DeepLoop
+    } else if same(name, "card-absent") {
+        Fault::CardAbsent
+    } else if same(name, "card-corrupt") {
+        Fault::CardCorrupt
     } else if same(name, "none") {
         Fault::None
     } else {
@@ -318,6 +328,8 @@ mod tests {
         assert_eq!(pick("panel-dead"), Fault::PanelDead);
         assert_eq!(pick("touch-hang"), Fault::TouchHang);
         assert_eq!(pick("deep-loop"), Fault::DeepLoop);
+        assert_eq!(pick("card-absent"), Fault::CardAbsent);
+        assert_eq!(pick("card-corrupt"), Fault::CardCorrupt);
         assert_eq!(pick("none"), Fault::None);
     }
 

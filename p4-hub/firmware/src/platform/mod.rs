@@ -1,13 +1,16 @@
 //! The platform layer: the only code of the P4 hub firmware that calls ESP-IDF.
 
 mod bringup;
+#[cfg(feature = "card-test")]
+mod card_test;
 #[cfg(feature = "link")]
 mod link;
 mod parts;
 mod power;
-mod touch_io;
 #[cfg(feature = "radio-test")]
 mod radio;
+mod storage;
+mod touch_io;
 
 use core::ffi::CStr;
 use core::ptr;
@@ -20,6 +23,10 @@ use p4_hub_base::shell::{FontSource, Hardware, Sys};
 
 pub use bringup::{Screen, SharedTouch};
 pub use power::EspPower;
+
+fn start_storage(safe_boot: bool) -> std::rc::Rc<dyn p4_hub_base::storage::Storage> {
+    std::rc::Rc::new(storage::start(safe_boot))
+}
 
 /// The platform's stateless functions, as the base calls them.
 pub struct Esp;
@@ -85,6 +92,8 @@ pub fn board_up(redraw: fn(), skip_optional: bool) -> Hardware<EspPower, Screen,
     // The task that brings the board up runs the main loop.
     bringup::touch_line::set_waiter();
     let board = bringup::init(skip_optional);
+    #[cfg(feature = "card-test")]
+    card_test::start();
     Hardware {
         power: EspPower::new(
             board.dsi,
@@ -96,6 +105,7 @@ pub fn board_up(redraw: fn(), skip_optional: bool) -> Hardware<EspPower, Screen,
         screen: board.screen,
         touch: board.touch,
         fonts,
+        storage: start_storage,
         #[cfg(feature = "link")]
         link: || link::EspLink::open().map(|port| Box::new(port) as _),
     }
