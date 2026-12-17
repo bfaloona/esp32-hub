@@ -14,7 +14,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
 - A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
 - The core board firmware runs on the ThinkNode M2: it listens on the radio (receive only), opens an open hotspot named `esp32-hub`, and serves the hub's pages at http://192.168.4.1/.
-- `crates/hub-mcair` reads packets on the board with `mc-air` from oxymesh. Its tests hold it to the same results as the hub's own parser.
+- `crates/hub-meshcore-rs` reads packets on the board with the `meshcore` crate of [meshcore-rs](https://github.com/cm4ker/meshcore-rs). Its tests hold it to the same results as the hub's own parser.
 
 ### Changed
 
@@ -26,6 +26,8 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The architecture, the development guide, the user manual and `SECURITY.md` were corrected against the code and updated with the owner's decisions of 2026-12-12. A roadmap lists the phases, the next steps and the pending decisions.
 - Dependabot no longer covers the firmware project. Update its crates by hand, as the development guide says.
 - The fuzz target also reads each input as a series of packets into one hub, and fails when a page passes the page size limit.
+- The board's radio driver comes from meshcore-rs, with the TCXO set to the M2's 3.3 V. This driver has not run on the M2 yet.
+- The hub's parser drops a packet with more than 64 bytes of path or 184 bytes of payload, as MeshCore does. The drop reason reads "the packet is longer than MeshCore allows".
 
 ### Fixed
 

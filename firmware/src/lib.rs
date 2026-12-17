@@ -9,8 +9,10 @@ use embassy_sync::mutex::Mutex;
 use hub_logic::Hub;
 
 pub mod dns;
+#[cfg(feature = "board-heltec-v4")]
+pub mod fem;
 pub mod radio;
-pub mod sx126x;
+pub mod sx1262;
 pub mod web;
 
 /// The hub, shared by the main loop, the radio task and the web tasks. Each holds the lock

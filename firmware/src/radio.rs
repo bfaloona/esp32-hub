@@ -1,95 +1,104 @@
 //! The LoRa radio: the SX1262 listens on the US MeshCore preset and hands each packet to the
-//! hub. Receive only: the driver in [`crate::sx126x`] has no transmit function.
+//! hub. Receive only: the driver in [`crate::sx1262`] has no transmit function.
 
 use embassy_time::{Duration, Timer};
 use esp_hal::Blocking;
 use esp_hal::gpio::{Input, Output};
 use esp_hal::spi::master::Spi;
 use log::{error, info, warn};
+use meshcore::radio::RadioParams;
 
 use hub_logic::meshcore::US_PRESET;
 
 use crate::SharedHub;
-use crate::sx126x::{LoRaConfig, Sx126x, irq};
+use crate::sx1262::{RxEvent, Sx1262, TcxoVoltage, WaitIrq};
 
-/// The hub's US preset (`hub_logic::meshcore::US_PRESET`) as the driver takes it.
-const US: LoRaConfig = LoRaConfig {
-    freq_hz: US_PRESET.freq_hz,
-    sf: US_PRESET.spreading_factor,
-    bw_hz: US_PRESET.bw_hz,
-    // The driver counts 4/5 as 1.
-    cr: US_PRESET.coding_rate - 4,
-    preamble: US_PRESET.preamble_symbols,
-    sync_word: US_PRESET.sync_word,
-    // MeshCore turns boosted receive gain on for the SX1262.
-    rx_boosted: true,
-};
+/// The hub's US preset (`hub_logic::meshcore::US_PRESET`) as the driver takes it. The driver
+/// sets the preamble from the spreading factor and always uses the private sync word, so
+/// those two are checked against the preset below.
+fn us_params() -> RadioParams {
+    RadioParams {
+        freq_mhz: US_PRESET.freq_hz as f32 / 1_000_000.0,
+        bw_khz: US_PRESET.bw_hz as f32 / 1000.0,
+        sf: US_PRESET.spreading_factor,
+        cr: US_PRESET.coding_rate,
+    }
+}
 
-/// The M2's TCXO runs from 3.3 V on DIO3 (`SX126X_DIO3_TCXO_VOLTAGE`, MeshCore's M2 target).
-const TCXO_MILLIVOLTS: u16 = 3300;
+const _: () = assert!(
+    US_PRESET.sync_word == 0x12,
+    "the driver sets only the private sync word"
+);
 
-/// The radio's pins on the ThinkNode M2 (research/lora-hub/POC-1b-m2-pins-and-radio-preset.md).
+/// The radio's wiring on one board; `main.rs` fills it in per board.
 pub struct Pins<'d> {
     pub spi: Spi<'d, Blocking>,
     pub nss: Output<'d>,
     pub reset: Output<'d>,
     pub busy: Input<'d>,
     pub dio1: Input<'d>,
+    /// The voltage DIO3 gives the TCXO (`SX126X_DIO3_TCXO_VOLTAGE`).
+    pub tcxo: TcxoVoltage,
+    /// The Heltec register patch for receive (`SX126X_REGISTER_PATCH`).
+    pub rx_patch: bool,
 }
 
 #[embassy_executor::task]
 pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
-    let mut sx = Sx126x::new(pins.spi, pins.nss, pins.reset, pins.busy, pins.dio1);
-    let start = sx
-        .init(TCXO_MILLIVOLTS, true)
-        .and_then(|()| sx.configure(&US))
-        .and_then(|()| sx.start_rx(US.preamble));
-    if let Err(e) = start {
+    let params = us_params();
+    if params.preamble_len() != US_PRESET.preamble_symbols {
+        error!(
+            "[radio ] the driver's preamble ({} symbols) is not the preset's ({})",
+            params.preamble_len(),
+            US_PRESET.preamble_symbols
+        );
+        return;
+    }
+    let mut sx = Sx1262::new(
+        pins.spi,
+        pins.nss,
+        pins.reset,
+        pins.busy,
+        WaitIrq(pins.dio1),
+    )
+    .with_tcxo_voltage(pins.tcxo);
+    if !pins.rx_patch {
+        sx = sx.without_rx_patch();
+    }
+    // MeshCore turns boosted receive gain on for the SX1262.
+    if let Err(e) = sx.init_with_retry(params, true).await {
         error!("[radio ] the SX1262 did not start: {e:?}");
         return;
     }
     info!(
         "[radio ] listening on {} kHz, SF {}, {} Hz",
-        US.freq_hz / 1000,
-        US.sf,
-        US.bw_hz
+        US_PRESET.freq_hz / 1000,
+        US_PRESET.spreading_factor,
+        US_PRESET.bw_hz
     );
 
-    let mut buf = [0u8; 255];
     loop {
-        // Wait on the level, not an edge: DIO1 stays high until its flags are cleared, so a
-        // packet that arrived while the last one was handled is not missed.
-        sx.irq_pin().wait_for_high().await;
-        let flags = match sx.irq_status() {
-            Ok(flags) => flags,
-            Err(e) => {
-                warn!("[radio ] IRQ read failed: {e:?}");
-                Timer::after(Duration::from_millis(100)).await;
-                continue;
-            }
-        };
-        // Clear only the flags read here: a packet that completes meanwhile raises its own.
-        if let Err(e) = sx.clear_irq_mask(flags) {
-            warn!("[radio ] IRQ clear failed: {e:?}");
-        }
-        if flags & irq::RX_DONE != 0 && flags & irq::CRC_ERR == 0 {
-            match sx.read_packet(&mut buf, false) {
-                Ok(packet) => {
-                    let len = packet.len.min(buf.len());
-                    info!(
-                        "[radio ] received {len} bytes, RSSI {} dBm, SNR {} dB",
-                        packet.rssi_dbm,
-                        packet.snr_qdb / 4
-                    );
-                    let (hops, heard) = hub_mcair::heard(&buf[..len]);
-                    if let Some(hub) = hub.lock().await.as_mut() {
-                        hub.on_heard(len, hops, heard);
-                    }
+        // DIO1 stays high until the flags are cleared, so a packet that arrived while the last
+        // one was handled is not missed.
+        sx.wait_irq().await;
+        match sx.read_rx() {
+            Ok(RxEvent::Frame(frame)) => {
+                let len = frame.len.min(frame.data.len());
+                info!(
+                    "[radio ] received {len} bytes, RSSI {} dBm, SNR {} dB",
+                    frame.rssi, frame.snr
+                );
+                let (hops, heard) = hub_meshcore_rs::heard(&frame.data[..len]);
+                if let Some(hub) = hub.lock().await.as_mut() {
+                    hub.on_heard(len, hops, heard);
                 }
-                Err(e) => warn!("[radio ] packet read failed: {e:?}"),
             }
-        } else if flags & irq::CRC_ERR != 0 {
-            info!("[radio ] a damaged packet (CRC error) was dropped");
+            Ok(RxEvent::CrcError) => info!("[radio ] a damaged packet (CRC error) was dropped"),
+            Ok(RxEvent::Nothing) => {}
+            Err(e) => {
+                warn!("[radio ] packet read failed: {e:?}");
+                Timer::after(Duration::from_millis(100)).await;
+            }
         }
     }
 }

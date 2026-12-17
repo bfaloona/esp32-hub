@@ -1,4 +1,5 @@
-//! Core board firmware for the Elecrow ThinkNode M2 (ESP32-S3).
+//! Core board firmware for the Elecrow ThinkNode M2 (ESP32-S3). The `board-heltec-v4` feature
+//! builds it for a Heltec V4 instead.
 //!
 //! This file holds hardware code only. Everything the hub decides is in `hub-logic`, the
 //! same crate the Mac simulator runs.
@@ -23,12 +24,16 @@ use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
-use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+#[cfg(feature = "board-heltec-v4")]
+use esp_hal::gpio::Pull;
+use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig};
+use esp_hal::peripherals::SPI2;
 use esp_hal::rng::{Rng, TrngSource};
 use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
+use hub_firmware::sx1262::TcxoVoltage;
 use hub_firmware::{SharedHub, dns, radio, web};
 use hub_logic::events::Area;
 use hub_logic::{Config, Hub};
@@ -80,27 +85,58 @@ async fn main(spawner: Spawner) -> ! {
     };
     web::start(&spawner, peripherals.WIFI, seed, &HUB);
 
-    // MeshCore's M2 target makes GPIO48 an output and never writes it, so it stays low.
-    // Keep it so: the board's use of the pin is not known (research/lora-hub/POC-1b, PROB-2).
     let out = OutputConfig::default();
-    let _gpio48 = Output::new(peripherals.GPIO48, Level::Low, out);
-    let spi = Spi::new(
-        peripherals.SPI2,
-        SpiConfig::default()
-            .with_frequency(Rate::from_mhz(8))
-            .with_mode(Mode::_0),
-    )
-    .expect("SPI starts")
-    .with_sck(peripherals.GPIO12)
-    .with_mosi(peripherals.GPIO11)
-    .with_miso(peripherals.GPIO13);
-    let pins = radio::Pins {
-        spi,
-        nss: Output::new(peripherals.GPIO10, Level::High, out),
-        reset: Output::new(peripherals.GPIO21, Level::High, out),
-        busy: Input::new(peripherals.GPIO14, InputConfig::default()),
-        dio1: Input::new(peripherals.GPIO3, InputConfig::default()),
-    };
+    // The ThinkNode M2 (research/lora-hub/POC-1b-m2-pins-and-radio-preset.md). `_hold` keeps
+    // GPIO48 low: MeshCore's M2 target makes it an output and never writes it, and the
+    // board's use of the pin is not known (POC-1b, PROB-2).
+    #[cfg(not(feature = "board-heltec-v4"))]
+    let (pins, _hold) = (
+        radio::Pins {
+            spi: radio_spi(
+                peripherals.SPI2,
+                peripherals.GPIO12.into(),
+                peripherals.GPIO11.into(),
+                peripherals.GPIO13.into(),
+            ),
+            nss: Output::new(peripherals.GPIO10, Level::High, out),
+            reset: Output::new(peripherals.GPIO21, Level::High, out),
+            busy: Input::new(peripherals.GPIO14, InputConfig::default()),
+            dio1: Input::new(peripherals.GPIO3, InputConfig::default()),
+            // MeshCore's M2 target: 3.3 V on DIO3, no register patch.
+            tcxo: TcxoVoltage::V3_3,
+            rx_patch: false,
+        },
+        Output::new(peripherals.GPIO48, Level::Low, out),
+    );
+    // The Heltec V4 (meshcore-rs `models/heltec/shared/src/companion.rs`). `_hold` is the
+    // front end, which must be powered before the radio listens.
+    #[cfg(feature = "board-heltec-v4")]
+    let (pins, _hold) = (
+        radio::Pins {
+            spi: radio_spi(
+                peripherals.SPI2,
+                peripherals.GPIO9.into(),
+                peripherals.GPIO10.into(),
+                peripherals.GPIO11.into(),
+            ),
+            nss: Output::new(peripherals.GPIO8, Level::High, out),
+            reset: Output::new(peripherals.GPIO12, Level::High, out),
+            busy: Input::new(peripherals.GPIO13, InputConfig::default()),
+            dio1: Input::new(
+                peripherals.GPIO14,
+                InputConfig::default().with_pull(Pull::Down),
+            ),
+            tcxo: TcxoVoltage::V1_8,
+            rx_patch: true,
+        },
+        hub_firmware::fem::Fem::receive(
+            peripherals.GPIO7.into(),
+            peripherals.GPIO2.into(),
+            peripherals.GPIO46.into(),
+            peripherals.GPIO5.into(),
+        )
+        .await,
+    );
     spawner.spawn(radio::listen(pins, &HUB).expect("task slot"));
     log_heap();
 
@@ -126,6 +162,25 @@ async fn main(spawner: Spawner) -> ! {
         }
         Timer::after(Duration::from_secs(1)).await;
     }
+}
+
+/// The radio's SPI bus: 8 MHz, mode 0, on the board's clock and data pins.
+fn radio_spi(
+    spi: SPI2<'static>,
+    sck: AnyPin<'static>,
+    mosi: AnyPin<'static>,
+    miso: AnyPin<'static>,
+) -> Spi<'static, esp_hal::Blocking> {
+    Spi::new(
+        spi,
+        SpiConfig::default()
+            .with_frequency(Rate::from_mhz(8))
+            .with_mode(Mode::_0),
+    )
+    .expect("SPI starts")
+    .with_sck(sck)
+    .with_mosi(mosi)
+    .with_miso(miso)
 }
 
 fn log_heap() {

@@ -105,6 +105,10 @@ const BLOCK_SIZE: usize = 16;
 const PUBLIC_KEY_SIZE: usize = 32;
 const SIGNATURE_SIZE: usize = 64;
 const MAX_ADVERT_DATA_BYTES: usize = 32;
+// MeshCore drops a packet with a longer path or payload (MAX_PATH_SIZE and MAX_PACKET_PAYLOAD in
+// `src/MeshCore.h`), so the hub does too.
+const MAX_PATH_BYTES: usize = 64;
+const MAX_PAYLOAD_BYTES: usize = 184;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Packet {
@@ -144,9 +148,14 @@ pub fn parse(bytes: &[u8], channel_key: &[u8; 16]) -> Result<Packet, DropReason>
     if hash_size == 4 {
         return Err(DropReason::Unsupported);
     }
-    let payload = rest
-        .get(usize::from(path_entries) * hash_size..)
-        .ok_or(DropReason::TooShort)?;
+    let path_bytes = usize::from(path_entries) * hash_size;
+    if path_bytes > MAX_PATH_BYTES {
+        return Err(DropReason::TooLong);
+    }
+    let payload = rest.get(path_bytes..).ok_or(DropReason::TooShort)?;
+    if payload.len() > MAX_PAYLOAD_BYTES {
+        return Err(DropReason::TooLong);
+    }
     // On a flood route (types 0 and 1) the path lists the repeaters passed so far. On a
     // direct route it lists the way still to go, which says nothing about hops.
     let hops = if route_type <= 1 { path_entries } else { 0 };
@@ -417,6 +426,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn rejects_a_payload_longer_than_meshcore_allows() {
+        let mut packet = alloc::vec![(PAYLOAD_TYPE_ADVERT << 2) | 0x01, 0];
+        packet.resize(2 + MAX_PAYLOAD_BYTES, 7);
+        assert!(parse(&packet, &PUBLIC_CHANNEL_KEY).is_ok());
+        packet.push(7);
+        assert_eq!(
+            parse(&packet, &PUBLIC_CHANNEL_KEY),
+            Err(DropReason::TooLong)
+        );
+    }
+
+    #[test]
+    fn rejects_a_path_longer_than_meshcore_allows() {
+        // 33 two-byte hashes: 66 bytes of path.
+        let mut packet = alloc::vec![(PAYLOAD_TYPE_ADVERT << 2) | 0x01, 0x40 | 33];
+        packet.resize(2 + 66 + 120, 7);
+        assert_eq!(
+            parse(&packet, &PUBLIC_CHANNEL_KEY),
+            Err(DropReason::TooLong)
+        );
+    }
+
     fn group_text_of(plain_text: &[u8]) -> MessageHeard {
         let mut plain = alloc::vec![1, 0, 0, 0, 0];
         plain.extend_from_slice(plain_text);
@@ -430,7 +462,7 @@ mod tests {
     #[test]
     fn invalid_text_bytes_are_kept_within_the_text_cap() {
         // Each invalid byte decodes to a 3-byte replacement character.
-        let message = group_text_of(&[0xff; 230]);
+        let message = group_text_of(&[0xff; 160]);
         assert!(
             message.text.len() <= MAX_TEXT_BYTES,
             "{} bytes",
@@ -450,9 +482,13 @@ mod tests {
 
     #[test]
     fn a_cut_never_splits_a_character() {
-        // 'é' is 2 bytes, so the cap falls inside a character and the cut moves back.
-        let message = group_text_of("é".repeat(MAX_TEXT_BYTES).as_bytes());
-        assert_eq!(message.text, "é".repeat(MAX_TEXT_BYTES / 2));
+        // 'é' is 2 bytes. After one 'a', the cap falls inside a character and the cut moves back.
+        let long = String::from("a") + &"é".repeat(MAX_TEXT_BYTES / 2);
+        let message = group_text_of(long.as_bytes());
+        assert_eq!(
+            message.text,
+            String::from("a") + &"é".repeat(MAX_TEXT_BYTES / 2 - 1)
+        );
     }
 
     #[test]
@@ -495,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_long_advert_name_is_kept_within_the_name_cap() {
-        assert!(advert_name(&[0xff; 150]).len() <= MAX_NAME_BYTES);
+        assert!(advert_name(&[0xff; 50]).len() <= MAX_NAME_BYTES);
     }
 
     #[test]

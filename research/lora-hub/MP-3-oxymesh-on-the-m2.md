@@ -2,6 +2,8 @@
 
 Date: 2026-12-14 (Pacific). Results of step MP-3 in [`docs/lora-hub/lora-hub-path.md`](../../docs/lora-hub/lora-hub-path.md) (EFF-4, a Rust MeshCore port on the M2, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)). This file covers EFF-4 steps 1 to 4: the board test program, the M2 board file, and the port on the board. The board file went to the port as [pull request 13](https://github.com/tduh42/oxymesh/pull/13) on 2026-12-14.
 
+Since 2026-12-16 the hub firmware uses no oxymesh code: it uses meshcore-rs (OWN-5 in [`docs/lora-hub/lora-hub-path.md`](../../docs/lora-hub/lora-hub-path.md)).
+
 ## Result
 
 The port needs no esp-hal version move. The board test program starts on the M2 on esp-hal 1.2.2, 1.2.3 and 1.1.2 when the esp toolchain is version 1.97.0.0. The same program on esp-hal 1.2.3 does not start when the esp toolchain is version 1.100.0.0. So the board is not the cause of BRD-11 in the [pins file](POC-1b-m2-pins-and-radio-preset.md) (images on esp-hal 1.2.3 do not start on the M2). The likely cause is esp-hal 1.2.3 together with esp toolchain 1.100.0.0: esp-hal 1.3.0 starts on that toolchain.

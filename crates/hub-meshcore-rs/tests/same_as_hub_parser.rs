@@ -1,7 +1,7 @@
-//! TST-4 in research/lora-hub/RT-12-meshcore-path-decision-brief.md: mc-air, read through this crate,
+//! TST-4 in research/lora-hub/RT-12-meshcore-path-decision-brief.md: meshcore-rs, read through this crate,
 //! gives the same values as the hub's own parser for the hub's test packets.
 
-use hub_logic::heard::Heard;
+use hub_logic::heard::{DropReason, Heard};
 use hub_logic::meshcore::{
     PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text, seal_group_payload,
 };
@@ -16,7 +16,10 @@ fn hex(text: &str) -> Vec<u8> {
 
 /// Both parsers, on the same bytes.
 fn both(bytes: &[u8]) -> ((u8, Heard), (u8, Heard)) {
-    (hub_mcair::heard(bytes), hub_logic::meshcore::heard(bytes))
+    (
+        hub_meshcore_rs::heard(bytes),
+        hub_logic::meshcore::heard(bytes),
+    )
 }
 
 fn group(sender: &str, text: &str, hops: usize) -> Vec<u8> {
@@ -42,6 +45,14 @@ fn advert_with(app: &[u8]) -> Vec<u8> {
     // encode_advert ends with the flags byte and the one-byte name.
     bytes.truncate(bytes.len() - 2);
     bytes.extend_from_slice(app);
+    bytes
+}
+
+/// An ACK (type 3) on a flood route with the given path length byte and payload size.
+fn sized(path_len: u8, payload: usize) -> Vec<u8> {
+    let path = usize::from(path_len & 0x3f) * (usize::from(path_len >> 6) + 1);
+    let mut bytes = vec![(3 << 2) | 1, path_len];
+    bytes.resize(2 + path + payload, 7);
     bytes
 }
 
@@ -74,9 +85,26 @@ fn long_name() -> Vec<u8> {
 #[case::no_advert_data(advert_with(&[]))]
 // The location flag is set but only 3 of its 8 bytes are there.
 #[case::a_cut_location(advert_with(&[0x91, 1, 2, 3]))]
+// meshcore-rs decodes the name before the hub cuts it at the first zero byte.
+#[case::a_name_with_invalid_utf8(advert_with(b"\x81R\xff\xfeidge\0\xc3"))]
+// A reserved path hash size (path mode 3).
+#[case::path_mode_3(vec![(3 << 2) | 1, 0xC1, 9, 9, 9, 9, 1, 2, 3, 4])]
+// MeshCore's limits: 184 bytes of payload and 64 bytes of path.
+#[case::the_longest_payload(sized(0, 184))]
+#[case::a_payload_past_184_bytes(sized(0, 185))]
+#[case::a_path_past_64_bytes(sized(0x40 | 33, 0))]
+#[case::a_transport_route_cut_short(vec![(3 << 2), 1, 2])]
 fn same_values(#[case] bytes: Vec<u8>) {
     let (ours, theirs) = both(&bytes);
     assert_eq!(ours, theirs);
+}
+
+#[rstest]
+#[case::a_payload_past_184_bytes(sized(0, 185))]
+#[case::a_path_past_64_bytes(sized(0x40 | 33, 0))]
+fn past_meshcore_limits_is_too_long(#[case] bytes: Vec<u8>) {
+    let (ours, _) = both(&bytes);
+    assert_eq!(ours.1, Heard::Dropped(DropReason::TooLong));
 }
 
 #[test]

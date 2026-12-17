@@ -809,7 +809,7 @@ fn switch_part(hub: &mut Hub, body: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::heard::{MAX_NAME_BYTES, MAX_TEXT_BYTES};
+    use crate::heard::{Heard, MAX_NAME_BYTES, MAX_TEXT_BYTES, MessageHeard};
     use crate::meshcore::{PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text};
     use crate::store::{MAX_MESSAGES, MAX_NODES};
     use crate::test_board_hub;
@@ -910,13 +910,10 @@ mod tests {
         let name = "\"".repeat(MAX_NAME_BYTES);
         for n in 0..MAX_MESSAGES as u32 {
             let text = "\"".repeat(MAX_TEXT_BYTES - 4) + &format!("{n:04}");
-            hub.on_packet(&encode_group_text(
-                &PUBLIC_CHANNEL_KEY,
-                n,
-                &name,
-                &text,
-                &[],
-            ));
+            // Past what fits in one MeshCore packet, so the store is fed directly.
+            let plain = format!("{name}: {text}");
+            let message = MessageHeard::from_plain(n, plain.as_bytes());
+            hub.on_heard(plain.len(), 0, Heard::Message(message));
         }
         for n in 0..MAX_NODES as u8 {
             hub.on_packet(&encode_advert(&[n; 32], 1, 1, &name));

@@ -19,7 +19,7 @@ These markers show where this document is not complete:
 
 ## The direction of 2026-12-13
 
-This document shows the code as built. The simulator parses MeshCore packets with the hub's own Rust code; the core board reads them with `mc-air`, the protocol crate of the Rust port oxymesh (`crates/hub-mcair`). The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../../research/topics.md)).
+This document shows the code as built. The simulator parses MeshCore packets with the hub's own Rust code; the core board reads them with the protocol crate of the Rust port meshcore-rs (`crates/hub-meshcore-rs`). The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../../research/topics.md)).
 
 The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/two-board-hub/two-board-hub-scope-analysis.md`](two-board-hub-scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/lora-hub/lora-hub-path.md`](../lora-hub/lora-hub-path.md).
 
@@ -69,7 +69,7 @@ flowchart TB
 | Part | State | Note |
 |---|---|---|
 | Processor | BUILT | The firmware runs on the ESP32-S3 of the ThinkNode M2. |
-| LoRa radio | BUILT | `firmware/src/radio.rs`, with the SX1262 driver from oxymesh in `firmware/src/sx126x.rs`. The hub only receives; the driver has no transmit function. |
+| LoRa radio | BUILT | `firmware/src/radio.rs`, with the SX1262 driver from meshcore-rs in `firmware/src/sx1262.rs`. The hub only receives; the driver has no transmit function. This driver has not run on the M2 yet; the driver before it, from oxymesh, did. |
 | Wi-Fi hotspot | BUILT, with a captive portal | `firmware/src/web.rs`: an open network, DHCP that names the hub as the DNS server, and the pages on port 80. `firmware/src/dns.rs` answers every name with 192.168.4.1. The phones' check addresses and any other host name get a redirect to the start page, `/` (`crates/hub-logic/src/pages.rs`). |
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
@@ -117,7 +117,7 @@ flowchart TB
     http -- "handle" --> hub
     hub -- "event lines, screen lines" --> term
 
-    radio -- "on_heard (read by mc-air)" --> hub
+    radio -- "on_heard (read by meshcore-rs)" --> hub
     web -- "handle" --> hub
     battery -- "set_battery_percent" --> hub
     hub -- "screen_lines" --> screen
@@ -131,7 +131,7 @@ flowchart TB
 
 | Input or output | `Hub` method | Simulator | Firmware |
 |---|---|---|---|
-| A LoRa packet arrives | `on_packet(bytes)`, or `on_heard(size, hops, heard)` after another parser | Scripted fake packets on a timer (`traffic.rs`), or live packets from a stock node | `radio::listen`, read by `hub_mcair::heard`, then `on_heard` |
+| A LoRa packet arrives | `on_packet(bytes)`, or `on_heard(size, hops, heard)` after another parser | Scripted fake packets on a timer (`traffic.rs`), or live packets from a stock node | `radio::listen`, read by `hub_meshcore_rs::heard`, then `on_heard` |
 | Time passes | `tick(uptime_s)` | The Mac clock, one time each second | Embassy timer, one time each second |
 | A phone asks for a page | `handle(request)` returns a response | `tiny_http` server on localhost | `web::serve`, with `hub_logic::http::parse_head` |
 | The battery level | `set_battery_percent(percent)` | A fixed fake value, 87 | `battery_percent` (STUB) |
@@ -166,7 +166,7 @@ flowchart TB
 
 ## From a radio packet to a page on a phone
 
-The simulator runs this path with fake packets, or with live packets from a stock node. The core board runs it with packets from its own radio, read by `crates/hub-mcair` in place of the hub's parser.
+The simulator runs this path with fake packets, or with live packets from a stock node. The core board runs it with packets from its own radio, read by `crates/hub-meshcore-rs` in place of the hub's parser.
 
 ```mermaid
 sequenceDiagram
@@ -179,7 +179,7 @@ sequenceDiagram
     participant P as Phone browser
 
     N->>R: LoRa packet
-    R->>H: on_packet(bytes)<br/>(on the board: on_heard, read by mc-air)
+    R->>H: on_packet(bytes)<br/>(on the board: on_heard, read by meshcore-rs)
     H->>M: parse(bytes, public channel key)
     M-->>H: group text: sender, text, hops
     H->>S: add_message
@@ -198,6 +198,7 @@ sequenceDiagram
 A packet that the hub does not keep ends at the parser. The hub logs why:
 
 - The packet is cut short.
+- The packet is longer than MeshCore allows.
 - It is for a channel the hub has no key for.
 - Its check code does not match.
 - Its encrypted part has the wrong length.
