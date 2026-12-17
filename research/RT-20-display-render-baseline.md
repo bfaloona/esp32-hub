@@ -167,6 +167,8 @@ Free internal RAM at fixed points (`mem:` lines; the `pages` run shows each page
 | Deep sleep wake to a drawn screen | 3324 ms (3379 and 3381 ms in two earlier runs) | 3384 ms |
 | Simulator screenshots of the three pages, normal build | | Byte-equal to stage 2's |
 
+A second power test run on the same code, after the review fixes of the frame test code (`local/display-fw-2-3-4/bd/bd3-ptest.log`, 2026-12-16, image 1,139,408 bytes), matches that run within 1 ms on every line: self-test 9 of 9; the ten wake times 183, 52, 52, 173, 178, 178, 220, 233, 181, 218 ms; idle screen off 174 ms, idle low 215 and 213 ms; 27 sleeps, 0 refused; deep sleep wake to a drawn screen 3388 ms.
+
 Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redraw part of each line grew by the same 2 to 3 ms. A likely cause: the power test build includes the frame test, and its screen now has a fourth page button to draw. The normal build has three buttons, and its wake times were not measured again.
 
 ## What this means for a reader view

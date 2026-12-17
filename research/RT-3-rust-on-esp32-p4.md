@@ -282,8 +282,8 @@ A test build of the display firmware talked to the ESP32-C6 for the first time. 
 | What the C6 firmware offers | Wi-Fi, HCI over SDIO, BLE only (no Bluetooth Classic) | esp-hosted's feature lines at the link start | Strong |
 | Wi-Fi receives | One scan found 27 networks, the strongest at -39 dBm | `radio: wifi: scan found 27 networks` | Strong |
 | BLE receives | One passive scan of 5 s found 30 advertisers | `radio: ble: scan found 30 advertisers in 5 s` | Strong |
-| Wi-Fi sends | An access point `radio-proof-ap` started on channel 6 and was still up after the 20 s window | `softap started`, then `access point still up: true` | Weak: the C6 reports it. Only a phone that sees the name proves it. |
-| BLE sends | An advertisement `radio-proof-ble` started and was still active after the window | `advertisement still up: true` | Weak, for the same reason |
+| Wi-Fi sends | An access point `radio-proof-ap` started on channel 6 and was still up after the 20 s window. On 2026-12-16 the owner saw `radio-proof-ap` in a phone's Wi-Fi list, with a 10 minute window. | `softap started`, then `access point still up: true`; the phone check: seen by the owner on a phone (no log line can show it: the firmware has no station event) | Strong: seen by the owner on a phone |
+| BLE sends | An advertisement `radio-proof-ble` started and was still active after the window. On 2026-12-16 the owner saw `radio-proof-ble` in a BLE scanner app on a phone, in the same window. | `advertisement still up: true`; the phone check: seen by the owner on a phone (the advertisement is not connectable, so no log line can show it) | Strong: seen by the owner on a phone |
 | The board after the test | The C6 is off again, the parts list equals the one from before, and the enable pin reads low 3 s later | `radio: test: done: ...; enable pin reads low after the test; parts as before the test: true` | Medium for the base's state; weak for the C6 being off (a pin level) |
 
 A second run, on the code after the stage reviews, gave the same result lines with other counts: 24 networks and 42 advertisers (`radio: test: done: chip answered=true, wifi scan=24 found, wifi sent=true, ble scan=42 found, ble sent=true`). Its image is 1,726,768 bytes. The counts differ between runs because the devices near the board change.
@@ -321,7 +321,7 @@ Decision: the radio code stays in the test build. Three reasons. The normal buil
 
 ### What stays open
 
-- That each radio sends. The owner's phone check: build the radio test with a 10 minute window and look for the two names (`p4-hub/README.md`, "Radio test").
+- That each radio sends: closed 2026-12-16. Both names were seen by the owner on a phone, during a 10 minute window of the radio test (`P4_RADIO_WINDOW_S=600`). The proof is the owner's report, not a log line.
 - Joining a network, data transfer, and a BLE connection. The proof stops at a scan and at sending a name.
 - Wi-Fi and BLE in use at the same time over a long run. A V1.0 owner reported Wi-Fi drops after a few minutes with esp-hosted 2.3.0 (section 3); this test ran both radios for 20 s.
 - The SDIO link through a light sleep, and esp-hosted's power save. Until one is shown, the base does not lower the clock or sleep while the radio chip is on (RT-17, display board power, "The low state").

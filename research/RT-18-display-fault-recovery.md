@@ -102,4 +102,4 @@ The touch driver component (`espressif/esp_lcd_touch_gt911` 1.1.3) has three ite
 ## For the owner
 
 - The boot record after a true power-on: disconnect USB (and a battery, if one is connected) for 10 s, connect, and read the line `power: boot record: found ...` on a serial monitor that does not reset the board.
-- Touch with a finger on the normal build, after a screen off and on.
+- Touch with a finger on the normal build, after a screen off and on: done 2026-12-16 (ME-9, finger wake with the screen off, in RT-17, display board power). A finger ended screen off and the low state, both times seen by the interrupt line.

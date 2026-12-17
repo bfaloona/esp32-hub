@@ -1,6 +1,6 @@
 # RT-17: Display board power and control from the core board
 
-Status: research and board runs done 2026-12-15. On 2026-12-16 the wake figures changed (see "Wake after the boot work") and the board got its own idle policy (see "Stand-alone power"). No current was measured: every current figure here is an estimate, with its source. The measurements the owner can make are listed at the end.
+Status: research and board runs done 2026-12-15. On 2026-12-16 the wake figures changed (see "Wake after the boot work") and the board got its own idle policy (see "Stand-alone power"). Also on 2026-12-16, a finger woke the board from screen off and from the low state, both times seen by the interrupt line (ME-9, finger wake with the screen off). No current was measured: every current figure here is an estimate, with its source. The measurements the owner can make are listed at the end.
 
 ## Wake after the boot work
 
