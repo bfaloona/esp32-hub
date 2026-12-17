@@ -18,6 +18,10 @@ pub struct FakeCard {
     pub traffic: u32,
     /// The safe write stops at this cut.
     pub cut_at: Option<CutPoint>,
+    /// Every read of a sector fails.
+    pub sector_fails: bool,
+    /// The next rename onto this name fails, once.
+    pub rename_onto_fails: Option<String>,
 }
 
 fn fat32_boot_sector() -> [u8; 512] {
@@ -48,6 +52,8 @@ impl Default for FakeCard {
             status_fails: false,
             traffic: 0,
             cut_at: None,
+            sector_fails: false,
+            rename_onto_fails: None,
         }
     }
 }
@@ -114,7 +120,11 @@ impl CardHw for FakeCard {
         if self.present { Ok(()) } else { Err(-1) }
     }
     fn read_sector(&mut self, lba: u32) -> Result<[u8; 512], i32> {
-        if lba == 0 { Ok(self.sector0) } else { Err(-1) }
+        if lba == 0 && !self.sector_fails {
+            Ok(self.sector0)
+        } else {
+            Err(-1)
+        }
     }
     fn release(&mut self) {}
     fn mount(&mut self) -> Result<CardInfo, i32> {
@@ -187,6 +197,10 @@ impl CardHw for FakeCard {
     }
     fn rename(&mut self, from: &str, to: &str) -> Result<(), StorageError> {
         self.live()?;
+        if self.rename_onto_fails.as_deref() == Some(to) {
+            self.rename_onto_fails = None;
+            return Err(StorageError::Io(5));
+        }
         if self.files.contains_key(to) {
             return Err(StorageError::Exists);
         }
@@ -993,5 +1007,111 @@ fn write_file_sends_one_safe_write() {
     assert_eq!(
         s.worker().hw.files.get("crash.txt").map(Vec::as_slice),
         Some(&b"record"[..])
+    );
+}
+
+// Code review fixes
+
+#[test]
+fn a_failed_sector_read_leaves_the_card_absent_not_unformatted() {
+    let w = worker(FakeCard {
+        sector_fails: true,
+        ..FakeCard::default()
+    });
+    assert_eq!(*w.state(), CardState::Absent);
+}
+
+#[test]
+fn a_failed_second_rename_puts_the_old_file_back() {
+    let mut card = FakeCard::default();
+    card.files.insert("a.txt".into(), b"old".to_vec());
+    let mut w = worker(card);
+    // The first rename (onto a.txt.p4old) works; the second (onto a.txt) fails.
+    w.hw.rename_onto_fails = Some("a.txt".into());
+    let wrote = run(
+        &mut w,
+        Request::WriteAtomic {
+            path: "a.txt".into(),
+            data: b"new".to_vec(),
+        },
+    );
+    assert!(wrote.is_err());
+    assert_eq!(
+        w.hw.files.get("a.txt").map(Vec::as_slice),
+        Some(&b"old"[..])
+    );
+}
+
+#[test]
+fn a_quiesce_passes_a_full_queue_and_cancels_queued_jobs() {
+    let mut q = Queue::default();
+    let job = q.submit(Request::Job(Box::new(Spin { limit: 1 }))).unwrap();
+    for _ in 1..QUEUE_DEPTH {
+        q.submit(list_request()).unwrap();
+    }
+    assert_eq!(q.submit(list_request()).err(), Some(StorageError::Busy));
+    let quiesce = q.submit(Request::Quiesce).unwrap();
+    assert!(matches!(q.poll(job), Some(Err(StorageError::Cancelled))));
+    let (first, _) = q.take_next(0).unwrap();
+    assert_eq!(first, quiesce);
+}
+
+#[test]
+fn the_seq_rises_only_on_a_change_after_a_stuck_call() {
+    let mut q = Queue::default();
+    let t = q.submit(list_request()).unwrap();
+    q.take_next(0).unwrap();
+    q.check(31_000_000);
+    let mounted = CardState::Mounted(CardInfo {
+        size_mb: 1,
+        clock_khz: 1,
+    });
+    q.finish(t, Ok(Reply::Count(0)), mounted.clone(), 1, 40_000_000);
+    let seq = q.seq();
+    q.publish(mounted.clone(), 1);
+    q.publish(mounted, 1);
+    assert_eq!(q.seq(), seq);
+}
+
+#[test]
+fn a_job_without_a_buffer_is_refused() {
+    let mut w = worker(FakeCard::default());
+    let reply = w.handle(
+        Request::Job(Box::new(Spin { limit: 1 })),
+        0,
+        &mut [],
+        &TestLink::new(),
+    );
+    assert!(matches!(reply, Ok(Reply::JobDone { result: Err(_), .. })));
+}
+
+#[test]
+fn a_new_mount_recovers_a_path_again() {
+    let mut w = worker(FakeCard::default());
+    w.hw.dirs.insert("d".into());
+    w.hw.files.insert("d/a.txt".into(), b"one".to_vec());
+    run(
+        &mut w,
+        Request::Stat {
+            path: "d/a.txt".into(),
+        },
+    )
+    .ok();
+    run(&mut w, Request::Pause).ok();
+    // Another card: a safe write cut between its two renames.
+    w.hw.files.clear();
+    w.hw.files.insert("d/a.txt.p4new".into(), b"two".to_vec());
+    w.hw.files.insert("d/a.txt.p4old".into(), b"one".to_vec());
+    run(&mut w, Request::Resume).ok();
+    run(
+        &mut w,
+        Request::Stat {
+            path: "d/a.txt".into(),
+        },
+    )
+    .ok();
+    assert_eq!(
+        w.hw.files.get("d/a.txt").map(Vec::as_slice),
+        Some(&b"two"[..])
     );
 }

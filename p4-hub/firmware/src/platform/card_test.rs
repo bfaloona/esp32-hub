@@ -19,9 +19,6 @@ const LOAD: &str = match option_env!("P4_CARD_LOAD") {
 };
 const DIR: &str = "p4test";
 const ONE_MB: &str = "p4test/one-mb.bin";
-/// The CRC-32 of the 1 MB pattern file that the SD card spike wrote at
-/// `p4test/one-mb.bin` (RT-21, SD card on the display board).
-const ONE_MB_CRC: u32 = 0xe656_8d53;
 
 pub fn start() {
     let spawned = std::thread::Builder::new()
@@ -126,6 +123,19 @@ fn names(reply: Result<Reply, StorageError>) -> Vec<String> {
 }
 
 fn script(s: &StorageHandle) {
+    // The test folder and a 1 MB file to read, written by this run.
+    log::info!(target: "card", "test: make the test folder: {}", ok_word(&ask(s, Request::Job(Box::new(MakeDir)))));
+    let one_mb = pattern(1024 * 1024, 3);
+    let one_mb_crc = crc32_update(0, &one_mb);
+    let wrote = ask(
+        s,
+        Request::WriteAtomic {
+            path: ONE_MB.into(),
+            data: one_mb,
+        },
+    );
+    log::info!(target: "card", "test: write {ONE_MB}: {}", ok_word(&wrote));
+
     // P1 (read and list).
     let t0 = Instant::now();
     let root = names(ask(
@@ -141,9 +151,9 @@ fn script(s: &StorageHandle) {
     match read_all(s, ONE_MB) {
         Ok((crc, size)) => log::info!(
             target: "card",
-            "test: read {ONE_MB}: {size} bytes in {} ms, crc32 {crc:08x}, matches the known one: {}",
+            "test: read {ONE_MB}: {size} bytes in {} ms, crc32 {crc:08x}, matches what was written: {}",
             t1.elapsed().as_millis(),
-            crc == ONE_MB_CRC
+            crc == one_mb_crc
         ),
         Err(err) => log::error!(target: "card", "test: read {ONE_MB} failed: {err}"),
     }
@@ -227,7 +237,7 @@ fn script(s: &StorageHandle) {
     for path in utf8
         .iter()
         .map(String::as_str)
-        .chain([sw, "p4test/stream.bin"])
+        .chain([sw, "p4test/stream.bin", ONE_MB])
     {
         if matches!(
             ask(s, Request::Remove { path: path.into() }),
@@ -236,7 +246,7 @@ fn script(s: &StorageHandle) {
             removed += 1;
         }
     }
-    log::info!(target: "card", "test: removed {removed} of {} test files", utf8.len() + 2);
+    log::info!(target: "card", "test: removed {removed} of {} test files", utf8.len() + 3);
     log::info!(target: "card", "test: done");
 }
 
@@ -244,6 +254,25 @@ fn ok_word(reply: &Result<Reply, StorageError>) -> String {
     match reply {
         Ok(_) => "ok".into(),
         Err(err) => format!("refused: {err}"),
+    }
+}
+
+/// Makes `p4test/` on the storage task: the service has no request for a
+/// folder.
+struct MakeDir;
+
+impl Job for MakeDir {
+    fn run(&mut self, io: &mut dyn JobIo) -> Result<(), StorageError> {
+        if !matches!(io.card(), CardState::Mounted(_)) {
+            return Err(StorageError::NoCard);
+        }
+        match std::fs::create_dir("/sd/p4test") {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(StorageError::Io(-1)),
+            _ => Ok(()),
+        }
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn Any> {
+        self
     }
 }
 

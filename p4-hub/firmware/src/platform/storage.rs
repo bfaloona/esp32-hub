@@ -284,7 +284,10 @@ mod service {
             let err = {
                 let _host = host_lock();
                 let err = unsafe { esp_vfs_fat_sdcard_unmount(BASE.as_ptr(), self.card) };
-                SLOT_IN_USE.store(false, Ordering::Release);
+                // A failed unmount may leave slot 0 in use: the radio stays.
+                if err == ESP_OK {
+                    SLOT_IN_USE.store(false, Ordering::Release);
+                }
                 err
             };
             self.card = ptr::null_mut();
@@ -586,36 +589,43 @@ mod service {
         }
     }
 
-    /// Runs `f` with the card unmounted, then mounts it again. Waits up to
-    /// 10 s for the pause; a running job ends the wait early with `Busy`.
+    /// Runs `f` with the card unmounted and no probe running, then starts
+    /// the card again. Waits up to 10 s for the pause and 10 s for the
+    /// resume; a running job ends the wait early with `Busy`.
     #[cfg(feature = "radio-test")]
     pub(super) fn with_card_paused<R>(f: impl FnOnce() -> R) -> R {
         let service = handle();
-        let was_mounted = matches!(service.state(), CardState::Mounted(_));
-        if was_mounted {
-            let end = Instant::now()
-                + Duration::from_micros(p4_hub_base::storage::QUIESCE_WAIT_US as u64);
-            loop {
-                match service
-                    .submit(Request::Pause)
-                    .and_then(|t| service.wait(t, end))
-                {
-                    Err(StorageError::Busy) if Instant::now() < end => {
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                    Err(err) => {
-                        log::warn!(target: "card", "pause for the radio stop failed: {err}");
-                        break;
-                    }
-                    Ok(_) => break,
-                }
-            }
+        // A card that is absent or unreadable is probed every few seconds,
+        // and a probe holds slot 0 too: pause it as well.
+        let paused = !matches!(service.state(), CardState::Off(_) | CardState::Paused);
+        if paused {
+            ask_until(&service, || Request::Pause, "pause for the radio stop");
         }
         let out = f();
-        if was_mounted && let Err(err) = service.submit(Request::Resume) {
-            log::warn!(target: "card", "resume after the radio stop refused: {err}");
+        if paused {
+            ask_until(&service, || Request::Resume, "resume after the radio stop");
         }
         out
+    }
+
+    /// Sends a request until the queue takes it and it gets a reply, for 10 s
+    /// at most.
+    #[cfg(feature = "radio-test")]
+    fn ask_until(service: &StorageHandle, request: impl Fn() -> Request, what: &str) {
+        let end =
+            Instant::now() + Duration::from_micros(p4_hub_base::storage::QUIESCE_WAIT_US as u64);
+        loop {
+            match service.submit(request()).and_then(|t| service.wait(t, end)) {
+                Err(StorageError::Busy) if Instant::now() < end => {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(err) => {
+                    log::warn!(target: "card", "{what} failed: {err}");
+                    return;
+                }
+                Ok(_) => return,
+            }
+        }
     }
 
     impl Storage for StorageHandle {
@@ -640,6 +650,9 @@ mod service {
             self.0.queue().cancel(ticket);
         }
         fn set_polling(&self, on: bool) {
+            // Under the queue lock: the task reads the flag and starts its
+            // wait under the same lock, so the wake cannot fall between.
+            let _queue = self.0.queue();
             self.0.polling.store(on, Ordering::Release);
             self.0.wake.notify_one();
         }

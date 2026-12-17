@@ -848,6 +848,9 @@ impl<P: Sys> Shell<P> {
                 // link, a test). The policy starts again when the screen is on.
                 idle.borrow_mut().reset(now);
                 if applied != IdleState::Active {
+                    if applied.screen_is_off() {
+                        storage.set_polling(true);
+                    }
                     applied = IdleState::Active;
                     app.power_changed(applied);
                 }

@@ -562,7 +562,14 @@ impl<C: CardHw> Worker<C> {
                 let hw = &mut self.hw;
                 card_format(&s0, &mut |lba| hw.read_sector(lba).ok())
             }
-            Err(_) => Format::None,
+            Err(_) => {
+                // A read error says nothing about the format: probe again
+                // later rather than tell the user to format the card.
+                self.hw.release();
+                self.next_check_us = now_us + PROBE_EVERY_US;
+                self.set_state(CardState::Absent);
+                return self.state.clone();
+            }
         };
         let refused = match format {
             Format::Fat => None,
@@ -718,6 +725,8 @@ impl<C: CardHw> Worker<C> {
     /// At each mount: each safe-write name in the root folder. No other
     /// folder is walked.
     fn recover_root(&mut self) {
+        // The card may be another one than at the last mount.
+        self.recovered.clear();
         let Ok((entries, _)) = self.hw.list("", 0, u16::MAX) else {
             return;
         };
@@ -774,7 +783,12 @@ impl<C: CardHw> Worker<C> {
         if self.cut_armed && self.hw.cut(CutPoint::AfterFirstRename) {
             return Err(StorageError::Cancelled);
         }
-        self.hw.rename(new, rel)?;
+        if let Err(err) = self.hw.rename(new, rel) {
+            if had_old {
+                let _ = self.hw.rename(old, rel);
+            }
+            return Err(err);
+        }
         if had_old {
             let _ = self.hw.remove(old);
         }
@@ -867,6 +881,14 @@ impl<C: CardHw> Worker<C> {
                 self.unmount(CardState::Paused);
                 self.log.line("paused");
                 Ok(Reply::Paused)
+            }
+            Request::Job(job) if buf.is_empty() => {
+                // A zero-length buffer would read every file as empty.
+                self.log.line("job refused: no job buffer");
+                Ok(Reply::JobDone {
+                    job,
+                    result: Err(StorageError::Io(-1)),
+                })
             }
             Request::Job(mut job) => {
                 let result = {
@@ -1046,6 +1068,9 @@ pub struct Queue {
     in_flight: Option<InFlight>,
     state: CardState,
     seq: u32,
+    /// The worker's seq at the last publish. The queue's own seq also rises
+    /// for stuck and unstuck, so the two differ.
+    worker_seq: u32,
     stuck_since_us: Option<i64>,
     /// The worker's state while the card reads stuck.
     behind_stuck: Option<CardState>,
@@ -1060,6 +1085,7 @@ impl Default for Queue {
             in_flight: None,
             state: CardState::Off(OffReason::SafeBoot),
             seq: 0,
+            worker_seq: 0,
             stuck_since_us: None,
             behind_stuck: None,
         }
@@ -1081,9 +1107,10 @@ impl Queue {
             self.behind_stuck = Some(state);
             return;
         }
-        if state != self.state || seq != self.seq {
+        if state != self.state || seq != self.worker_seq {
             self.state = state;
-            self.seq = self.seq.wrapping_add(1).max(seq);
+            self.worker_seq = seq;
+            self.seq = self.seq.wrapping_add(1);
         }
     }
 
@@ -1095,17 +1122,31 @@ impl Queue {
         if matches!(request, Request::Pause) && job_running {
             return Err(StorageError::Busy);
         }
-        if self.waiting.len() >= QUEUE_DEPTH {
+        let quiesce = matches!(request, Request::Quiesce);
+        // A quiesce comes before a sleep or a restart: it never waits behind
+        // other requests, and no job outlives it.
+        if !quiesce && self.waiting.len() >= QUEUE_DEPTH {
             return Err(StorageError::Busy);
         }
-        if matches!(request, Request::Quiesce)
-            && let Some(f) = self.in_flight.as_mut().filter(|f| f.is_job)
-        {
-            f.cancel = true;
+        if quiesce {
+            if let Some(f) = self.in_flight.as_mut().filter(|f| f.is_job) {
+                f.cancel = true;
+            }
+            let (jobs, rest) = core::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition::<VecDeque<_>, _>(|(_, r)| matches!(r, Request::Job(_)));
+            self.waiting = rest;
+            for (t, _) in jobs {
+                self.replies.push((t, Err(StorageError::Cancelled)));
+            }
         }
         let ticket = Ticket(self.next);
         self.next = self.next.wrapping_add(1).max(1);
-        self.waiting.push_back((ticket, request));
+        if quiesce {
+            self.waiting.push_front((ticket, request));
+        } else {
+            self.waiting.push_back((ticket, request));
+        }
         Ok(ticket)
     }
 

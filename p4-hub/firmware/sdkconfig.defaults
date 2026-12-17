@@ -66,5 +66,6 @@ CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
 CONFIG_FATFS_API_ENCODING_UTF_8=y
 CONFIG_FATFS_CODEPAGE_437=y
-# No lock between tasks: only the storage task touches the card.
-CONFIG_FATFS_FS_LOCK=0
+# FatFs's file lock refuses to open a file twice for writing, or to rename or
+# remove an open file. One entry for each file the mount may hold open.
+CONFIG_FATFS_FS_LOCK=4
