@@ -317,6 +317,19 @@ Three facts from the build:
 | Reset to a drawn screen | 3265 ms | 3375 ms | +110 ms |
 | App start to a drawn screen | 2550 ms | 2556 ms | Within the spread of two images |
 
+### Memory with every page and both radios (2026-12-16)
+
+R1-3 (memory with everything on) of the roadmap. Until then the two loads were measured apart: every demo page shown left 180 KB of internal RAM free (largest block 110 KB), and both radios up left 159 KB (largest block 88 KB). This run has both: the `pages` frame run and the radio test in one image (`P4_FRAME_RUN=pages P4_RADIO_WINDOW_S=120`, features `frame-test` and `radio-test`, app image 1,737,408 bytes). Each boot shows every page (the TrueType page last, its first show at 16.0 s) before both radios are up (22.3 s). Two boots of 150 s for each font set. Logs: `local/p4-hub-stage-1/r13/` (not in git).
+
+| Font set | Internal free with both radios up | Lowest internal free | Largest free block | In the 10 s lines of the window | After the window | PSRAM free |
+|---|---|---|---|---|---|---|
+| Default (Latin, Hebrew, emoji) | 68 KB, both boots | 66 KB | 31 KB | 68 KB in all 12 lines | 159 KB | 31,366 KB |
+| Every script | 49 KB, both boots | 42 and 44 KB | 31 KB | 49 KB in all 12 lines | 140 KB | 31,366 KB |
+
+- Nothing failed: both radios started, sent for the whole 120 s window, and the test ended with `parts as before the test: true`. No allocation failed and no watchdog fired.
+- The two loads do not add up in a simple way: 112 KB for the radios and 90 KB for the pages would leave about 69 KB, close to the 68 KB measured.
+- The largest free block is 31 KB. Any later buffer in internal RAM larger than that fails, even with 68 KB free. R2-5 (radio soak and memory budget) decides what moves to PSRAM.
+
 Decision: the radio code stays in the test build. Three reasons. The normal build has no use for it yet, because no app has a network call. esp-hosted starts itself before `main` and takes 51 KB of internal RAM with the radio chip off. And a build that has the two components but turns them off does not compile: esp-idf-svc's Wi-Fi module then misses its settings (tried 2026-12-16). When Wi-Fi becomes a feature, the radio code moves into every build, and the 634 KB fit: the app slot is 4 MB.
 
 ### What stays open

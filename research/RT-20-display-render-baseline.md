@@ -148,6 +148,7 @@ Free internal RAM at fixed points (`mem:` lines; the `pages` run shows each page
 | After the TrueType page's first show | 180 KB | 161 KB |
 | After the TrueType scroll (`ttf` run: the Read and Scripts pages were not shown) | 208 KB | Not run |
 | After the mixed-scripts TrueType scroll | 184 KB, lowest 177 KB | 175 KB, lowest 161 KB |
+| Every page shown and both radios up (radio test build, R1-3, memory with everything on; RT-3 section 8) | 68 KB, lowest 66 KB, largest block 31 KB | 49 KB, lowest 42 KB, largest block 31 KB |
 
 - The largest free block of internal RAM is 180 KB after the UI is built and 90 to 110 KB with every page shown.
 - MM-3 (Tiny TTF caches): the TrueType page costs about 61 KB of internal RAM (its three fonts at 24 px and 100 labels), and the Scripts page 29 KB with the default set and 40 KB with every script. Tiny TTF bounds its caches by count, not by bytes: 128 glyph entries and 128 glyph bitmaps for each font (the last argument of `lv_tiny_ttf_create_data_ex`), and 256 kerning pairs (`LV_TINY_TTF_CACHE_KERNING_CNT`). An app bounds the cost by the count it asks for and by the number of fonts it creates: each size of each script is one font.
