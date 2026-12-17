@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
-use p4_hub_base::storage::{CardHw, CardInfo, Entry, Probe, StorageError};
+use p4_hub_base::storage::{CardHw, CardInfo, Entry, StorageError};
 
 pub struct SimCard {
     root: Option<PathBuf>,
@@ -38,6 +38,8 @@ fn io_error(err: std::io::Error) -> StorageError {
     match err.kind() {
         ErrorKind::NotFound => StorageError::NotFound,
         ErrorKind::AlreadyExists => StorageError::Exists,
+        // ENOSPC, as on the board.
+        _ if err.raw_os_error() == Some(28) => StorageError::Full,
         _ => StorageError::Io(err.raw_os_error().unwrap_or(-1)),
     }
 }
@@ -50,12 +52,8 @@ const INFO: CardInfo = CardInfo {
 impl CardHw for SimCard {
     type File = File;
 
-    fn probe(&mut self) -> Result<Probe, i32> {
-        if self.there() {
-            Ok(Probe { info: INFO })
-        } else {
-            Err(-1)
-        }
+    fn probe(&mut self) -> Result<(), i32> {
+        if self.there() { Ok(()) } else { Err(-1) }
     }
 
     /// A FAT32 boot sector: the folder stands for a FAT32 card.

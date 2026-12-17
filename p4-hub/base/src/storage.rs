@@ -257,6 +257,9 @@ pub trait Storage {
     fn cancel(&self, ticket: Ticket);
     /// The shell turns the removal poll off with the screen.
     fn set_polling(&self, on: bool);
+    /// The stuck detector; the shell calls it once a loop pass. A service
+    /// that runs requests inline cannot get stuck.
+    fn check(&self) {}
 }
 
 /// One safe write, for the export of the crash record.
@@ -298,7 +301,7 @@ pub fn quiesce_step(sent_us: i64, now_us: i64, paused: bool) -> QuiesceStep {
 pub trait Job: Send {
     fn run(&mut self, io: &mut dyn JobIo) -> Result<(), StorageError>;
     fn no_progress_limit_s(&self) -> u32 {
-        30
+        REQUEST_LIMIT_S
     }
     /// So that the caller gets its own type back.
     fn into_any(self: Box<Self>) -> Box<dyn core::any::Any>;
@@ -326,12 +329,6 @@ pub trait JobIo {
     fn cancelled(&self) -> bool;
 }
 
-/// What the card gave at its first commands.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Probe {
-    pub info: CardInfo,
-}
-
 /// Where a safe write may be cut by a fault test.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CutPoint {
@@ -346,7 +343,7 @@ pub enum CutPoint {
 pub trait CardHw {
     type File;
     /// Card init. Err: no card answers.
-    fn probe(&mut self) -> Result<Probe, i32>;
+    fn probe(&mut self) -> Result<(), i32>;
     /// One sector of the probed card.
     fn read_sector(&mut self, lba: u32) -> Result<[u8; 512], i32>;
     /// Ends a probe that does not mount.
@@ -472,6 +469,14 @@ impl Log for NoLog {
     fn line(&self, _text: &str) {}
 }
 
+/// Card lines in the log under the target `card`.
+pub struct CardLog;
+impl Log for CardLog {
+    fn line(&self, text: &str) {
+        log::info!(target: "card", "{text}");
+    }
+}
+
 /// The link from a running job to the queue: progress and the cancel flag.
 pub trait JobLink {
     fn progress(&self, done: u64, total: u64);
@@ -544,14 +549,14 @@ impl<C: CardHw> Worker<C> {
         }
         self.failed_status = 0;
         self.next_check_us = now_us + STATUS_EVERY_US;
-        let probe = match self.hw.probe() {
-            Ok(p) => p,
+        match self.hw.probe() {
+            Ok(()) => {}
             Err(_) => {
                 self.next_check_us = now_us + PROBE_EVERY_US;
                 self.set_state(CardState::Absent);
                 return self.state.clone();
             }
-        };
+        }
         let format = match self.hw.read_sector(0) {
             Ok(s0) => {
                 let hw = &mut self.hw;
@@ -572,7 +577,6 @@ impl<C: CardHw> Worker<C> {
         }
         match self.hw.mount() {
             Ok(info) => {
-                let _ = probe;
                 self.set_state(CardState::Mounted(info));
                 self.recover_root();
             }

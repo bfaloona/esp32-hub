@@ -6,8 +6,9 @@
 use core::any::Any;
 use std::time::{Duration, Instant};
 
+use p4_hub_base::fonts::crc32_update;
 use p4_hub_base::storage::{
-    CardState, Job, JobIo, READ_MAX, Reply, Request, Storage, StorageError, Ticket,
+    CardState, Job, JobIo, READ_MAX, Reply, Request, Storage, StorageError,
 };
 
 use super::storage::{StorageHandle, handle};
@@ -56,32 +57,8 @@ fn wait_mounted(s: &StorageHandle) -> bool {
 
 /// Send a request and wait for its reply, as only a test thread may.
 fn ask(s: &StorageHandle, request: Request) -> Result<Reply, StorageError> {
-    let ticket: Ticket = s.submit(request)?;
-    let end = Instant::now() + Duration::from_secs(60);
-    loop {
-        if let Some(reply) = s.poll(ticket) {
-            return reply;
-        }
-        if Instant::now() > end {
-            return Err(StorageError::Stuck);
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-fn crc_update(crc: u32, bytes: &[u8]) -> u32 {
-    let mut c = !crc;
-    for &b in bytes {
-        c ^= b as u32;
-        for _ in 0..8 {
-            c = if c & 1 != 0 {
-                0xEDB8_8320 ^ (c >> 1)
-            } else {
-                c >> 1
-            };
-        }
-    }
-    !c
+    let ticket = s.submit(request)?;
+    s.wait(ticket, Instant::now() + Duration::from_secs(60))
 }
 
 /// Read a file through `Read` requests; its CRC-32 and size.
@@ -97,7 +74,7 @@ fn read_all(s: &StorageHandle, path: &str) -> Result<(u32, u64), StorageError> {
             },
         )? {
             Reply::Data { bytes, eof } => {
-                crc = crc_update(crc, &bytes);
+                crc = crc32_update(crc, &bytes);
                 offset += bytes.len() as u64;
                 if eof {
                     return Ok((crc, offset));
@@ -181,7 +158,7 @@ fn script(s: &StorageHandle) {
         },
     );
     let data = pattern(64 * 1024, 2);
-    let want = crc_update(0, &data);
+    let want = crc32_update(0, &data);
     let wrote = ask(
         s,
         Request::WriteAtomic {
@@ -197,7 +174,7 @@ fn script(s: &StorageHandle) {
     let streamed = ask(s, Request::Job(Box::new(Stream { written: 0 })));
     let stream_ok = matches!(streamed, Ok(Reply::JobDone { result: Ok(()), .. }));
     let back = read_all(s, "p4test/stream.bin");
-    let want: u32 = (0..32).fold(0, |c, _| crc_update(c, &pattern(32 * 1024, 7)));
+    let want: u32 = (0..32).fold(0, |c, _| crc32_update(c, &pattern(32 * 1024, 7)));
     log::info!(target: "card", "test: streamed 1 MB through a job: {stream_ok} in {} ms; read back matches: {}", t2.elapsed().as_millis(), back.map(|(c, _)| c) == Ok(want));
 
     // Names in UTF-8 and at the length limit.

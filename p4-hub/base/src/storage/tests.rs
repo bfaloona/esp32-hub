@@ -109,18 +109,9 @@ impl FakeCard {
 impl CardHw for FakeCard {
     type File = FakeFile;
 
-    fn probe(&mut self) -> Result<Probe, i32> {
+    fn probe(&mut self) -> Result<(), i32> {
         self.traffic += 1;
-        if self.present {
-            Ok(Probe {
-                info: CardInfo {
-                    size_mb: 8000,
-                    clock_khz: 20000,
-                },
-            })
-        } else {
-            Err(-1)
-        }
+        if self.present { Ok(()) } else { Err(-1) }
     }
     fn read_sector(&mut self, lba: u32) -> Result<[u8; 512], i32> {
         if lba == 0 { Ok(self.sector0) } else { Err(-1) }
@@ -934,6 +925,17 @@ fn a_quiesce_cancels_the_job_and_unmounts() {
     assert!(matches!(run(&mut w, Request::Quiesce), Ok(Reply::Paused)));
     assert_eq!(*w.state(), CardState::Paused);
     assert!(!w.hw.mounted);
+}
+
+#[test]
+fn a_resume_after_a_quiesce_mounts_again() {
+    let mut w = worker(FakeCard::default());
+    run(&mut w, Request::Quiesce).ok();
+    assert!(matches!(
+        run(&mut w, Request::Resume),
+        Ok(Reply::State(CardState::Mounted(_)))
+    ));
+    assert!(w.hw.mounted);
 }
 
 #[test]

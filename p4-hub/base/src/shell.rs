@@ -201,7 +201,6 @@ fn make_fault<P: Sys, H: PowerHw>(
             );
         }
         Fault::TouchHang | Fault::DeepLoop => {
-            quiesce::<P>(storage, "deep sleep");
             let refused = power.deep_sleep(ft::DEEP_SLEEP_S, 0);
             log::warn!(target: "fault", "{fault:?}: deep sleep refused: {refused:?}");
         }
@@ -724,6 +723,12 @@ impl<P: Sys> Shell<P> {
         let fonts_mem = P::mem_report();
         let requests = Rc::new(Requests::default());
         let storage = (hw.storage)(record.skip_optional());
+        let card = storage.clone();
+        power
+            .borrow_mut()
+            .set_before_deep_sleep(alloc::boxed::Box::new(move || {
+                quiesce::<P>(&*card, "deep sleep")
+            }));
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,
             power: power.clone(),
@@ -804,8 +809,7 @@ impl<P: Sys> Shell<P> {
                 power.borrow_mut().touch_seen(answered, now);
             }
             power.borrow_mut().poll(now);
-            // Runs the card's stuck detector.
-            storage.state();
+            storage.check();
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
@@ -833,7 +837,6 @@ impl<P: Sys> Shell<P> {
                 power.borrow_mut().set_radio(on);
             }
             if let Some((secs, word)) = requests.deep_sleep.take() {
-                quiesce::<P>(&*storage, "deep sleep");
                 // Returns only when the sleep is refused.
                 power.borrow_mut().deep_sleep(secs, word);
             }

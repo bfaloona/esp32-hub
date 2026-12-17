@@ -128,8 +128,14 @@ const CRC_TABLES: [[u32; 256]; 8] = {
 
 /// CRC-32 of `bytes`, the same value as Python's `zlib.crc32`.
 pub fn crc32(bytes: &[u8]) -> u32 {
+    crc32_update(0, bytes)
+}
+
+/// The CRC-32 of `bytes` that follow bytes whose CRC-32 was `crc`: chunks
+/// give the same result as the whole.
+pub fn crc32_update(crc: u32, bytes: &[u8]) -> u32 {
     let t = &CRC_TABLES;
-    let mut crc = !0u32;
+    let mut crc = !crc;
     let (chunks, rest) = bytes.as_chunks::<8>();
     for c in chunks {
         let lo = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) ^ crc;
@@ -320,6 +326,13 @@ pub(crate) mod tests {
             crc32(b"The quick brown fox jumps over the lazy dog"),
             0x414F_A339
         );
+    }
+
+    #[test]
+    fn crc32_in_parts_gives_the_whole_value() {
+        let text = b"The quick brown fox jumps over the lazy dog";
+        let (a, b) = text.split_at(13);
+        assert_eq!(crc32_update(crc32(a), b), crc32(text));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use p4_hub_base::app::{App, Base};
 use p4_hub_base::board::BOARD;
 use p4_hub_base::fonts::FontBlob;
 use p4_hub_base::idle::IdleConfig;
-use p4_hub_base::storage::{LocalStorage, Log, Storage};
+use p4_hub_base::storage::{CardLog, LocalStorage, Storage};
 use p4_hub_demo as ui;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -46,13 +46,6 @@ fn now_us() -> i64 {
 struct SimBase {
     fonts: Option<FontBlob>,
     storage: LocalStorage<card::SimCard>,
-}
-
-struct CardLog;
-impl Log for CardLog {
-    fn line(&self, text: &str) {
-        log::info!(target: "card", "{text}");
-    }
 }
 
 impl Base for SimBase {

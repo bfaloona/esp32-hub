@@ -25,7 +25,7 @@ use p4_hub_base::hal::{Outcome, RadioProof};
 
 use super::bringup::err_name;
 use super::mem_report;
-use super::storage::{hosted_start, hosted_stop, with_card_paused};
+use super::storage::{hosted_start, hosted_stop};
 
 /// The names both radios send under. Invented for this test.
 const AP_NAME: &str = "radio-proof-ap";
@@ -120,9 +120,7 @@ fn run(window_s: u32) -> RadioProof {
     }
     // Stops the access point and takes the Wi-Fi driver down.
     drop(wifi);
-    // esp-hosted's stop takes the whole SD controller down: the card
-    // unmounts first.
-    if let Err(err) = with_card_paused(hosted_stop) {
+    if let Err(err) = hosted_stop() {
         log::error!(target: "radio", "radio: left on: {}", err_name(err));
     }
     proof

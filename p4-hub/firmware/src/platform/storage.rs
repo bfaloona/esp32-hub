@@ -6,13 +6,14 @@
 //! and every esp-hosted start or stop holds `host_lock`: ESP-IDF's controller
 //! init is not thread safe.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
 
 static HOST: Mutex<()> = Mutex::new(());
 
-/// True while a card is mounted. `hosted_stop` refuses then.
-pub(crate) static MOUNTED: AtomicBool = AtomicBool::new(false);
+/// True while a card is mounted or probed: slot 0 is in use. `hosted_stop`
+/// refuses then.
+pub(crate) static SLOT_IN_USE: AtomicBool = AtomicBool::new(false);
 
 /// The lock around every card init, every unmount, and the start and stop of
 /// esp-hosted. `hosted_start` and `hosted_stop` take it themselves: never hold
@@ -28,32 +29,36 @@ pub use hosted::{hosted_start, hosted_stop};
 #[cfg(feature = "radio-test")]
 mod hosted {
     use core::sync::atomic::Ordering;
-    use std::time::Instant;
 
     use esp_idf_svc::sys::ESP_ERR_INVALID_STATE;
     use esp_idf_svc::sys::radio as c;
 
     use crate::platform::bringup::err_name;
 
-    use super::{MOUNTED, host_lock};
+    use super::{SLOT_IN_USE, host_lock};
 
     /// Open the link to the radio chip, once a boot (esp-hosted starts
     /// itself before `main`). A start after a stop would call
     /// `esp_hosted_init` first (RT-21, SD card on the display board).
     pub fn hosted_start() -> Result<(), i32> {
         let _host = host_lock();
-        let t0 = Instant::now();
         let err = unsafe { c::esp_hosted_connect_to_slave() };
-        log::info!(target: "radio", "bus: link up after {} ms: {}", t0.elapsed().as_millis(), err_name(err));
         if err == 0 { Ok(()) } else { Err(err) }
     }
 
-    /// Close the link. Refuses, and stops nothing, while a card is mounted.
-    /// The only caller of `esp_hosted_deinit`.
+    /// Close the link. The card unmounts first and mounts again after: the
+    /// stop takes the whole SD controller down. Not for the main task: it
+    /// waits up to 10 s for the card.
     pub fn hosted_stop() -> Result<(), i32> {
+        super::service::with_card_paused(stop_link)
+    }
+
+    /// Refuses, and stops nothing, while the card holds slot 0. The only
+    /// caller of `esp_hosted_deinit`.
+    fn stop_link() -> Result<(), i32> {
         let _host = host_lock();
-        if MOUNTED.load(Ordering::Acquire) {
-            log::error!(target: "radio", "bus: esp-hosted stop refused: a card is mounted");
+        if SLOT_IN_USE.load(Ordering::Acquire) {
+            log::error!(target: "radio", "bus: esp-hosted stop refused: the card holds slot 0");
             return Err(ESP_ERR_INVALID_STATE);
         }
         let err = unsafe { c::esp_hosted_deinit() };
@@ -62,18 +67,11 @@ mod hosted {
     }
 }
 
-#[allow(dead_code)]
-pub(crate) fn mounted() -> bool {
-    MOUNTED.load(Ordering::Acquire)
-}
-
 #[cfg(feature = "card-test")]
 pub use service::StorageHandle;
 #[cfg(feature = "card-test")]
 pub use service::handle;
 pub use service::start;
-#[cfg(feature = "radio-test")]
-pub use service::with_card_paused;
 
 /// The real card and the storage task.
 mod service {
@@ -83,14 +81,16 @@ mod service {
     use std::io::{ErrorKind, Read, Write};
     use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::Duration;
+    #[cfg(any(feature = "card-test", feature = "radio-test"))]
+    use std::time::Instant;
 
     use esp_idf_svc::sys::*;
     use p4_hub_base::storage::{
-        CardHw, CardInfo, CardState, Entry, JOB_BUFFER_BYTES, JOB_STACK_BYTES, JobLink, Log, Probe,
+        CardHw, CardInfo, CardLog, CardState, Entry, JOB_BUFFER_BYTES, JOB_STACK_BYTES, JobLink,
         Progress, Queue, Reply, Request, Storage, StorageError, Ticket, Watch, Worker,
     };
 
-    use super::{MOUNTED, host_lock};
+    use super::{SLOT_IN_USE, host_lock};
 
     const BASE: &CStr = c"/sd";
     const ROOT: &str = "/sd";
@@ -160,6 +160,7 @@ mod service {
                 }
                 self.card = ptr::null_mut();
                 self.probing = false;
+                SLOT_IN_USE.store(false, Ordering::Release);
             }
         }
     }
@@ -167,7 +168,7 @@ mod service {
     impl CardHw for EspCard {
         type File = std::fs::File;
 
-        fn probe(&mut self) -> Result<Probe, i32> {
+        fn probe(&mut self) -> Result<(), i32> {
             self.end_probe();
             #[cfg(feature = "fault-test")]
             if p4_hub_base::fault_test::FAULT == p4_hub_base::fault_test::Fault::CardAbsent {
@@ -200,20 +201,15 @@ mod service {
             }
             self.card = card;
             self.probing = true;
+            // The probe's sector read runs after the lock is gone.
+            SLOT_IN_USE.store(true, Ordering::Release);
             let err = unsafe { sdmmc_card_init(&host, card) };
             drop(host_guard);
             if err != ESP_OK {
                 self.end_probe();
                 return Err(err);
             }
-            let c = unsafe { &*card };
-            Ok(Probe {
-                info: CardInfo {
-                    size_mb: (c.csd.capacity as u64 * c.csd.sector_size as u64 / (1024 * 1024))
-                        as u32,
-                    clock_khz: c.real_freq_khz as u32,
-                },
-            })
+            Ok(())
         }
 
         fn read_sector(&mut self, lba: u32) -> Result<[u8; 512], i32> {
@@ -269,7 +265,7 @@ mod service {
                     )
                 };
                 if err == ESP_OK {
-                    MOUNTED.store(true, Ordering::Release);
+                    SLOT_IN_USE.store(true, Ordering::Release);
                 }
                 err
             };
@@ -288,7 +284,7 @@ mod service {
             let err = {
                 let _host = host_lock();
                 let err = unsafe { esp_vfs_fat_sdcard_unmount(BASE.as_ptr(), self.card) };
-                MOUNTED.store(false, Ordering::Release);
+                SLOT_IN_USE.store(false, Ordering::Release);
                 err
             };
             self.card = ptr::null_mut();
@@ -413,13 +409,6 @@ mod service {
 
         fn close(&mut self, file: std::fs::File) {
             drop(file);
-        }
-    }
-
-    struct CardLog;
-    impl Log for CardLog {
-        fn line(&self, text: &str) {
-            log::info!(target: "card", "{text}");
         }
     }
 
@@ -560,8 +549,14 @@ mod service {
                     worker.tick(now());
                     let mut queue = shared.queue();
                     queue.publish(worker.state().clone(), worker.seq());
+                    // With the removal poll off, only a request or a poll
+                    // change wakes the task, so the low state can sleep.
                     if queue.waiting() == 0 {
-                        let _ = shared.wake.wait_timeout(queue, IDLE_WAIT);
+                        if shared.polling.load(Ordering::Acquire) {
+                            drop(shared.wake.wait_timeout(queue, IDLE_WAIT));
+                        } else {
+                            drop(shared.wake.wait(queue));
+                        }
                     }
                 }
             }
@@ -576,45 +571,43 @@ mod service {
     }
 
     impl StorageHandle {
-        /// The stuck detector; runs on each call of the main task.
-        fn check(&self, queue: &mut Queue) {
-            if let Watch::BecameStuck { ticket, secs } = queue.check(crate::platform::now_us()) {
-                log::warn!(target: "card", "state stuck: ticket {} for {secs} s", ticket.0);
+        /// Waits for a reply until `end`. Not for the main task.
+        #[cfg(any(feature = "card-test", feature = "radio-test"))]
+        pub fn wait(&self, ticket: Ticket, end: Instant) -> Result<Reply, StorageError> {
+            loop {
+                if let Some(reply) = self.poll(ticket) {
+                    return reply;
+                }
+                if Instant::now() > end {
+                    return Err(StorageError::Stuck);
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
         }
     }
 
-    /// Runs `f` with the card unmounted, then mounts it again. esp-hosted's
-    /// stop takes the whole SD controller down, so a radio stop goes through
-    /// here. Waits up to 10 s for the pause; not for the main task.
+    /// Runs `f` with the card unmounted, then mounts it again. Waits up to
+    /// 10 s for the pause; a running job ends the wait early with `Busy`.
     #[cfg(feature = "radio-test")]
-    pub fn with_card_paused<R>(f: impl FnOnce() -> R) -> R {
+    pub(super) fn with_card_paused<R>(f: impl FnOnce() -> R) -> R {
         let service = handle();
         let was_mounted = matches!(service.state(), CardState::Mounted(_));
         if was_mounted {
-            let end = std::time::Instant::now()
+            let end = Instant::now()
                 + Duration::from_micros(p4_hub_base::storage::QUIESCE_WAIT_US as u64);
             loop {
-                let reply = service.submit(Request::Pause).and_then(|t| {
-                    loop {
-                        if let Some(reply) = service.poll(t) {
-                            break reply;
-                        }
-                        if std::time::Instant::now() > end {
-                            break Err(StorageError::Stuck);
-                        }
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                });
-                match reply {
-                    Ok(_) => break,
-                    Err(StorageError::Busy) if std::time::Instant::now() < end => {
+                match service
+                    .submit(Request::Pause)
+                    .and_then(|t| service.wait(t, end))
+                {
+                    Err(StorageError::Busy) if Instant::now() < end => {
                         std::thread::sleep(Duration::from_millis(100));
                     }
                     Err(err) => {
                         log::warn!(target: "card", "pause for the radio stop failed: {err}");
                         break;
                     }
+                    Ok(_) => break,
                 }
             }
         }
@@ -627,24 +620,18 @@ mod service {
 
     impl Storage for StorageHandle {
         fn state(&self) -> CardState {
-            let mut queue = self.0.queue();
-            self.check(&mut queue);
-            queue.state()
+            self.0.queue().state()
         }
         fn state_seq(&self) -> u32 {
             self.0.queue().seq()
         }
         fn submit(&self, request: Request) -> Result<Ticket, StorageError> {
-            let mut queue = self.0.queue();
-            self.check(&mut queue);
-            let ticket = queue.submit(request)?;
+            let ticket = self.0.queue().submit(request)?;
             self.0.wake.notify_one();
             Ok(ticket)
         }
         fn poll(&self, ticket: Ticket) -> Option<Result<Reply, StorageError>> {
-            let mut queue = self.0.queue();
-            self.check(&mut queue);
-            queue.poll(ticket)
+            self.0.queue().poll(ticket)
         }
         fn progress(&self, ticket: Ticket) -> Option<Progress> {
             self.0.queue().progress(ticket)
@@ -655,6 +642,12 @@ mod service {
         fn set_polling(&self, on: bool) {
             self.0.polling.store(on, Ordering::Release);
             self.0.wake.notify_one();
+        }
+        fn check(&self) {
+            let watch = self.0.queue().check(crate::platform::now_us());
+            if let Watch::BecameStuck { ticket, secs } = watch {
+                log::warn!(target: "card", "state stuck: ticket {} for {secs} s", ticket.0);
+            }
         }
     }
 }
