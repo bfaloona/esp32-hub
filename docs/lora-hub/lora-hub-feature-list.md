@@ -25,7 +25,7 @@ Scope (owner, 2026-12-16, in [`../projects.md`](../projects.md)): a firmware for
 
 | ID | Feature | % complete | Effort left | Heltec V4 strengths | Heltec V4 weaknesses |
 |---|---|---|---|---|---|
-| LF-7 | Post from a phone (the hub transmits) | 0 | 3 to 5 sessions plus 1 flash session on the meshcore-rs companion (SCOPE-B in `local/lora-hub-port-to-meshcore-rs-estimate.md`); less on other paths, see LQ-1 (StoopNet or the Rust hub) | StoopNet, the closest existing match (read and post in a browser, captive portal, send limits), has a Heltec V4 target only (`local/lora-hub-competition-2026-12-16.md`). The front end turns the radio's 10 dBm into about 22 dBm [R meshcore-rs]. | The hub's driver has no transmit function, and `firmware/src/fem.rs` sets receive only; transmit needs the front end's transmit switching [R]. A transmit with no antenna can damage the front end [E]. |
+| LF-7 | Post from a phone (the hub transmits) | 0 | 3 to 5 sessions plus 1 flash session on the meshcore-rs companion (SCOPE-B in `local/lora-hub-port-to-meshcore-rs-estimate.md`); path chosen in LQ-4 (how the Rust hub joins the mesh) | StoopNet, the closest existing match (read and post in a browser, captive portal, send limits), has a Heltec V4 target only (`local/lora-hub-competition-2026-12-16.md`). The front end turns the radio's 10 dBm into about 22 dBm [R meshcore-rs]. | The hub's driver has no transmit function, and `firmware/src/fem.rs` sets receive only; transmit needs the front end's transmit switching [R]. A transmit with no antenna can damage the front end [E]. |
 | LF-8 | Send rules: post names and a rate limit | 25 | 0.5 to 1 [E], with LF-7 (post from a phone) | StoopNet has limits per user and per node [R competition file]. | None specific to the board. |
 | LF-9 | Hotspot password | 0 | 0.5 [E] | None specific to the board. | None specific to the board. The open network is the default (PD-8 in the two-board hub roadmap). |
 | LF-10 | Messages kept over a restart | 0 | 1 [E] | 16 MB of flash leaves room for a message file [M for the size]. | None found. |
@@ -43,10 +43,11 @@ Proposed by Claude, not asked for by the owner: LF-10 (messages kept over a rest
 | Other channels than Public | The owner's first test message on 2026-12-17 went to a channel the hub has no key for, and the hub dropped it [M]. Whether the hub reads more channels is not decided. |
 | The survival pages (`/info`) and the board model in the simulator | Q-ARCH-2 in `local/lora-hub-architecture-review-2026-12-16.md`: remove them now, or leave them frozen. |
 
-## Questions for the owner
+## Decisions (owner, 2026-12-17)
 
-| ID | Question |
-|---|---|
-| LQ-1 (StoopNet or the Rust hub) | Post from a phone through StoopNet (an existing project) or through this repo's Rust hub? StoopNet runs on the Heltec V4 today, so its test needs no M2 target. |
-| LQ-2 (target board) | Is the LoRa Hub's board the M2, the Heltec V4, or both? |
-| LQ-3 (rate limit) | Which rate limit comes before posting goes live? Post names are decided (`HubName: TypedName: text`, CF-3). |
+| ID | Question | Answer |
+|---|---|---|
+| LQ-1 (StoopNet or the Rust hub) | Post from a phone through StoopNet (an existing project) or through this repo's Rust hub? | The Rust hub. StoopNet is not tested first. |
+| LQ-2 (target board) | Is the LoRa Hub's board the M2, the Heltec V4, or both? | Both equally: each feature is proved on both boards. |
+| LQ-3 (rate limit) | Which rate limit comes before posting goes live? Post names are decided (`HubName: TypedName: text`, CF-3). | One post per 30 seconds for each phone, and at most 10 posts in 10 minutes for the whole hub. A phone is told apart by its Wi-Fi address. |
+| LQ-4 (how the Rust hub joins the mesh) | Run meshcore-rs's companion as the mesh side, or add transmit to the hub's own driver and send channel text only? | meshcore-rs's companion: the hub is a normal MeshCore node. This is SCOPE-B in `local/lora-hub-port-to-meshcore-rs-estimate.md`, the effort in LF-7 (post from a phone). |
