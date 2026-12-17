@@ -7,9 +7,11 @@
 //!   reset, sleep and random bytes were removed, and the `LoraRadio` trait methods are plain
 //!   methods.
 //! - The TCXO voltage is a setting ([`Sx1262::with_tcxo_voltage`]). The original always sets
-//!   1.8 V; the ThinkNode M2 needs 3.3 V.
+//!   1.8 V; the ThinkNode M2 needs 3.3 V. With a voltage set, a TCXO that does not start is
+//!   an error; the original falls back to running without a TCXO.
 //! - A header error raises DIO1, and `read_rx` clears only the flags it read. The original
 //!   clears a header error in its listen-before-talk check, which the hub does not have.
+//!   A completed frame counts as damaged only on a CRC error, not on an older header error.
 //!
 //! Minimal SX1262 LoRa driver: exactly what MeshCore needs, configured like upstream's
 //! `CustomSX1262::std_init()` (RadioLib) for the Heltec V4.
@@ -119,6 +121,8 @@ pub enum Error {
     NotFound,
     /// An SPI transfer (or the NSS line) failed.
     Spi,
+    /// The TCXO set with [`Sx1262::with_tcxo_voltage`] did not start.
+    Tcxo,
 }
 
 pub struct RxFrame {
@@ -146,6 +150,8 @@ pub struct Sx1262<SPI: SpiBus, OUT: OutputPin, IN: InputPin, IRQ: IrqPin> {
     rx_boost: bool,
     use_tcxo: bool,
     tcxo_voltage: TcxoVoltage,
+    /// Set by [`Sx1262::with_tcxo_voltage`]: the board has a TCXO, so never run without it.
+    tcxo_required: bool,
     /// Heltec's "improved RX" register patch (`SX126X_REGISTER_PATCH`).
     rx_patch: bool,
 }
@@ -207,6 +213,7 @@ impl<SPI: SpiBus, OUT: OutputPin, IN: InputPin, IRQ: IrqPin> Sx1262<SPI, OUT, IN
             rx_boost: true,
             use_tcxo: true,
             tcxo_voltage: TcxoVoltage::V1_8,
+            tcxo_required: false,
             rx_patch: true,
         }
     }
@@ -219,8 +226,11 @@ impl<SPI: SpiBus, OUT: OutputPin, IN: InputPin, IRQ: IrqPin> Sx1262<SPI, OUT, IN
     }
 
     /// The voltage DIO3 gives the TCXO (`SX126X_DIO3_TCXO_VOLTAGE`). The default is 1.8 V.
+    /// With a voltage set, a TCXO that does not start is an error ([`Error::Tcxo`]), not a
+    /// reason to run without it: the radio would have no clock.
     pub fn with_tcxo_voltage(mut self, voltage: TcxoVoltage) -> Self {
         self.tcxo_voltage = voltage;
+        self.tcxo_required = true;
         self
     }
 
@@ -391,6 +401,10 @@ impl<SPI: SpiBus, OUT: OutputPin, IN: InputPin, IRQ: IrqPin> Sx1262<SPI, OUT, IN
             Timer::after_millis(5).await;
             self.wait_busy(50)?;
             let errs = self.device_errors()?;
+            if errs & (1 << 5) != 0 && self.tcxo_required {
+                log::warn!("SX1262: XOSC start error 0x{errs:04X} with the TCXO on");
+                return Err(Error::Tcxo);
+            }
             if errs & (1 << 5) != 0 && self.use_tcxo {
                 // XOSC start error: board without TCXO (upstream retries with tcxo = 0.0)
                 log::warn!("SX1262: XOSC start error 0x{errs:04X}, retrying without TCXO");
@@ -482,7 +496,9 @@ impl<SPI: SpiBus, OUT: OutputPin, IN: InputPin, IRQ: IrqPin> Sx1262<SPI, OUT, IN
             }
             return Ok(RxEvent::Nothing);
         }
-        if irq & (IRQ_CRC_ERR | IRQ_HEADER_ERR) != 0 {
+        // A frame that reached RX-done had a valid header: a header error beside it is left
+        // from an earlier attempt.
+        if irq & IRQ_CRC_ERR != 0 {
             return Ok(RxEvent::CrcError);
         }
         let mut st = [0u8; 2];
