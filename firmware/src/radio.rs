@@ -31,9 +31,14 @@ const _: () = assert!(
 );
 
 /// The M2's TCXO runs from 3.3 V on DIO3 (`SX126X_DIO3_TCXO_VOLTAGE`, MeshCore's M2 target).
+#[cfg(not(feature = "board-heltec-v4"))]
 const TCXO: TcxoVoltage = TcxoVoltage::V3_3;
+/// The Heltec V4's TCXO runs from 1.8 V on DIO3 (meshcore-rs `models/heltec/shared`).
+#[cfg(feature = "board-heltec-v4")]
+const TCXO: TcxoVoltage = TcxoVoltage::V1_8;
 
-/// The radio's pins on the ThinkNode M2 (research/lora-hub/POC-1b-m2-pins-and-radio-preset.md).
+/// The radio's pins. ThinkNode M2: research/lora-hub/POC-1b-m2-pins-and-radio-preset.md.
+/// Heltec V4: meshcore-rs `models/heltec/shared/src/companion.rs`.
 pub struct Pins<'d> {
     pub spi: Spi<'d, Blocking>,
     pub nss: Output<'d>,
@@ -53,16 +58,18 @@ pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
         );
         return;
     }
-    // The Heltec V4's receive patch is left out: MeshCore's M2 target does not set it.
-    let mut sx = Sx1262::new(
+    let sx = Sx1262::new(
         pins.spi,
         pins.nss,
         pins.reset,
         pins.busy,
         WaitIrq(pins.dio1),
     )
-    .without_rx_patch()
     .with_tcxo_voltage(TCXO);
+    // The Heltec V4's receive patch is left out on the M2: MeshCore's M2 target does not set it.
+    #[cfg(not(feature = "board-heltec-v4"))]
+    let sx = sx.without_rx_patch();
+    let mut sx = sx;
     // MeshCore turns boosted receive gain on for the SX1262.
     if let Err(e) = sx.init_with_retry(params, true).await {
         error!("[radio ] the SX1262 did not start: {e:?}");

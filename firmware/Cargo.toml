@@ -18,6 +18,8 @@ path = "./src/bin/main.rs"
 # Event lines on the serial port and the /debug page for every phone on the hotspot.
 # Off by default: /debug shows mesh names, request paths and radio settings to anyone.
 teaching = []
+# Build for a Heltec V4 (pins, 1.8 V TCXO, front-end module) in place of the ThinkNode M2.
+board-heltec-v4 = []
 
 [dependencies]
 hub-logic = { path = "../crates/hub-logic" }

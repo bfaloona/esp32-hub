@@ -80,10 +80,12 @@ async fn main(spawner: Spawner) -> ! {
     };
     web::start(&spawner, peripherals.WIFI, seed, &HUB);
 
+    let out = OutputConfig::default();
     // MeshCore's M2 target makes GPIO48 an output and never writes it, so it stays low.
     // Keep it so: the board's use of the pin is not known (research/lora-hub/POC-1b, PROB-2).
-    let out = OutputConfig::default();
+    #[cfg(not(feature = "board-heltec-v4"))]
     let _gpio48 = Output::new(peripherals.GPIO48, Level::Low, out);
+    #[cfg(not(feature = "board-heltec-v4"))]
     let spi = Spi::new(
         peripherals.SPI2,
         SpiConfig::default()
@@ -94,12 +96,47 @@ async fn main(spawner: Spawner) -> ! {
     .with_sck(peripherals.GPIO12)
     .with_mosi(peripherals.GPIO11)
     .with_miso(peripherals.GPIO13);
+    #[cfg(not(feature = "board-heltec-v4"))]
     let pins = radio::Pins {
         spi,
         nss: Output::new(peripherals.GPIO10, Level::High, out),
         reset: Output::new(peripherals.GPIO21, Level::High, out),
         busy: Input::new(peripherals.GPIO14, InputConfig::default()),
         dio1: Input::new(peripherals.GPIO3, InputConfig::default()),
+    };
+
+    // The front end must be powered before the radio listens; `_fem` holds its pins.
+    #[cfg(feature = "board-heltec-v4")]
+    let _fem = {
+        let fem = hub_firmware::fem::Fem::receive(
+            peripherals.GPIO7.into(),
+            peripherals.GPIO2.into(),
+            peripherals.GPIO46.into(),
+            peripherals.GPIO5.into(),
+        )
+        .await;
+        info!("[radio ] Heltec V4 front end: {:?}", fem.kind);
+        fem
+    };
+    #[cfg(feature = "board-heltec-v4")]
+    let pins = radio::Pins {
+        spi: Spi::new(
+            peripherals.SPI2,
+            SpiConfig::default()
+                .with_frequency(Rate::from_mhz(8))
+                .with_mode(Mode::_0),
+        )
+        .expect("SPI starts")
+        .with_sck(peripherals.GPIO9)
+        .with_mosi(peripherals.GPIO10)
+        .with_miso(peripherals.GPIO11),
+        nss: Output::new(peripherals.GPIO8, Level::High, out),
+        reset: Output::new(peripherals.GPIO12, Level::High, out),
+        busy: Input::new(peripherals.GPIO13, InputConfig::default()),
+        dio1: Input::new(
+            peripherals.GPIO14,
+            InputConfig::default().with_pull(esp_hal::gpio::Pull::Down),
+        ),
     };
     spawner.spawn(radio::listen(pins, &HUB).expect("task slot"));
     log_heap();
