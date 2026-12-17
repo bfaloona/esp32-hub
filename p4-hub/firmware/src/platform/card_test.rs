@@ -1,7 +1,8 @@
 //! The card test (cargo feature `card-test`): one scripted run through the
 //! storage service after start, each step logged under `card:`. Nobody needs
 //! to be at the board. `P4_CARD_LOAD=clean` instead removes the test folder
-//! `p4test/` and everything in it.
+//! `p4test/` and everything in it. `P4_CARD_LOAD=idle` lists the root every
+//! 30 s, for a run left idle into the low state.
 
 use core::any::Any;
 use std::time::{Duration, Instant};
@@ -33,11 +34,36 @@ pub fn start() {
             }
             match LOAD {
                 "clean" => clean(&s),
+                "idle" => idle(&s),
                 _ => script(&s),
             }
         });
     if spawned.is_err() {
         log::error!(target: "card", "test: no thread");
+    }
+}
+
+/// `P4_CARD_LOAD=idle`: a listing of the root every 30 s, so a run left idle
+/// shows whether the card still answers in and after the low state.
+fn idle(s: &StorageHandle) {
+    for round in 1u32.. {
+        let t0 = Instant::now();
+        let reply = ask(
+            s,
+            Request::List {
+                dir: "/".into(),
+                skip: 0,
+                max: 200,
+            },
+        );
+        let ms = t0.elapsed().as_millis();
+        match reply {
+            Ok(Reply::List { entries, .. }) => {
+                log::info!(target: "card", "idle {round}: list /: {} entries in {ms} ms, state {}", entries.len(), s.state().log_word())
+            }
+            other => log::warn!(target: "card", "idle {round}: list /: {} in {ms} ms, state {}", ok_word(&other), s.state().log_word()),
+        }
+        std::thread::sleep(Duration::from_secs(30));
     }
 }
 
