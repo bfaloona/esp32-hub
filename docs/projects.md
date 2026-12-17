@@ -132,6 +132,8 @@ A search on 2026-12-15 found no project that combines Rust on ESP-IDF, LVGL and 
 
 ## PRJ-2: LoRa Hub
 
+Scope (owner, 2026-12-16): a firmware for a LoRa board that serves MeshCore messages as web pages over its own Wi-Fi hotspot. Phones join the hotspot to read messages and post them. It is not a platform, and it has no apps. The owner's M2 has no battery attached.
+
 See [`../README.md`](../README.md), [`lora-hub-path.md`](lora-hub/lora-hub-path.md) and [`development.md`](development.md).
 
 ## PRJ-3: two-board offline survival hub with mesh
