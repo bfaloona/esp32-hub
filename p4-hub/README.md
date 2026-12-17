@@ -30,7 +30,7 @@ Files of the base:
 | `fonts.rs` | The parser of the font file. It checks the format version, the length, the checksum and every offset, and returns the reason when it refuses a file | |
 | `idle.rs` | The idle policy: when the screen dims, goes off and comes back; the gate that skips touch reads with no signal | |
 | `shell.rs` | LVGL start, display and touch glue, the main loop; the traits `Sys`, `ScreenPort` and `TouchPort` | `lvgl` |
-| `link.rs` | The optional link to the LoRa add-on: maps each command to calls on the power state machine; the trait `LinkPort` for the UART | `link` |
+| `link.rs` | The optional link to the LoRa Hub: maps each command to calls on the power state machine; the trait `LinkPort` for the UART | `link` |
 | `power_test.rs` | A test mode that steps through the power states on a timer | `power-test` |
 | `fault_test.rs` | The fault test: which fault this build makes, and when | `fault-test` |
 | `fake.rs` | Fake hardware for host tests | `fake`, and every test build |
@@ -104,7 +104,7 @@ The board module lists every part of the board with its state (`BOARD.parts`). O
 | Speakers | `base/src/audio.rs` | `platform/audio.rs` |
 | Microphone | `base/src/audio.rs` | `platform/audio.rs` |
 | Battery reading | `base/src/hal.rs` (with `PowerHw`) | `platform/power.rs` |
-| LoRa add-on, control link | `base/src/link.rs` (exists) | `platform/link.rs` (exists) |
+| LoRa Hub, control link | `base/src/link.rs` (exists) | `platform/link.rs` (exists) |
 
 ### Tied to ESP-IDF
 
@@ -150,7 +150,7 @@ A possible gap in the board module: `Backlight` describes a PWM pin only. If the
 | Feature | What it adds |
 |---|---|
 | (none) | The demo on the base. The board stands alone: no UART is opened. |
-| `link` | The link to the LoRa add-on on a UART. A byte on the UART wakes the board from light sleep. |
+| `link` | The link to the LoRa Hub on a UART. A byte on the UART wakes the board from light sleep. |
 | `frame-test` | The frame time run: 3 s after start the demo opens its Read page, and 1 s later it scrolls the page for 5 s, then logs `perf: autoscroll done` with the frame times. It also adds a fourth page, TrueType: the Read page's text in a TrueType font of the font set. A normal build has neither. See "Frame time run". |
 | `power-test` | The test mode that steps through the power states on a timer. It turns on `link`, because its first step is a self-test of the link, and `frame-test`, because its timing counts on that run. `P4_POWER_TEST_FROM=N` at build time starts at step N. |
 | `radio-test` | The radio proof: one run after start that reaches the radio chip and uses Wi-Fi and BLE. Only `scripts/build.sh` builds it. See "Radio test". |

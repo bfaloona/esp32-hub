@@ -1,4 +1,4 @@
-# Plan: the M2 path
+# Plan: the LoRa Hub path
 
 Date: 2026-12-14 (Pacific). The owner chose this path on 2026-12-13. The number of sessions is not known.
 

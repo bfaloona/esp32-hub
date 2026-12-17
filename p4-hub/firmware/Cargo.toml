@@ -12,7 +12,7 @@ name = "p4-hub"
 harness = false
 
 [features]
-# The UART link to the LoRa add-on (the core board). Off by default: the
+# The UART link to the LoRa Hub (the core board). Off by default: the
 # firmware stands alone.
 link = ["p4-hub-base/link"]
 # A test that steps through the power states on a timer. Its first step is a

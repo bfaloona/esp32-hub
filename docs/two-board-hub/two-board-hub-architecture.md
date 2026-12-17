@@ -21,7 +21,7 @@ These markers show where this document is not complete:
 
 This document shows the code as built. The simulator parses MeshCore packets with the hub's own Rust code; the core board reads them with `mc-air`, the protocol crate of the Rust port oxymesh (`crates/hub-mcair`). The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../../research/topics.md)).
 
-The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/two-board-hub/two-board-hub-scope-analysis.md`](two-board-hub-scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/lora-hub/lora-hub-m2-path.md`](../lora-hub/lora-hub-m2-path.md).
+The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/two-board-hub/two-board-hub-scope-analysis.md`](two-board-hub-scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/lora-hub/lora-hub-path.md`](../lora-hub/lora-hub-path.md).
 
 The diagrams below do not show a design for that direction, because its main parts are not decided:
 
@@ -31,7 +31,7 @@ The diagrams below do not show a design for that direction, because its main par
 | One board or two for the mesh node and the hub's code? | PCD-1, ARD-2 | [`research/lora-hub/RT-13-poc-starting-constraints.md`](../../research/lora-hub/RT-13-poc-starting-constraints.md), RT-14 |
 | Which language is the hub's own code in? | PCD-3, ARD-3 | RT-13, RT-14 |
 
-RT-13 advises that stock MeshCore code replaces the `meshcore` parser, and that the page designs, the tests and the research stay. The scope analysis gives the order for these decisions. The M2 path does not wait for them: its last step puts a protocol crate from a Rust port in the place of the parser on the device.
+RT-13 advises that stock MeshCore code replaces the `meshcore` parser, and that the page designs, the tests and the research stay. The scope analysis gives the order for these decisions. The LoRa Hub path does not wait for them: its last step puts a protocol crate from a Rust port in the place of the parser on the device.
 
 ## The hardware
 

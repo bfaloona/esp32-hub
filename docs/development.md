@@ -1,6 +1,6 @@
 # Development guide
 
-This guide covers the three Cargo projects (the repo root, `firmware/` and `fuzz/`): setup, the checks, CI and the release. Its sections on the simulator and on changing the code are for the core board hub firmware (`lora-hub`). The P4 hub firmware has its own guide: [`p4-hub/README.md`](../p4-hub/README.md).
+This guide covers the three Cargo projects (the repo root, `firmware/` and `fuzz/`): setup, the checks, CI and the release. Its sections on the simulator and on changing the code are for the LoRa Hub (`lora-hub`). The P4 hub firmware has its own guide: [`p4-hub/README.md`](../p4-hub/README.md).
 
 For the parts of the hub and how they connect, see [`docs/two-board-hub/two-board-hub-architecture.md`](two-board-hub/two-board-hub-architecture.md).
 

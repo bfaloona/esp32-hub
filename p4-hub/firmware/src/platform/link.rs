@@ -1,4 +1,4 @@
-//! The UART under the optional link to the LoRa add-on (the core board). The
+//! The UART under the optional link to the LoRa Hub (the core board). The
 //! port and its pins come from the board module.
 
 use core::ptr;

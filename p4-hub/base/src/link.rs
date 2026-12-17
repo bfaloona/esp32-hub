@@ -1,4 +1,4 @@
-//! The optional link to the LoRa add-on, the core board (cargo feature `link`).
+//! The optional link to the LoRa Hub, the core board (cargo feature `link`).
 //!
 //! It reads command lines from a UART, replies to each, and carries the
 //! command out on the power state machine. The protocol itself (parser,

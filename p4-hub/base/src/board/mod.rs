@@ -31,7 +31,7 @@ pub struct Board {
     /// The Wi-Fi and BLE chip, if the board has one.
     pub radio: Option<Radio>,
     pub link: LinkUart,
-    /// The wake line from the LoRa add-on, low to wake.
+    /// The wake line from the LoRa Hub, low to wake.
     pub wake_gpio: i32,
     pub parts: &'static [Part],
 }
@@ -139,7 +139,7 @@ pub struct Sdio {
     pub data_gpios: [i32; 4],
 }
 
-/// The UART of the optional link to the LoRa add-on.
+/// The UART of the optional link to the LoRa Hub.
 pub struct LinkUart {
     pub port: u32,
     pub tx_gpio: i32,

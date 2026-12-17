@@ -17,7 +17,7 @@ fake = []
 # The shell: LVGL on the board's screen and the main loop. The crate that
 # builds the firmware picks the LVGL features (allocator, critical section).
 lvgl = ["dep:lv_bevy_ecs", "dep:embedded-graphics"]
-# The UART link to the LoRa add-on (the core board). Off by default: the base
+# The UART link to the LoRa Hub (the core board). Off by default: the base
 # stands alone.
 link = ["dep:hub-link"]
 # A test mode that steps through the power states on a timer. Its first step
