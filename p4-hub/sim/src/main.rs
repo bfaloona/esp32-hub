@@ -6,12 +6,14 @@
 //!   p4-hub-sim --shots DIR     write one PNG per page to DIR and exit
 //!   p4-hub-sim --drag-test     time a scripted drag on the Read page
 //!   --font-set NAME            with any of the above: the font set to load (default: default)
+//!   --card DIR                 with any of the above: a folder that stands for the SD card
 //! Fonts for the Scripts page come from `p4-hub/fonts/fonts-NAME.bin` (see ../README.md).
 
 use p4_hub_base::app::{App, Base};
 use p4_hub_base::board::BOARD;
 use p4_hub_base::fonts::FontBlob;
 use p4_hub_base::idle::IdleConfig;
+use p4_hub_base::storage::{LocalStorage, Log, Storage};
 use p4_hub_demo as ui;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -29,6 +31,8 @@ use lv_bevy_ecs::{
     support::LvRgb565,
 };
 
+mod card;
+
 const HOR_RES: usize = BOARD.panel.width as usize;
 const VER_RES: usize = BOARD.panel.height as usize;
 
@@ -41,6 +45,14 @@ fn now_us() -> i64 {
 /// The simulator's side of the base and app interface.
 struct SimBase {
     fonts: Option<FontBlob>,
+    storage: LocalStorage<card::SimCard>,
+}
+
+struct CardLog;
+impl Log for CardLog {
+    fn line(&self, text: &str) {
+        log::info!(target: "card", "{text}");
+    }
 }
 
 impl Base for SimBase {
@@ -81,6 +93,10 @@ impl Base for SimBase {
 
     fn deep_wake(&self) -> Option<u32> {
         None
+    }
+
+    fn storage(&self) -> &dyn Storage {
+        &self.storage
     }
 }
 
@@ -177,8 +193,10 @@ fn main() {
     let _touch = input.register();
 
     let font_set = arg_value("--font-set").unwrap_or("default");
+    let card = arg_value("--card").map(PathBuf::from);
     let base = Rc::new(SimBase {
         fonts: fonts(font_set),
+        storage: LocalStorage::new(card::SimCard::new(card), false, now_us, Box::new(CardLog)),
     });
     ui::Demo::new("esp32-hub (Rust, lv_bevy_ecs, simulator)").build(base);
 

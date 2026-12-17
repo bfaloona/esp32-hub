@@ -9,6 +9,7 @@ use alloc::string::String;
 
 use crate::fonts::FontBlob;
 use crate::idle::{IdleConfig, IdleState};
+use crate::storage::Storage;
 
 /// What the base gives an app. The screen to build on is LVGL's active screen.
 pub trait Base {
@@ -47,6 +48,9 @@ pub trait Base {
     fn deep_sleep(&self, secs: u32, word: u32);
     /// The `word` of the deep sleep that this run woke from, if it did.
     fn deep_wake(&self) -> Option<u32>;
+
+    /// The SD card service. No call waits.
+    fn storage(&self) -> &dyn Storage;
 }
 
 /// What an app gives the base.

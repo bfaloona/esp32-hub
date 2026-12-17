@@ -9,6 +9,10 @@ bindings_header = "@FW@/bindings.h"
 remote_component = { name = "espressif/esp_lcd_touch_gt911", version = "1.1.3" }
 bindings_header = "@FW@/bindings.h"
 
+[[extra_components]]
+component_dirs = "@FW@/components"
+bindings_header = "@FW@/bindings.h"
+
 # Both versions are pinned: a loose esp_hosted range can pick 3.x, which has
 # other setting names and wants a 3.x firmware on the radio chip.
 [[extra_components]]

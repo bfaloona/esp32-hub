@@ -25,6 +25,7 @@ use p4_hub_base::hal::{Outcome, RadioProof};
 
 use super::bringup::err_name;
 use super::mem_report;
+use super::storage::{hosted_start, hosted_stop, with_card_paused};
 
 /// The names both radios send under. Invented for this test.
 const AP_NAME: &str = "radio-proof-ap";
@@ -69,9 +70,9 @@ fn run(window_s: u32) -> RadioProof {
     // Pulses the enable pin, waits for the radio chip to start, and opens the
     // SDIO link.
     let t0 = Instant::now();
-    let err = unsafe { c::esp_hosted_connect_to_slave() };
-    log::info!(target: "radio", "bus: link to the {} after {} ms: {}", radio.label, t0.elapsed().as_millis(), err_name(err));
-    if err != 0 {
+    let up = hosted_start();
+    log::info!(target: "radio", "bus: link to the {} after {} ms: {}", radio.label, t0.elapsed().as_millis(), err_name(up.err().unwrap_or(0)));
+    if up.is_err() {
         return proof;
     }
     let mut version: c::esp_hosted_coprocessor_fwver_t = unsafe { core::mem::zeroed() };
@@ -119,8 +120,11 @@ fn run(window_s: u32) -> RadioProof {
     }
     // Stops the access point and takes the Wi-Fi driver down.
     drop(wifi);
-    let err = unsafe { c::esp_hosted_deinit() };
-    log::info!(target: "radio", "bus: esp-hosted down: {}", err_name(err));
+    // esp-hosted's stop takes the whole SD controller down: the card
+    // unmounts first.
+    if let Err(err) = with_card_paused(hosted_stop) {
+        log::error!(target: "radio", "radio: left on: {}", err_name(err));
+    }
     proof
 }
 

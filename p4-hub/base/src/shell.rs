@@ -30,6 +30,7 @@ use crate::fonts::FontBlob;
 use crate::hal::{BootInfo, PowerHw, TouchSignal};
 use crate::idle::{Idle, IdleConfig, IdleState, TouchGate};
 use crate::power::{self, Power};
+use crate::storage::{QuiesceStep, Reply, Request, Storage, quiesce_step};
 
 // Draw buffer under test; set P4_DRAW_LINES and P4_DRAW_PSRAM=1 at build time to compare.
 const LINES_PER_FLUSH: usize = match option_env!("P4_DRAW_LINES") {
@@ -116,6 +117,7 @@ fn build_variant() -> String {
 fn make_fault<P: Sys, H: PowerHw>(
     fault: crate::fault_test::Fault,
     power: &mut Power<H>,
+    storage: &dyn Storage,
     #[cfg(feature = "link")] boots: u32,
     #[cfg(feature = "link")] link: &mut crate::link::Link<
         alloc::boxed::Box<dyn crate::link::LinkPort>,
@@ -199,10 +201,14 @@ fn make_fault<P: Sys, H: PowerHw>(
             );
         }
         Fault::TouchHang | Fault::DeepLoop => {
+            quiesce::<P>(storage, "deep sleep");
             let refused = power.deep_sleep(ft::DEEP_SLEEP_S, 0);
             log::warn!(target: "fault", "{fault:?}: deep sleep refused: {refused:?}");
         }
-        Fault::Restart => P::restart(),
+        Fault::Restart => {
+            quiesce::<P>(storage, "restart");
+            P::restart()
+        }
         Fault::Spin => loop {
             core::hint::spin_loop();
         },
@@ -354,6 +360,9 @@ pub struct Hardware<H: PowerHw, S: ScreenPort, T: TouchPort> {
     pub touch: T,
     /// Finds the font file. Called once.
     pub fonts: fn() -> FontSource,
+    /// Starts the SD card service. Called once; `true` in a safe start, where
+    /// the card waits for the healthy mark.
+    pub storage: fn(bool) -> Rc<dyn Storage>,
     /// Opens the link's UART. Called once, after the first frame. Err: the
     /// name of the step that failed.
     #[cfg(feature = "link")]
@@ -400,6 +409,35 @@ pub fn redraw() {
     }
 }
 
+/// Before a deep sleep or a planned restart: the card service finishes its
+/// call, syncs and unmounts. A stuck card never blocks the sleep: after 10 s
+/// the shell goes on.
+fn quiesce<P: Sys>(storage: &dyn Storage, why: &str) {
+    let sent = P::now_us();
+    let ticket = match storage.submit(Request::Quiesce) {
+        Ok(ticket) => ticket,
+        Err(err) => {
+            log::warn!(target: "card", "quiesce before {why} refused: {err}");
+            return;
+        }
+    };
+    loop {
+        P::feed_watchdog();
+        let paused = matches!(storage.poll(ticket), Some(Ok(Reply::Paused) | Err(_)));
+        match quiesce_step(sent, P::now_us(), paused) {
+            QuiesceStep::Wait => P::delay_ms(10),
+            QuiesceStep::GoOn => {
+                log::info!(target: "card", "quiesced before {why}");
+                return;
+            }
+            QuiesceStep::GoOnNoReply => {
+                log::warn!(target: "card", "quiesce gave no reply in 10 s");
+                return;
+            }
+        }
+    }
+}
+
 /// What the shell gives the app.
 struct ShellBase<H: PowerHw, P: Sys> {
     sys: PhantomData<P>,
@@ -408,6 +446,7 @@ struct ShellBase<H: PowerHw, P: Sys> {
     idle: Rc<RefCell<Idle>>,
     requests: Rc<Requests>,
     deep_wake: Option<u32>,
+    storage: Rc<dyn Storage>,
 }
 
 impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
@@ -467,6 +506,10 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
 
     fn deep_wake(&self) -> Option<u32> {
         self.deep_wake
+    }
+
+    fn storage(&self) -> &dyn Storage {
+        &*self.storage
     }
 }
 
@@ -680,6 +723,7 @@ impl<P: Sys> Shell<P> {
         // inside the first frame figure.
         let fonts_mem = P::mem_report();
         let requests = Rc::new(Requests::default());
+        let storage = (hw.storage)(record.skip_optional());
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,
             power: power.clone(),
@@ -687,6 +731,7 @@ impl<P: Sys> Shell<P> {
             idle: idle.clone(),
             requests: requests.clone(),
             deep_wake: boot.deep_wake.map(|wake| wake.keep.tag),
+            storage: storage.clone(),
         }));
         P::feed_watchdog();
         // A deep sleep keeps the brightness; every other start is at full.
@@ -746,6 +791,9 @@ impl<P: Sys> Shell<P> {
                     // If one of them is the fault, the count starts again.
                     log::info!(target: "power", "boot: touch and the link come back; the flash fonts come back at the next boot");
                     power.borrow_mut().set_touch_search(true);
+                    if let Err(err) = storage.submit(Request::Remount) {
+                        log::warn!(target: "card", "remount after a safe start refused: {err}");
+                    }
                     #[cfg(feature = "link")]
                     {
                         link = crate::link::Link::new(open_link(hw.link, false));
@@ -756,6 +804,8 @@ impl<P: Sys> Shell<P> {
                 power.borrow_mut().touch_seen(answered, now);
             }
             power.borrow_mut().poll(now);
+            // Runs the card's stuck detector.
+            storage.state();
             #[cfg(feature = "link")]
             link.poll(&mut power.borrow_mut());
             #[cfg(feature = "power-test")]
@@ -772,6 +822,7 @@ impl<P: Sys> Shell<P> {
                 make_fault::<P, H>(
                     fault,
                     &mut power.borrow_mut(),
+                    &*storage,
                     #[cfg(feature = "link")]
                     record.boots,
                     #[cfg(feature = "link")]
@@ -782,6 +833,7 @@ impl<P: Sys> Shell<P> {
                 power.borrow_mut().set_radio(on);
             }
             if let Some((secs, word)) = requests.deep_sleep.take() {
+                quiesce::<P>(&*storage, "deep sleep");
                 // Returns only when the sleep is refused.
                 power.borrow_mut().deep_sleep(secs, word);
             }
@@ -826,6 +878,7 @@ impl<P: Sys> Shell<P> {
                     if back {
                         let (at, how) = woke.unwrap_or((now, "a request"));
                         power.restore(&alloc::format!("idle {}", applied.name()), at);
+                        storage.set_polling(true);
                         // After the screen is back: a line before it
                         // would add its console time to the wake.
                         log::info!(target: "power", "idle: a touch ended {}, seen by {how}", applied.name());
@@ -846,6 +899,9 @@ impl<P: Sys> Shell<P> {
                             log::info!(target: "power", "idle: screen off after {} s without a touch", config.off_after_s);
                             power.panel_sleep();
                             power.log_state("idle screen off");
+                            // No card traffic while the screen is off, so the
+                            // low state can sleep.
+                            storage.set_polling(false);
                         }
                         IdleState::Low => {
                             log::info!(target: "power", "idle: low state after {} s with the screen off", config.low_after_s);
