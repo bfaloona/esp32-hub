@@ -1,16 +1,14 @@
 //! The simulator's settings store: one text file on the Mac, one line per key
 //! (`namespace.key=type:value`, a blob in hex). Each change writes a
 //! temporary file and renames it. The file models no wear, no stall and no
-//! power loss. Secrets are plain text in the file: test values only.
+//! power loss. A secret would be plain text in the file: test values only.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use p4_hub_base::settings::{
-    Kind, KvError, KvStore, Secret, SecretError, SecretId, SecretStore, read_secret,
-};
+use p4_hub_base::settings::{Kind, KvError, KvStore};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Value {
@@ -182,40 +180,6 @@ impl KvStore for FileStore {
             .borrow_mut()
             .retain(|(namespace, _), _| namespace != self.namespace);
         self.file.save()
-    }
-}
-
-/// The simulator's secrets: read from and written to the file at once.
-pub struct FileSecrets {
-    store: RefCell<FileStore>,
-    readable: bool,
-}
-
-impl FileSecrets {
-    pub fn new(store: FileStore, readable: bool) -> Self {
-        FileSecrets {
-            store: RefCell::new(store),
-            readable,
-        }
-    }
-}
-
-impl SecretStore for FileSecrets {
-    fn get(&self, id: SecretId) -> Result<Option<Secret>, SecretError> {
-        if !self.readable {
-            return Err(SecretError::Unavailable);
-        }
-        read_secret(&*self.store.borrow(), id)
-    }
-
-    fn set(&self, id: SecretId, value: &Secret) -> Result<(), SecretError> {
-        if !self.readable {
-            return Err(SecretError::Unavailable);
-        }
-        self.store
-            .borrow_mut()
-            .set_str(id.key(), value.expose())
-            .map_err(|_| SecretError::NotSaved)
     }
 }
 

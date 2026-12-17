@@ -30,7 +30,7 @@ use crate::fonts::FontBlob;
 use crate::hal::{BootInfo, PowerHw, TouchSignal};
 use crate::idle::{Idle, IdleConfig, IdleState, TouchGate};
 use crate::power::{self, Power};
-use crate::settings::{Batch, SettingsApi, SettingsSink, SharedSettings, StoreParts};
+use crate::settings::{Batch, SettingsApi, SettingsSink, SharedSettings, StoreParts, WriteReport};
 use crate::storage::{QuiesceStep, Reply, Request, Storage, quiesce_step};
 
 // Draw buffer under test; set P4_DRAW_LINES and P4_DRAW_PSRAM=1 at build time to compare.
@@ -470,12 +470,10 @@ struct Stop {
 }
 
 impl Stop {
-    /// Send `batch`, wait up to `wait_ms` while feeding the watchdog, and read
-    /// the reports. False: a write did not finish in time.
-    /// Send `batch`, wait up to `wait_ms` for every write, and take the
-    /// reports. `Some(true)`: all writes finished and worked. `None`: not
-    /// finished in time.
-    fn send_and_wait<P: Sys>(&self, batch: Option<Batch>, wait_ms: u32) -> Option<bool> {
+    /// Send `batch`, wait up to `wait_ms` for every write while feeding the
+    /// watchdog, and take the reports. Returns whether every write finished
+    /// in time, and the reports merged.
+    fn send_and_wait<P: Sys>(&self, batch: Option<Batch>, wait_ms: u32) -> (bool, WriteReport) {
         let mut sink = self.sink.borrow_mut();
         if let Some(batch) = batch {
             sink.send(batch);
@@ -488,18 +486,28 @@ impl Stop {
                 break;
             }
         }
-        let mut ok = true;
+        let mut merged = WriteReport::default();
         while let Some(report) = sink.poll() {
-            ok &= report.ok();
             self.settings.inner.borrow_mut().report(&report);
+            merged.writes += report.writes;
+            merged.factory_reset |= report.factory_reset;
+            merged.failed.extend(report.failed);
         }
-        done.then_some(ok)
+        (done, merged)
+    }
+
+    /// Send every unsaved change without waiting; the main loop takes the
+    /// reports.
+    fn send_now(&self) {
+        if let Some(batch) = self.settings.inner.borrow_mut().take_all() {
+            self.sink.borrow_mut().send(batch);
+        }
     }
 
     /// Write every unsaved change now, and wait up to 1 s.
     fn flush<P: Sys>(&self, why: &str) {
         let batch = self.settings.inner.borrow_mut().take_all();
-        if self.send_and_wait::<P>(batch, 1000).is_none() {
+        if !self.send_and_wait::<P>(batch, 1000).0 {
             log::warn!(target: "settings", "writes before {why} not finished in 1 s");
         }
     }
@@ -525,9 +533,13 @@ impl Stop {
         }
         self.settings.inner.borrow_mut().discard();
         match self.send_and_wait::<P>(Some(Batch::factory_reset()), 2000) {
-            Some(true) => log::info!(target: "settings", "factory reset done, restarting"),
-            Some(false) => log::warn!(target: "settings", "factory reset failed, restarting"),
-            None => log::warn!(target: "settings", "factory reset not finished in 2 s, restarting"),
+            (true, report) if report.ok() => {
+                log::info!(target: "settings", "factory reset done, restarting")
+            }
+            (true, _) => log::warn!(target: "settings", "factory reset failed, restarting"),
+            (false, _) => {
+                log::warn!(target: "settings", "factory reset not finished in 2 s, restarting")
+            }
         }
         self.restart::<P>("factory reset")
     }
@@ -551,25 +563,9 @@ impl<P: Sys> crate::settings_test::Host for TestHost<'_, P> {
         self.secrets
     }
 
-    fn save_and_wait(&self) -> crate::settings::WriteReport {
+    fn save_and_wait(&self) -> WriteReport {
         let batch = self.stop.settings.inner.borrow_mut().take_all();
-        let mut sink = self.stop.sink.borrow_mut();
-        let mut report = crate::settings::WriteReport::default();
-        if let Some(batch) = batch {
-            sink.send(batch);
-            for _ in 0..20 {
-                P::feed_watchdog();
-                if sink.drain(100) {
-                    break;
-                }
-            }
-        }
-        while let Some(one) = sink.poll() {
-            self.stop.settings.inner.borrow_mut().report(&one);
-            report.writes += one.writes;
-            report.failed.extend(one.failed);
-        }
-        report
+        self.stop.send_and_wait::<P>(batch, 2000).1
     }
 
     fn factory_reset(&self) {
@@ -678,23 +674,8 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
 
     /// The times are held to the stored ranges, applied, and saved at once.
     fn set_idle_config(&self, config: IdleConfig) {
-        use crate::settings::Key;
-        let config = IdleConfig {
-            dim_after_s: Key::DimAfterS.limit(config.dim_after_s),
-            off_after_s: Key::OffAfterS.limit(config.off_after_s),
-            low_after_s: Key::LowAfterS.limit(config.low_after_s),
-            dim_percent: Key::DimPercent.limit(config.dim_percent),
-        };
+        let config = self.settings.set_idle_config(config);
         self.idle.borrow_mut().set_config(config);
-        for (key, value) in [
-            (Key::DimAfterS, config.dim_after_s),
-            (Key::OffAfterS, config.off_after_s),
-            (Key::LowAfterS, config.low_after_s),
-            (Key::DimPercent, config.dim_percent),
-        ] {
-            self.settings.set(key, value);
-        }
-        self.settings.save_now();
     }
 
     fn set_radio(&self, on: bool) {
@@ -1198,7 +1179,7 @@ impl<P: Sys> Shell<P> {
                             // No card traffic while the screen is off, so the
                             // low state can sleep.
                             storage.set_polling(false);
-                            stop.flush::<P>("screen off");
+                            stop.send_now();
                         }
                         IdleState::Low => {
                             log::info!(target: "power", "idle: low state after {} s with the screen off", config.low_after_s);

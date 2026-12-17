@@ -40,7 +40,7 @@ use lv_bevy_ecs::{
 mod card;
 mod settings_file;
 
-use settings_file::{FileSecrets, FileStore, SettingsFile};
+use settings_file::{FileStore, SettingsFile};
 
 const HOR_RES: usize = BOARD.panel.width as usize;
 const VER_RES: usize = BOARD.panel.height as usize;
@@ -57,8 +57,6 @@ struct SimBase {
     storage: LocalStorage<card::SimCard>,
     settings: SharedSettings,
     sink: RefCell<InlineSink<FileStore>>,
-    #[allow(dead_code)]
-    secrets: FileSecrets,
 }
 
 impl SimBase {
@@ -113,15 +111,7 @@ impl Base for SimBase {
     }
 
     fn set_idle_config(&self, config: IdleConfig) {
-        for (key, value) in [
-            (Key::DimAfterS, config.dim_after_s),
-            (Key::OffAfterS, config.off_after_s),
-            (Key::LowAfterS, config.low_after_s),
-            (Key::DimPercent, config.dim_percent),
-        ] {
-            self.settings.set(key, value);
-        }
-        self.settings.save_now();
+        self.settings.set_idle_config(config);
     }
 
     fn set_radio(&self, _on: bool) {}
@@ -247,16 +237,11 @@ fn main() {
     let file = SettingsFile::open(settings_path);
     let hub = FileStore::new(file.clone(), NS_SETTINGS);
     let settings = Settings::load(Some(&hub), StoreState::Good);
-    let readable = !settings.status().read_only;
     let base = Rc::new(SimBase {
         fonts: fonts(font_set),
         storage: LocalStorage::new(card::SimCard::new(card), false, now_us, Box::new(CardLog)),
         settings: SharedSettings::new(settings, now_us),
-        sink: RefCell::new(InlineSink::new(
-            hub,
-            FileStore::new(file.clone(), NS_SECRETS),
-        )),
-        secrets: FileSecrets::new(FileStore::new(file, NS_SECRETS), readable),
+        sink: RefCell::new(InlineSink::new(hub, FileStore::new(file, NS_SECRETS))),
     });
     let brightness = base.settings.inner.borrow().start_brightness(None);
     log::info!(target: "settings", "{}", base.settings.inner.borrow().start_line(brightness));

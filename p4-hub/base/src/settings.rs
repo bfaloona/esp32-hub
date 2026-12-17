@@ -370,6 +370,11 @@ pub trait SecretStore {
     fn set(&self, id: SecretId, value: &Secret) -> Result<(), SecretError>;
 }
 
+/// Both secrets, as a store holds them: an unreadable one is None.
+pub fn read_secrets(store: &dyn KvStore) -> [Option<Secret>; 2] {
+    SecretId::ALL.map(|id| read_secret(store, id).ok().flatten())
+}
+
 /// Read one secret with its type and length checked.
 pub fn read_secret<S: KvStore + ?Sized>(
     store: &S,
@@ -512,6 +517,14 @@ pub struct WriteReport {
 impl WriteReport {
     pub fn ok(&self) -> bool {
         self.failed.is_empty()
+    }
+
+    /// A report of one write that did not reach the store.
+    pub fn unavailable(key: &'static str) -> Self {
+        WriteReport {
+            failed: alloc::vec![(key, KvError::Unavailable)],
+            ..Default::default()
+        }
     }
 }
 
@@ -902,6 +915,18 @@ pub trait SettingsApi {
     /// change made with the screen on is otherwise written only when the
     /// screen goes off, before a sleep or before a restart. At most one
     /// write a second.
+    /// Store the four idle values, each held to its range, and save them at
+    /// once. Returns the values as stored.
+    fn set_idle_config(&self, config: IdleConfig) -> IdleConfig {
+        let config = IdleConfig {
+            dim_after_s: self.set(Key::DimAfterS, config.dim_after_s),
+            off_after_s: self.set(Key::OffAfterS, config.off_after_s),
+            low_after_s: self.set(Key::LowAfterS, config.low_after_s),
+            dim_percent: self.set(Key::DimPercent, config.dim_percent),
+        };
+        self.save_now();
+        config
+    }
     fn save_now(&self);
     fn status(&self) -> StoreStatus;
     /// The main loop erases the settings and the secrets, then restarts.
@@ -989,12 +1014,11 @@ pub struct LocalSecrets<S: KvStore> {
 impl<S: KvStore> LocalSecrets<S> {
     /// `readable` false: the store is from a newer firmware or absent.
     pub fn new(store: S, readable: bool) -> Self {
-        let mut ram: [Option<Secret>; 2] = [None, None];
-        if readable {
-            for id in SecretId::ALL {
-                ram[id.index()] = read_secret(&store, id).ok().flatten();
-            }
-        }
+        let ram = if readable {
+            read_secrets(&store)
+        } else {
+            [None, None]
+        };
         LocalSecrets {
             store: RefCell::new(store),
             ram: RefCell::new(ram),

@@ -21,7 +21,7 @@ use esp_idf_svc::sys::*;
 use p4_hub_base::settings::{
     Batch, Kind, KvError, KvStore, NS_CRASH, NS_SECRETS, NS_SETTINGS, NoSink, Secret, SecretError,
     SecretId, SecretStore, Settings, SettingsSink, StoreParts, StoreState, WriteReport,
-    read_secret,
+    read_secrets,
 };
 
 use super::{bringup::err_name, now_us, power};
@@ -44,7 +44,6 @@ pub struct NvsHome {
     loaded: AtomicBool,
     /// Set when the store holds a `schema` newer than this firmware's.
     newer_schema: AtomicBool,
-    secrets: OnceLock<Arc<EspSecrets>>,
 }
 
 static HOME: OnceLock<NvsHome> = OnceLock::new();
@@ -78,7 +77,6 @@ pub fn start(last_reset_abnormal: bool, boots: u32) -> &'static NvsHome {
         boots,
         loaded: AtomicBool::new(false),
         newer_schema: AtomicBool::new(false),
-        secrets: OnceLock::new(),
     })
 }
 
@@ -182,14 +180,6 @@ impl NvsHome {
             .flatten()
     }
 
-    /// The secrets, valid after `load_settings`.
-    #[allow(dead_code)]
-    pub fn secrets(&self) -> Option<Arc<dyn SecretStore + Send + Sync>> {
-        self.secrets
-            .get()
-            .map(|secrets| secrets.clone() as Arc<dyn SecretStore + Send + Sync>)
-    }
-
     /// Read the settings and the secrets once, start the writer, and clear
     /// the start guard. On the main task, once.
     pub fn load_settings(&self) -> StoreParts {
@@ -216,16 +206,10 @@ impl NvsHome {
         self.newer_schema
             .store(status.newer_schema(), Ordering::Relaxed);
         let readable = self.state.usable() && !status.read_only;
-        let mut ram: [Option<Secret>; 2] = [None, None];
-        if readable {
-            for id in SecretId::ALL {
-                let store: &dyn KvStore = match &hubsec {
-                    Some(hubsec) => hubsec,
-                    None => &empty,
-                };
-                ram[id as usize] = read_secret(store, id).ok().flatten();
-            }
-        }
+        let ram = match &hubsec {
+            Some(hubsec) if readable => read_secrets(hubsec),
+            _ => [None, None],
+        };
         drop((hub, hubsec));
         let ram = Arc::new(Mutex::new(ram));
         let writer = match self.part.clone().filter(|_| self.state.usable()) {
@@ -242,10 +226,9 @@ impl NvsHome {
         };
         let secrets = Arc::new(EspSecrets {
             ram,
-            jobs: Mutex::new(jobs),
+            jobs,
             readable,
         });
-        let _ = self.secrets.set(secrets.clone());
         self.loaded.store(true, Ordering::Relaxed);
         power::set_nvs_guard(0);
         StoreParts {
@@ -776,9 +759,7 @@ impl Writer {
 
     fn apply(&mut self, batch: Batch) -> WriteReport {
         if !batch.allowed(self.read_only) {
-            let mut report = WriteReport::default();
-            report.failed.push(("batch", KvError::Unavailable));
-            return report;
+            return WriteReport::unavailable("batch");
         }
         let factory_reset = batch.factory_reset;
         for (slot, namespace) in [(&mut self.hub, NS_SETTINGS), (&mut self.hubsec, NS_SECRETS)] {
@@ -788,11 +769,7 @@ impl Writer {
         }
         let report = match (&mut self.hub, &mut self.hubsec) {
             (Some(hub), Some(hubsec)) => batch.apply(hub, hubsec),
-            _ => {
-                let mut report = WriteReport::default();
-                report.failed.push(("namespace", KvError::Unavailable));
-                report
-            }
+            _ => WriteReport::unavailable("namespace"),
         };
         if factory_reset && report.ok() {
             log::info!(target: "settings", "factory reset: settings and secrets erased; writer least free {} bytes", least_free());
@@ -838,16 +815,11 @@ pub struct EspSink {
 }
 
 fn not_sent(batch: &Batch) -> WriteReport {
-    let mut report = WriteReport::default();
-    report.failed.push((
-        if batch.factory_reset {
-            NS_SETTINGS
-        } else {
-            "batch"
-        },
-        KvError::Unavailable,
-    ));
-    report
+    WriteReport::unavailable(if batch.factory_reset {
+        NS_SETTINGS
+    } else {
+        "batch"
+    })
 }
 
 impl SettingsSink for EspSink {
@@ -862,6 +834,9 @@ impl SettingsSink for EspSink {
     fn poll(&mut self) -> Option<WriteReport> {
         if let Some(report) = self.ready.pop_front() {
             return Some(report);
+        }
+        if self.waiting == 0 {
+            return None;
         }
         let report = self.done.try_recv().ok()?;
         self.waiting = self.waiting.saturating_sub(1);
@@ -903,7 +878,7 @@ impl SettingsSink for EspSink {
 /// The secrets: read once into RAM, written through the writer.
 pub struct EspSecrets {
     ram: Arc<Mutex<[Option<Secret>; 2]>>,
-    jobs: Mutex<Option<Sender<Job>>>,
+    jobs: Option<Sender<Job>>,
     /// False with no store or a store from a newer firmware.
     readable: bool,
 }
@@ -924,10 +899,10 @@ impl SecretStore for EspSecrets {
             return Err(SecretError::Unavailable);
         }
         let (reply, answer) = mpsc::channel();
-        let sent = self.jobs.lock().ok().and_then(|jobs| {
-            jobs.as_ref()
-                .map(|jobs| jobs.send(Job::Secret(Batch::secret(id, Some(value.clone())), reply)))
-        });
+        let sent = self
+            .jobs
+            .as_ref()
+            .map(|jobs| jobs.send(Job::Secret(Batch::secret(id, Some(value.clone())), reply)));
         if !matches!(sent, Some(Ok(()))) {
             return Err(SecretError::Unavailable);
         }
