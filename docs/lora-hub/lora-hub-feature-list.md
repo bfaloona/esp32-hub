@@ -1,0 +1,52 @@
+# LoRa Hub feature list
+
+Status: draft, 2026-12-17, for the owner's review. It covers PRJ-2 (the LoRa Hub) only. It takes the staged tables of [`../p4-hub-roadmap.md`](../p4-hub-roadmap.md) as its model.
+
+Scope (owner, 2026-12-16, in [`../projects.md`](../projects.md)): a firmware for a LoRa board that serves MeshCore messages as web pages over its own Wi-Fi hotspot, so phones can read messages and post them. No platform, no apps.
+
+## How to read the columns
+
+- **% complete** is for the Heltec V4 build (`board-heltec-v4`), on this scale: 0 not started; 25 a stub or a design; 50 built and tested on the Mac; 75 runs on the board; 100 proved on the board with a log line and, for a page, the owner's phone.
+- **Effort left** is in sessions (one Claude working session of a few hours). A figure with a source cites it. Every other figure is Claude's estimate [E].
+- **Strengths and weaknesses** cite their source: [M] seen on a board, on 2026-12-17 unless the cell gives another date, [R] read in source, [E] estimate. "meshcore-rs" means the pinned commit `2d79a81` of `cm4ker/meshcore-rs`, and "Heltec pin map" its file `firmware/models/heltec/shared/src/lib.rs`.
+
+## Built
+
+| ID | Feature | % complete | Effort left | Heltec V4 strengths | Heltec V4 weaknesses |
+|---|---|---|---|---|---|
+| LF-1 | Radio receive on the US preset | 100 | None | Received a public channel message in the log [M]. With the antenna on, it heard 44 mesh packets at -82 to -89 dBm in a few minutes [M]. The front end's low-noise amplifier stays bypassed, the meshcore-rs default [R]. | Only the V4.3 front end (KCT8103L) ran; the V4.2 path (GC1109) is in code but never ran [M]. |
+| LF-2 | Public channel decode, the message store and the copy check | 100 | None | Kept a message, then skipped a copy that came 1 hop later by another path [M]. | None found. |
+| LF-3 | Open Wi-Fi hotspot with DHCP | 100 | None | A phone joined and loaded pages [M]. | None found. |
+| LF-4 | Captive portal (the join page opens by itself) | 75 | Under 0.5 [E]: one phone check | Proved on the M2 with an Android phone on 2026-12-15 ([`lora-hub-path.md`](lora-hub-path.md)); the code is the same [R]. | The phone check on the Heltec opened the page address by hand; the redirect was not watched [M]. Not tested on any board: an iPhone. |
+| LF-5 | Phone pages: home, messages, status, debug | 75 | Under 0.5 [E]: one phone check | `/messages` showed the message on the owner's phone [M]. | Home, status and debug were not opened on the Heltec [M]. |
+| LF-6 | The Heltec V4 board build | 100 | None | Pins, the 1.8 V TCXO and the front end come from meshcore-rs's own Heltec V4 code [R]. `just ci` builds it [M]. 16 MB of flash [M], four times the M2's 4 MB. | `espflash monitor` does not connect to it; read the log with `stty` and `cat` (the board uses the chip's own USB) [M]. The same board is the second radio for tests, so it cannot be the hub and the sender at one time [M]. |
+
+## Not built
+
+| ID | Feature | % complete | Effort left | Heltec V4 strengths | Heltec V4 weaknesses |
+|---|---|---|---|---|---|
+| LF-7 | Post from a phone (the hub transmits) | 0 | 3 to 5 sessions plus 1 flash session on the meshcore-rs companion (SCOPE-B in `local/lora-hub-port-to-meshcore-rs-estimate.md`); less on other paths, see LQ-1 (StoopNet or the Rust hub) | StoopNet, the closest existing match (read and post in a browser, captive portal, send limits), has a Heltec V4 target only (`local/lora-hub-competition-2026-12-16.md`). The front end turns the radio's 10 dBm into about 22 dBm [R meshcore-rs]. | The hub's driver has no transmit function, and `firmware/src/fem.rs` sets receive only; transmit needs the front end's transmit switching [R]. A transmit with no antenna can damage the front end [E]. |
+| LF-8 | Send rules: post names and a rate limit | 25 | 0.5 to 1 [E], with LF-7 (post from a phone) | StoopNet has limits per user and per node [R competition file]. | None specific to the board. |
+| LF-9 | Hotspot password | 0 | 0.5 [E] | None specific to the board. | None specific to the board. The open network is the default (PD-8 in the two-board hub roadmap). |
+| LF-10 | Messages kept over a restart | 0 | 1 [E] | 16 MB of flash leaves room for a message file [M for the size]. | None found. |
+| LF-11 | Screen | 25 | 1 [E] | A 128 x 64 OLED with a working driver in meshcore-rs (`ssd1306` crate) [R]. The hub already makes the screen lines [R `crates/hub-logic`]. | The OLED needs its power pin (GPIO36 low) and a reset (GPIO21) [R Heltec pin map]. The M2 build draws on a different OLED (SH1106), so the screen code is per board [R `firmware/src/bin/main.rs`]. |
+| LF-12 | Battery reading | 25 | 0.5 [E] | A battery divider on GPIO1, switched by GPIO37, with meshcore-rs code for it [R]. | No battery was tried on this board [M]. |
+| LF-13 | A 24 hour run | 0 | 1 unattended run plus 0.5 [E] | The free heap held at 90,436 bytes over the minutes measured [M]. | The log needs the Mac awake and the port held by `cat` [M]. |
+| LF-14 | The M2 board build | 50 | 1 flash session [E] | Not about the Heltec. | Not about the Heltec. The M2 build of meshcore-rs has never run on the M2: the M2 did not show on USB on 2026-12-16 [M]. |
+
+Proposed by Claude, not asked for by the owner: LF-10 (messages kept over a restart), LF-11 (screen), LF-12 (battery reading) and LF-13 (a 24 hour run). LF-11 and LF-12 replace the stubs in `firmware/src/bin/main.rs`.
+
+## Out of scope or undecided
+
+| Item | State |
+|---|---|
+| Other channels than Public | The owner's first test message on 2026-12-17 went to a channel the hub has no key for, and the hub dropped it [M]. Whether the hub reads more channels is not decided. |
+| The survival pages (`/info`) and the board model in the simulator | Q-ARCH-2 in `local/lora-hub-architecture-review-2026-12-16.md`: remove them now, or leave them frozen. |
+
+## Questions for the owner
+
+| ID | Question |
+|---|---|
+| LQ-1 (StoopNet or the Rust hub) | Post from a phone through StoopNet (an existing project) or through this repo's Rust hub? StoopNet runs on the Heltec V4 today, so its test needs no M2 target. |
+| LQ-2 (target board) | Is the LoRa Hub's board the M2, the Heltec V4, or both? |
+| LQ-3 (rate limit) | Which rate limit comes before posting goes live? Post names are decided (`HubName: TypedName: text`, CF-3). |
