@@ -270,7 +270,7 @@ Inputs: F-13 to F-19, F-21 to F-23, F-30; `crates/hub-logic/src/pages.rs`; secti
 
 ### GRP-4: Survival content and the people who read it
 
-Inputs: F-24 to F-26a; `research/two-board-hub/RT-5-survival-content-integration.md` (decisions SC-1, SC-3, SC-5, SC-7); `research/two-board-hub/RT-7-apps-and-content-from-sd.md`; STD-27 to STD-30. Out of scope: UI string catalogs.
+Inputs: F-24 to F-26a; `research/two-board-hub/RT-5-survival-content-integration.md` (decisions SC-1, SC-3, SC-5, SC-7); `research/RT-7-apps-and-content-from-sd.md`; STD-27 to STD-30. Out of scope: UI string catalogs.
 
 | ID | Question | A good answer has |
 |---|---|---|

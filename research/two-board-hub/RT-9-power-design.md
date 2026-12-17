@@ -32,7 +32,7 @@ The answer decides the battery, the charger hardware, and how much power-state l
 ## Facts so far
 
 - The core board (ThinkNode M2) has one battery connector and charges at 1 A over USB-C (Elecrow wiki). At 1 A, 10,000 mAh takes about 10 hours.
-- The M2 datasheet block diagram shows an IP2301 charger chip, 1 A from USB (block diagram only, not confirmed on the board; `POC-1b-m2-pins-and-radio-preset.md`). Whether the M2 has a power path is not stated.
+- The M2 datasheet block diagram shows an IP2301 charger chip, 1 A from USB (block diagram only, not confirmed on the board; `../lora-hub/POC-1b-m2-pins-and-radio-preset.md`). Whether the M2 has a power path is not stated.
 - Elecrow's wiki gives 136 mA for the M2 with the screen off. That is about 73 hours on 10,000 mAh. Not measured by us.
 - The display board (CrowPanel Advanced 7") has its own battery connector and charging circuit. Its current draw is not known yet.
 - Many consumer USB power banks switch off at low current draw. Core mode may fall under that limit.

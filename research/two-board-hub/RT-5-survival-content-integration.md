@@ -16,7 +16,7 @@ No research topic has studied survival content itself: which subjects, which sou
 | File | What it covers | What it does not cover |
 |---|---|---|
 | `research/topics.md`, RT-5 row | The core features CF-1 to CF-7. It records that the content source is open. | No RT-5 research file existed before this one. |
-| `research/two-board-hub/RT-7-apps-and-content-from-sd.md` | Storage formats, the SD card, ZIM on a chip, the serial link speed, options OPT-1 to OPT-7. | Content subjects, sources, licenses, accuracy. |
+| `research/RT-7-apps-and-content-from-sd.md` | Storage formats, the SD card, ZIM on a chip, the serial link speed, options OPT-1 to OPT-7. | Content subjects, sources, licenses, accuracy. |
 | `docs/two-board-hub/two-board-hub-architecture.md` | "Offline content format and source (RT-5): TBD (Brandon to fill)". | |
 | `docs/two-board-hub/two-board-hub-user-manual.md` | The pages are placeholders. "The content of each page" and "How the owner changes the pages" are TBD. | |
 
@@ -284,4 +284,4 @@ All accessed 2026-12-13. This review opened each page in the table. Facts that c
 | S-9 | https://www.cdc.gov/other/agencymaterials.html | CDC public domain statement, conditions and exceptions |
 | S-10 | https://github.com/everyday3d/esp32-cyd-survival-wiki (README) | The sibling project: FM 21-76, the Thai edition, "Save to My Phone", the notice |
 
-Project files used: `research/topics.md`, `research/two-board-hub/RT-7-apps-and-content-from-sd.md`, `research/two-board-hub/RT-9-battery-options.md`, `docs/two-board-hub/two-board-hub-architecture.md`, `docs/two-board-hub/two-board-hub-user-manual.md`, `docs/development.md`, `crates/hub-logic/src/pages.rs`, `crates/hub-logic/src/meshcore.rs`, `crates/hub-logic/content/`.
+Project files used: `research/topics.md`, `research/RT-7-apps-and-content-from-sd.md`, `research/two-board-hub/RT-9-battery-options.md`, `docs/two-board-hub/two-board-hub-architecture.md`, `docs/two-board-hub/two-board-hub-user-manual.md`, `docs/development.md`, `crates/hub-logic/src/pages.rs`, `crates/hub-logic/src/meshcore.rs`, `crates/hub-logic/content/`.

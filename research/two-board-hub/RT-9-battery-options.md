@@ -10,7 +10,7 @@ Numbers marked "estimate" are our arithmetic, not measurements. Nothing here is 
 | Fact | Source |
 |---|---|
 | ThinkNode M2: 1000 mAh cell, Type-C port rated 5 V / 1 A, charges the cell at 1 A. | https://elecrow.com/download/product/CIL13002M/ThinkNode-M2_User_Manual.pdf , https://www.elecrow.com/download/product/CIL13002M/ThinkNode_M2_Meshtastic_Signal_Transceiver_DataSheet.pdf |
-| ThinkNode M2: the datasheet block diagram shows an IP2301 charger chip, 1 A from USB (block diagram only, not confirmed on the board; `POC-1b-m2-pins-and-radio-preset.md`). Whether the board has a power path (load fed from USB while the cell charges) is not stated in the manual or datasheet found. | Same as above |
+| ThinkNode M2: the datasheet block diagram shows an IP2301 charger chip, 1 A from USB (block diagram only, not confirmed on the board; `../lora-hub/POC-1b-m2-pins-and-radio-preset.md`). Whether the board has a power path (load fed from USB while the cell charges) is not stated in the manual or datasheet found. | Same as above |
 | CrowPanel Advanced 7": BAT port is PH2.0-2P, "with battery charging circuit", 3.7 to 4.2 V, "Maximum input current: 430mA". The charger chip is not named. | https://www.elecrow.com/wiki/CrowPanel_Advanced_7inch_ESP32-P4_HMI_AI_Display_1024x600_IPS_Touch_Screen_with_WiFi6_Compatible_with_ArduinoLVGL.html |
 | CrowPanel Advanced 7": UART3-IN port takes 5 V ± 5 % (5.5 V max), 2 A max. "If the program utilizes screen functions, power consumption will reach 8-10 watts." | Same as above |
 | CrowPanel Advanced 7": powered at 5 V 2 A through USB-C or the UART terminal, with a charge LED. | https://www.cnx-software.com/2025/12/23/crowpanel-advanced-7inch-review-part-1-esp32-p4-hmi-ai-display-hands-on-with-lvgl-factory-firmware/ |
@@ -129,7 +129,7 @@ PWR-3 with small-battery option a1 fits best. It has one main pack, one charger 
 | Check | Why |
 |---|---|
 | Does the M2 have a power path? | Option a1 depends on it. |
-| What does the CrowPanel 430 mA figure mean? | Decides whether any design can feed the display from a cell on its BAT port. Answered 2026-12-15 in `RT-17-display-board-power.md` (display board power): it is the TP4059 charge current, set by a 2 kΩ PROG resistor. On a cell, the board runs at the cell voltage through a P-FET. |
+| What does the CrowPanel 430 mA figure mean? | Decides whether any design can feed the display from a cell on its BAT port. Answered 2026-12-15 in `../RT-17-display-board-power.md` (display board power): it is the TP4059 charge current, set by a 2 kΩ PROG resistor. On a cell, the board runs at the cell voltage through a P-FET. |
 | What is the core board's lowest average draw? | Decides whether a power-bank style board turns off its 5 V output in core mode. |
 
 ## Model (B) survey (2026-12-13)
