@@ -8,6 +8,8 @@
 //!   methods.
 //! - The TCXO voltage is a setting ([`Sx1262::with_tcxo_voltage`]). The original always sets
 //!   1.8 V; the ThinkNode M2 needs 3.3 V.
+//! - A header error raises DIO1, and `read_rx` clears only the flags it read. The original
+//!   clears a header error in its listen-before-talk check, which the hub does not have.
 //!
 //! Minimal SX1262 LoRa driver: exactly what MeshCore needs, configured like upstream's
 //! `CustomSX1262::std_init()` (RadioLib) for the Heltec V4.
@@ -460,7 +462,9 @@ impl<SPI: SpiBus, OUT: OutputPin, IN: InputPin, IRQ: IrqPin> Sx1262<SPI, OUT, IN
                 | IRQ_HEADER_VALID
                 | IRQ_PREAMBLE_DETECTED
                 | IRQ_SYNC_WORD_VALID,
-            IRQ_RX_DONE | IRQ_TIMEOUT,
+            // A header error must wake the reader too: left set, it would mark the next good
+            // frame as damaged.
+            IRQ_RX_DONE | IRQ_TIMEOUT | IRQ_HEADER_ERR,
         )?;
         self.clear_irq(IRQ_ALL)?;
         self.set_packet_params(255)?;
@@ -470,7 +474,8 @@ impl<SPI: SpiBus, OUT: OutputPin, IN: InputPin, IRQ: IrqPin> Sx1262<SPI, OUT, IN
     /// Read whatever completed (call after DIO1 went high). The radio stays in RX.
     pub fn read_rx(&mut self) -> Result<RxEvent, Error> {
         let irq = self.irq_status()?;
-        self.clear_irq(IRQ_ALL)?;
+        // Clear only the flags read here: a packet that completes meanwhile raises its own.
+        self.clear_irq(irq)?;
         if irq & IRQ_RX_DONE == 0 {
             if irq & IRQ_TIMEOUT != 0 {
                 self.start_rx()?;

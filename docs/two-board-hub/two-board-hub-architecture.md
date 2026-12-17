@@ -198,6 +198,7 @@ sequenceDiagram
 A packet that the hub does not keep ends at the parser. The hub logs why:
 
 - The packet is cut short.
+- The packet is longer than MeshCore allows.
 - It is for a channel the hub has no key for.
 - Its check code does not match.
 - Its encrypted part has the wrong length.

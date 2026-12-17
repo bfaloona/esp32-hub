@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_long_advert_name_is_kept_within_the_name_cap() {
-        assert!(advert_name(&[0xff; 31]).len() <= MAX_NAME_BYTES);
+        assert!(advert_name(&[0xff; 50]).len() <= MAX_NAME_BYTES);
     }
 
     #[test]
