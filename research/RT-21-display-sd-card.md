@@ -9,7 +9,7 @@ Can the display firmware use the SD card on SDMMC slot 0 while the radio link us
 ## Short answer
 
 - The card works on slot 0 at 1 bit and 20 MHz while the radio link runs on slot 1. A card mount takes 41 to 49 ms, or 202 ms on the first mount after a power-on. 72 mounts during 80 Wi-Fi scans had no failure.
-- esp-hosted 2.12.3 takes the whole SD controller down when it stops. So the card must unmount before every radio stop. The firmware's radio stop unmounts the card first and mounts it again after. It refuses to stop while the card still holds slot 0.
+- esp-hosted 2.12.3 takes the whole SD controller down when it stops. The firmware's radio stop unmounts the card first and mounts it again after. It refuses to stop while the card still holds slot 0.
 - Reads run at 362 to 793 KB/s and writes at 101 to 124 KB/s. A mount costs 0 to 2 KB of internal RAM.
 - With no card, the board starts, draws its first frame and logs `card: state absent`. A card with no file system gives `card: state unreadable (no FAT file system)`, and the firmware does not format it.
 - Long file names in UTF-8 work: Cyrillic, Japanese, an emoji and a 240-byte name list back with the same bytes. A 258-byte name is refused.
@@ -50,7 +50,7 @@ In every proof run, the touch controller starts as before (its interrupt line is
 - `base/src/storage.rs`: the storage service. It defines the trait `Storage` that apps use, with no call that waits, and the trait `CardHw` for the card itself. `Worker` runs the requests, `Queue` holds them and finds a stuck request, and `LocalStorage` runs both in one thread for the simulator and the tests. 41 host tests cover it.
 - The safe write: the data goes to `NAME.p4new` and is synced. Then the old file becomes `NAME.p4old`, the new file becomes `NAME`, and the old one is removed. At mount, and before the first use of a path, the service cleans up a leftover `.p4new` or `.p4old`.
 - `platform/storage.rs`: the real card, through ESP-IDF's FAT mount and `std::fs`. It runs on its own task: 12 KB stack in internal RAM, priority 1, core 1.
-- The shell: a safe boot mounts the card only after the healthy run of 30 s. The card's removal check stops while the screen is off, and its task then sleeps until a request comes. The power layer unmounts the card on every path into a deep sleep, the link's `SLEEP DEEP` included, once the sleep is sure to start. A planned restart unmounts it too.
+- The shell: a safe boot mounts the card only after the healthy run of 30 s. The card's removal check stops while the screen is off, and its task then sleeps until a request comes. The power layer unmounts the card on every path into a deep sleep, the `SLEEP DEEP` command of the link to the LoRa Hub included, once the sleep is sure to start. A planned restart unmounts it too.
 - `sdkconfig.defaults`: long file names, up to 255 bytes, UTF-8, with the name buffer on the heap. FatFs's file lock is on for 4 files, so a job cannot rename or remove a file that it still has open.
 - The simulator: `--card DIR` uses a folder as the card.
 
