@@ -139,7 +139,19 @@ The chip does sleep; the table's figure is wrong. A diagnostic build on 2026-12-
 
 The likely mechanism, from the ESP-IDF v5.5.2 source (`components/esp_pm/pm_locks.c`, `pm_impl.c`): core 0 holds the mode switch lock for the whole light sleep. An interrupt on core 1 that lands between that lock and the stall of core 1 takes core 1's lock, reads the time, and then waits for the switch lock through the sleep. The table then books the whole sleep as full clock time held by core 1. The table's sleep row is time with no lock held, not time asleep.
 
-Still open: the firmware's `power: low state for N ms` line reads this table, so it under-reports the sleep. A tick count, or the slept time summed from ESP-IDF's light sleep callbacks (`CONFIG_PM_LIGHT_SLEEP_CALLBACKS`), would give a true figure. Not measured: the current (ME-1, current per state).
+Fixed in the firmware on 2026-12-16: the `power: low state for N ms` line no longer reads the table's times. It sums each sleep's own length from ESP-IDF's light sleep exit callback (`CONFIG_PM_LIGHT_SLEEP_CALLBACKS`) and takes only the two sleep counts from the table. The awake time is the rest of the low state, so the line no longer splits it by clock. In the case above, the new sum gave 11,958 ms asleep in a 12,081 ms low state, in 48 sleeps, in each of 2 boots. The power test's step 10 now reads:
+
+```
+power: low state for 6556 ms: asleep 6531 ms (27 sleeps, 0 refused), awake 24 ms; sleep off: ESP_OK
+```
+
+The callback cannot tell a refused sleep from a short one, and each refused call adds about 2 ms. So once a sleep is refused, the line names the time "in the sleep call" and gives no awake time, as in step 12:
+
+```
+power: low state for 5982 ms: 3914 ms in the sleep call, refused attempts included (0 sleeps, 1872 refused); sleep off: ESP_OK
+```
+
+Not measured: the current (ME-1, current per state).
 
 ### Proofs and their strength
 
@@ -149,8 +161,8 @@ Still open: the firmware's `power: low state for N ms` line reads this table, so
 | The normal build dims, turns the screen off and enters the low state by itself | The three `idle:` lines at the three times, with nobody at the board | Strong that the firmware acts; the glass was not seen (ME-7, look at the screen) |
 | The screen comes back from screen off | The return line after a stand-in touch, 172 ms | Medium: see "What the stand-in for a touch skips" |
 | The screen comes back from the low state | The return line after a stand-in touch, 213 ms | Medium, for the same reason |
-| The chip sleeps in the low state | The profiling counters: 6534 of 6556 ms in the sleep mode, 27 sleeps, 0 refused | Strong that the chip entered light sleep; the current is not measured (ME-1, current per state) |
-| The clock is at 40 MHz between the sleeps | The counters put the awake time at the idle clock (4 ms) and at the full clock (16 ms) | Medium: a counter, not a clock reading |
+| The chip sleeps in the low state | The profiling counters: 6534 of 6556 ms in the sleep mode, 27 sleeps, 0 refused. Since the fix, the summed sleep lengths: 6531 of 6556 ms asleep. In the normal build, a tick count: 221 tick interrupts per core in 12.07 s | Strong that the chip entered light sleep; the current is not measured (ME-1, current per state) |
+| The clock is at 40 MHz between the sleeps | The counters put the awake time at the idle clock (4 ms) and at the full clock (16 ms) | Medium: a counter, not a clock reading. The line no longer gives this split (see "What the stand-in for a touch skips") |
 | The level on the touch line reaches the wake logic | Step 12: 0 sleeps, 1872 refused with the wake level at rest | Strong for the pin; says nothing about the controller |
 | A finger wakes the board with the screen off | The `idle: a touch ended ...` line with a finger on the screen, 2026-12-16 | Strong for screen off and for the low state. That the chip was asleep at the touch is likely, not measured in that run (see "What the stand-in for a touch skips") |
 | The radio chip is off from boot | The parts list in each state line (`c6_off: true`); the enable pin read back low in the radio test | Weak: a pin level. The current is ME-1 (current per state) and ME-2 (deep sleep C6 check). |
