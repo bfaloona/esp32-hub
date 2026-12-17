@@ -47,7 +47,7 @@ Each figure below is from three runs of one image, unless its row or note gives 
 | TrueType page, mixed scripts (Hebrew and emoji lines) | 69.3 ms | 81.2 ms | 70 | 350, 151 ms |
 | TrueType page, mixed scripts, font set with every script | 73.8 ms | 88.7 ms | 66 | 330, 142 ms |
 
-- The TrueType frame got slower during each run: 60.8, 67.1, 72.9 and 76.5 ms in the four full seconds of one run. The bitmap frame stays level. A likely cause is the kerning cache, which holds 256 letter pairs: the run without kerning is level.
+- The TrueType frame got slower during each run: 60.8, 67.1, 72.9 and 76.5 ms in the four full seconds of one run. The bitmap frame stays level, and so does the run without kerning. A larger kerning cache does not change it (see "Trial K").
 - The mixed-scripts run with every script adds Arabic, Devanagari and Chinese lines. It was run once, not three times.
 
 ### The first show of the TrueType page
@@ -74,7 +74,7 @@ LVGL's own profiler cannot give the split, and timers inside LVGL would be a lib
 | Bidirectional text off (`LV_USE_BIDI 0`) | 41.8 ms | 65.7 ms | The bidi work costs 2.8 ms a frame on a text with no right-to-left letters | The cost on a text that has them |
 | One paragraph of 196 KB (one label) | 45.6 ms, longest 52.2 | Not run | The count of labels does not matter: one long label is 1.0 ms slower than 100 short ones | |
 | A short page (8 paragraphs) | 43.4 ms | 66.8 ms | The length of the text costs 1.2 to 1.7 ms a frame. The time goes to what is on the screen | |
-| Kerning off | Does not apply | 48.5 ms, longest 54.8 | Kerning costs 20.0 ms a frame. Without it, the TrueType font costs 3.9 ms more than the bitmap font | Whether a larger kerning cache would give the same gain with kerning on |
+| Kerning off | Does not apply | 48.5 ms, longest 54.8 | Kerning costs 20.0 ms a frame. Without it, the TrueType font costs 3.9 ms more than the bitmap font | Which part of the kerning work costs it. A larger kerning cache does not win it back (see "Trial K") |
 
 The firmware's own timers (in the `frame-test` build) add figures for the Read page's run:
 
@@ -171,11 +171,28 @@ A second power test run on the same code, after the review fixes of the frame te
 
 Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redraw part of each line grew by the same 2 to 3 ms. A likely cause: the power test build includes the frame test, and its screen now has a fourth page button to draw. The normal build has three buttons, and its wake times were not measured again.
 
+## Trial K: a larger kerning cache (2026-12-16)
+
+R1-4 (two cheap text speed trials), trial K. The setting is `LV_TINY_TTF_CACHE_KERNING_CNT` in `lv_conf.h`, the count of letter pairs that each TrueType font keeps. Each run is the `ttf` run of the `frame-test` build, three boots after the flash boot. Logs: `local/p4-hub-stage-1/r14/` (not in git).
+
+| Kerning pairs | Render time, average | Longest | Frames in 5 s | Layout of the page | Internal free after the TrueType page | The four full seconds of the scroll |
+|---|---|---|---|---|---|---|
+| 256 (today; baseline on this branch, `base-ttf`) | 68.3 ms | 78.4 to 78.6 ms | 71 | 8745 ms in refreshes, 2688 ms of it drawing | 208 KB | 60.6, 67.0, 72.8, 76.3 ms |
+| 1024 (`k1024`) | 68.3 ms | 78.4 to 78.5 ms | 71 | 8745 ms, 2688 ms | 208 KB | 60.6, 67.0, 72.8, 76.3 ms |
+| 4096 (`k4096`) | 68.0 ms | 78.1 to 78.2 ms | 72 | 8700 ms, 2670 ms | 208 KB | 60.3, 66.6, 72.4, 75.9 ms |
+
+The Read page's baseline on this branch (`base-read`): 44.5 ms, longest 49.0 to 49.1 ms, 108 frames.
+
+- The new count reached the build: the compiled Tiny TTF code passes 1024 to the cache's create call.
+- Free internal RAM did not move. LVGL's memory comes from the same heap here, and each cache entry is allocated when it is first used. So the cache likely never holds more than 256 pairs in this run, and its size is not what slows the frame.
+- Kept: 256. The gain is 0.3 ms at most, far from the 5 ms the keep rule asks for.
+- Trial D (a second LVGL draw unit, RN-5, second core idle) is not part of stage 1. The owner moved it to the later render tuning goal on 2026-12-16.
+
 ## What this means for a reader view
 
 - **The budget.** The refresh period is 33 ms. A full text area of 984 by 440 px in 24 px letters costs 45 ms with a bitmap font, so a fast scroll runs at about 21 frames a second. Everything but the letters costs 7 ms.
 - **The letters cost the most.** They are 84 % of the bitmap frame. A view is faster when it draws fewer letters for each frame: a smaller text area, larger letters, or a scroll that moves less of the screen. The length of the whole text costs almost nothing.
-- **TrueType is close to the bitmap font without kerning, and far from it with kerning.** The TrueType frame takes 48.5 ms without kerning, 3.9 ms more than the bitmap font, and 68.5 ms with it. A reader view should start without kerning, or with a kerning cache sized for its text, and measure again.
+- **TrueType is close to the bitmap font without kerning, and far from it with kerning.** The TrueType frame takes 48.5 ms without kerning, 3.9 ms more than the bitmap font, and 68.5 ms with it. A reader view should start without kerning. A larger kerning cache does not help (see "Trial K").
 - **Lay the text out in parts.** A 196 KB text takes 3 to 6 s to lay out with a TrueType font. A view that gives LVGL the whole text at once blocks the screen for that time, and past 5 s the watchdog resets the board. A view should add text in steps, or only the part near the screen.
 - **One label or many makes little difference.** One long label is 1.0 ms slower than 100 short ones. Paragraph labels are fine.
 - **The draw buffer.** Each chunk costs about 3 ms. A text area whose height is a multiple of the buffer's lines wastes none.
@@ -184,7 +201,7 @@ Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redr
 
 ## What stays open
 
-- OPEN-1: the TrueType frame gets slower during a scroll (61 to 77 ms in 5 s). The kerning cache is the likely cause. A run with a larger cache would show it.
+- OPEN-1: the TrueType frame gets slower during a scroll (61 to 77 ms in 5 s). The size of the kerning cache is not the cause: at 1024 and 4096 pairs the slowdown is the same (see "Trial K"). The run without kerning is level, so the cost is still in the kerning work, likely the lookup of each pair. Timers inside Tiny TTF would show it (a library patch, so a later goal).
 - OPEN-2: which part of the letter work costs most (line breaks, glyph lookup, blending). It needs timers inside LVGL.
 - OPEN-3: a finger drag on the TrueType page. The scripted drag does not show how the scroll feels at 14 frames a second.
 - OPEN-4: the touch read period with a finger, and the wake count of the idle loop at each period.
