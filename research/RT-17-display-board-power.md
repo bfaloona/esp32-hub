@@ -131,7 +131,17 @@ A finger proved touch wake on 2026-12-16 (ME-9, finger wake with the screen off)
 - From the low state: `idle: a touch ended low, seen by the interrupt line`, and the screen was drawn 180 ms after the wake.
 - From screen off: `idle: a touch ended screen off, seen by the interrupt line`, and the screen was drawn 139 ms after the wake.
 
-So the GT911 finds a finger with the screen off and moves its line, and the line ends both states. The pin as a wake source of a sleeping chip is likely proved by the finger as well: the next finding shows the normal build's low state does sleep. No tick count was taken in the finger run itself.
+So the GT911 finds a finger with the screen off and moves its line, and the line ends both states. A second finger run on 2026-12-16 proves the pin as a wake source of a sleeping chip. It used the fixed low-state line (see the next finding) and a build with the idle times cut to 5, 10 and 3 s; the code of the low state is the normal build's. Three touches ended the low state, each with the chip asleep and no sleep refused:
+
+| Touch | Low state | Asleep | Sleeps | Screen drawn after the wake |
+|---|---|---|---|---|
+| 1 | 22,476 ms | 22,397 ms | 90 | 180 ms |
+| 2 | 1,048 ms | 1,043 ms | 5 | 179 ms |
+| 3 | 1,387 ms | 1,381 ms | 6 | 179 ms |
+
+A fourth touch, before the low state began, ended screen off in 139 ms.
+
+The 180 ms after a finger against 213 ms after the power test's stand-in is likely the redraw: the video chain came up in 155 to 157 ms in both, and the redraw took 21 ms after a finger and 53 ms in the power test. Why the power test's redraw is slower was not looked into.
 
 Finding from the same run, and its likely cause: the normal build's low state seemed to hardly sleep. In 32.5 s ESP-IDF's mode table put 0.76 s in the sleep mode (130 sleeps of about 6 ms) and 31.7 s at the full clock, while the power test's step 10 sleeps for all but 20 ms. The table also showed the lock of core 1 held for the whole time while core 1 ran only its idle task.
 
@@ -164,7 +174,7 @@ Not measured: the current (ME-1, current per state).
 | The chip sleeps in the low state | The profiling counters: 6534 of 6556 ms in the sleep mode, 27 sleeps, 0 refused. Since the fix, the summed sleep lengths: 6531 of 6556 ms asleep. In the normal build, a tick count: 221 tick interrupts per core in 12.07 s | Strong that the chip entered light sleep; the current is not measured (ME-1, current per state) |
 | The clock is at 40 MHz between the sleeps | The counters put the awake time at the idle clock (4 ms) and at the full clock (16 ms) | Medium: a counter, not a clock reading. The line no longer gives this split (see "What the stand-in for a touch skips") |
 | The level on the touch line reaches the wake logic | Step 12: 0 sleeps, 1872 refused with the wake level at rest | Strong for the pin; says nothing about the controller |
-| A finger wakes the board with the screen off | The `idle: a touch ended ...` line with a finger on the screen, 2026-12-16 | Strong for screen off and for the low state. That the chip was asleep at the touch is likely, not measured in that run (see "What the stand-in for a touch skips") |
+| A finger wakes the board with the screen off | The `idle: a touch ended ...` line with a finger on the screen, 2026-12-16 | Strong for screen off and for the low state; in the second run the low-state line shows the chip asleep before each touch (see "What the stand-in for a touch skips") |
 | The radio chip is off from boot | The parts list in each state line (`c6_off: true`); the enable pin read back low in the radio test | Weak: a pin level. The current is ME-1 (current per state) and ME-2 (deep sleep C6 check). |
 | The low state keeps the clock with the radio chip on | Step 11: the state line `low (clock kept, no sleep)` | Medium: the line reports what the base chose; no esp-hosted link was up in that build |
 | A deep sleep keeps the brightness | The line `deep sleep kept: brightness 40` on the wake boot | Strong |
@@ -498,7 +508,6 @@ The firmware now turns off that log target (`esp_log_level_set` in `main.rs`). T
 - That the CPU runs at 40 MHz while idle. The log shows the PM configuration (360 MHz max, 40 MHz min) and a lock list where no driver lock is held; any log line itself runs at 360 MHz.
 - Wake by GPIO9 and by a UART1 byte. Both were armed and accepted, but only the timer woke the board: nothing is wired to J2 or J11.
 - That the C6 stays off during deep sleep (see Q4, control from the core board).
-- That a finger wakes a chip that sleeps. A finger woke the board from the low state on 2026-12-16, and a later tick count shows that low state sleeps, but no tick count was taken in the finger run: see "What the stand-in for a touch skips".
 - That the current drops in the low state. The counters prove the chip slept, not what the board draws.
 - That the radio chip is off. The log has a pin level only.
 - That `SLEEP LIGHT` and `SLEEP DEEP` work over the link. The power test called the same sleep functions on a timer; the self-test sent no sleep command. Also, the firmware sends `OK SLEEP` before it sleeps, so a light sleep that the chip refuses still answers `OK SLEEP` (the refusal shows only in the P4's own log). Update 2026-12-16 (RT-18, display firmware fault recovery): both commands ran through the link's command handler on the board, and after such a refusal the screen now comes back on. No command has yet come over the wire from a second board.
