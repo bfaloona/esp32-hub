@@ -477,16 +477,12 @@ mod service {
             pin_to_core: 1,
             stack_alloc_caps: MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
         };
-        let mut old: esp_pthread_cfg_t = unsafe { core::mem::zeroed() };
-        unsafe {
-            esp_pthread_get_cfg(&mut old);
-            esp_pthread_set_cfg(&cfg);
-        }
-        let spawned = std::thread::Builder::new()
-            .name("storage".into())
-            .stack_size(JOB_STACK_BYTES)
-            .spawn(move || run(&shared, safe_boot));
-        unsafe { esp_pthread_set_cfg(&old) };
+        let spawned = crate::platform::nvs::with_pthread_cfg(&cfg, || {
+            std::thread::Builder::new()
+                .name("storage".into())
+                .stack_size(JOB_STACK_BYTES)
+                .spawn(move || run(&shared, safe_boot))
+        });
         if spawned.is_err() {
             log::error!(target: "card", "no storage task: the card stays off");
         }
