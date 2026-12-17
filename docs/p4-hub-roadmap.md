@@ -22,14 +22,14 @@ The roadmap has no dates. The detail goes down from stage to stage: stage 1 list
 
 Each item is built or measured in part. None needs a new design.
 
-| ID | Item | What is left | Done when |
-|---|---|---|---|
-| R1-1 | Board checks of the render baseline | Three deferred board steps: the review fixes in the frame test code, the normal build's first frame with one power test run, and the normal build flashed back | RT-20 (display firmware render and touch baseline) holds the results, and the board runs the normal build |
-| R1-2 | The owner's two bench checks | A finger wakes the dark screen. A phone sees the test hotspot and the BLE test name. | The results are in RT-17 (display board power) and RT-3 (Rust on the ESP32-P4) |
-| R1-3 | Memory with everything on | Internal RAM was measured with every page shown (180 KB free) and with both radios up (159 KB free), never both together | One run with every page and both radios: free internal RAM and the largest free block are on record |
-| R1-4 | Two cheap text speed trials | A larger kerning cache (a setting). One timed trial of a second LVGL draw unit, which needs LVGL's OS mode: moved by the owner on 2026-12-16 to the later render tuning goal. | Each trial has its frame time beside the baseline, kept or reverted |
-| R1-5 | Recovery's open items | A pause between resets, so a dead panel does not loop fast. A time limit on the touch controller's bus, for the wake from deep sleep that hung once in nine. | The fault tests for both pass on the board |
-| R1-6 | A long run | No run so far is longer than minutes | The normal build runs 24 hours with its idle cycle and a wake each hour, and the log shows no reset |
+| ID | Item | What is left | Done when | Status |
+|---|---|---|---|---|
+| R1-1 | Board checks of the render baseline | Three deferred board steps: the review fixes in the frame test code, the normal build's first frame with one power test run, and the normal build flashed back | RT-20 (display firmware render and touch baseline) holds the results, and the board runs the normal build | Done 2026-12-16: results in RT-20; the board runs the normal build |
+| R1-2 | The owner's two bench checks | A finger wakes the dark screen. A phone sees the test hotspot and the BLE test name. | The results are in RT-17 (display board power) and RT-3 (Rust on the ESP32-P4) | Done 2026-12-16: the finger wake in RT-17, both radio names seen on a phone in RT-3 |
+| R1-3 | Memory with everything on | Internal RAM was measured with every page shown (180 KB free) and with both radios up (159 KB free), never both together | One run with every page and both radios: free internal RAM and the largest free block are on record | Done 2026-12-16: 68 KB free and a largest block of 31 KB with the default fonts (RT-3 section 8, RT-20) |
+| R1-4 | Two cheap text speed trials | A larger kerning cache (a setting). One timed trial of a second LVGL draw unit, which needs LVGL's OS mode: moved by the owner on 2026-12-16 to the later render tuning goal. | Each trial has its frame time beside the baseline, kept or reverted | Done 2026-12-16 for the kerning cache: no gain, reverted to 256 (RT-20 trial K). The draw unit trial moved |
+| R1-5 | Recovery's open items | A pause between resets, so a dead panel does not loop fast. A time limit on the touch controller's bus, for the wake from deep sleep that hung once in nine. | The fault tests for both pass on the board | Done 2026-12-16: `panel-dead`, `touch-hang` and `deep-loop` pass (RT-18) |
+| R1-6 | A long run | No run so far is longer than minutes | The normal build runs 24 hours with its idle cycle and a wake each hour, and the log shows no reset | |
 
 ### Hardware checks taken out of stage 1
 
