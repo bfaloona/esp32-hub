@@ -18,6 +18,11 @@ const MAGIC: u32 = 0x5034_4252; // "P4BR"
 pub const SAFE_AFTER: u32 = 3;
 /// A boot that runs this long counts as healthy.
 pub const HEALTHY_AFTER_US: i64 = 30_000_000;
+/// The first pause before the board starts, once the safe boot has not
+/// helped. It doubles with each abnormal reset after that.
+pub const FIRST_PAUSE_MS: u32 = 2_000;
+/// The longest pause before the board starts.
+pub const LONGEST_PAUSE_MS: u32 = 60_000;
 
 /// Four words, as the platform stores them.
 #[repr(C)]
@@ -78,6 +83,20 @@ impl BootRecord {
     pub fn healthy(&self) -> Self {
         Self::sealed(self.boots, 0)
     }
+
+    /// How long this boot waits before it starts the board. A part the board
+    /// needs (the panel, the backlight, the draw buffer) can fail on every
+    /// boot, safe boot included; without a pause the board then resets about
+    /// every 1.7 s. No pause up to the safe boot, then 2 s, 4 s, 8 s and so on,
+    /// with `LONGEST_PAUSE_MS` as the most.
+    pub fn pause_ms(&self) -> u32 {
+        if self.abnormal <= SAFE_AFTER {
+            return 0;
+        }
+        // From 16 doublings on, the shift would overflow; the limit is long reached.
+        let doublings = (self.abnormal - SAFE_AFTER - 1).min(16);
+        (FIRST_PAUSE_MS << doublings).min(LONGEST_PAUSE_MS)
+    }
 }
 
 #[cfg(test)]
@@ -131,6 +150,28 @@ mod tests {
         assert!(record.skip_optional());
         record = BootRecord::next(record, ResetClass::Abnormal);
         assert!(record.skip_optional(), "and so does each one after it");
+    }
+
+    #[test]
+    fn the_pause_starts_after_the_safe_boot_and_doubles_to_a_limit() {
+        let pauses: alloc::vec::Vec<u32> = (0..=12)
+            .map(|abnormal| BootRecord::sealed(abnormal + 1, abnormal).pause_ms())
+            .collect();
+        assert_eq!(
+            pauses,
+            [0, 0, 0, 0, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 60_000, 60_000]
+        );
+        assert_eq!(BootRecord::sealed(9, u32::MAX).pause_ms(), LONGEST_PAUSE_MS);
+        assert_eq!(BootRecord::sealed(9, 40).pause_ms(), LONGEST_PAUSE_MS);
+    }
+
+    #[test]
+    fn a_healthy_run_and_a_power_on_end_the_pause() {
+        let long_row = BootRecord::sealed(12, 9);
+        assert_eq!(long_row.pause_ms(), LONGEST_PAUSE_MS);
+        assert_eq!(long_row.healthy().pause_ms(), 0);
+        assert_eq!(BootRecord::next(long_row, ResetClass::PowerOn).pause_ms(), 0);
+        assert_eq!(BootRecord::next(long_row, ResetClass::Woke).pause_ms(), 0);
     }
 
     #[test]

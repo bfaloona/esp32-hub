@@ -198,6 +198,10 @@ fn make_fault<P: Sys, H: PowerHw>(
                 ft::TOUCH_CYCLES as u32 * ft::TOUCH_READS
             );
         }
+        Fault::TouchHang | Fault::DeepLoop => {
+            let refused = power.deep_sleep(ft::DEEP_SLEEP_S, 0);
+            log::warn!(target: "fault", "{fault:?}: deep sleep refused: {refused:?}");
+        }
         Fault::Restart => P::restart(),
         Fault::Spin => loop {
             core::hint::spin_loop();
@@ -494,12 +498,39 @@ impl<P: Sys> Shell<P> {
             record.boots,
             record.abnormal
         );
+        #[cfg(feature = "fault-test")]
+        crate::fault_test::note_boot(&record);
         Shell {
             sys: PhantomData,
             boot,
             boot_us,
             record,
         }
+    }
+
+    /// Wait before the board starts when the safe boot has not ended a row of
+    /// abnormal resets (`BootRecord::pause_ms`). It is a delay, not a deep
+    /// sleep: a wake from a deep sleep would end the row. The wait does not
+    /// count toward the healthy run.
+    pub fn pause_after_resets(&mut self) {
+        let pause_ms = self.record.pause_ms();
+        if pause_ms == 0 {
+            return;
+        }
+        log::warn!(
+            target: "power",
+            "boot: {} abnormal resets in a row, the safe boot did not end them: pause of {} s before the board starts",
+            self.record.abnormal,
+            pause_ms / 1000
+        );
+        let mut left = pause_ms;
+        while left > 0 {
+            let step = left.min(1000);
+            P::delay_ms(step);
+            P::feed_watchdog();
+            left -= step;
+        }
+        self.boot_us = P::now_us();
     }
 
     /// True: so many resets in a row were abnormal that this boot runs

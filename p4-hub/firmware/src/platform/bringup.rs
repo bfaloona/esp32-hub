@@ -13,7 +13,7 @@ use p4_hub_base::board::BOARD;
 use p4_hub_base::hal::{Outcome, TouchSignal};
 use p4_hub_base::shell::{ScreenPort, TouchPort, TouchRead};
 
-use super::parts;
+use super::{parts, touch_io};
 
 /// The live panel, read by the display's flush. Null while the panel is torn down.
 static PANEL: AtomicPtr<esp_lcd_panel_t> = AtomicPtr::new(ptr::null_mut());
@@ -526,23 +526,15 @@ impl Touch {
             ..Default::default()
         };
         for &addr in addresses {
-            let mut io_cfg = esp_lcd_panel_io_i2c_config_t {
-                dev_addr: addr,
-                control_phase_bytes: 1,
-                dc_bit_offset: 0,
-                lcd_cmd_bits: 16,
-                scl_speed_hz: BOARD.touch.bus_hz,
-                ..Default::default()
-            };
-            io_cfg.flags.set_disable_control_phase(1);
-            let mut io: esp_lcd_panel_io_handle_t = ptr::null_mut();
             let mut handle: esp_lcd_touch_handle_t = ptr::null_mut();
             unsafe {
-                let err = esp_lcd_new_panel_io_i2c_v2(bus, &io_cfg, &mut io);
-                if err != ESP_OK {
-                    log::error!("touch bus device at 0x{addr:02x}: {}", err_name(err));
-                    continue;
-                }
+                let io = match touch_io::new(bus, addr as u16, BOARD.touch.bus_hz) {
+                    Ok(io) => io,
+                    Err(err) => {
+                        log::error!("touch bus device at 0x{addr:02x}: {}", err_name(err));
+                        continue;
+                    }
+                };
                 if parts::new_touch(BOARD.touch.part, io, &cfg, &mut handle) == ESP_OK {
                     touch_line::arm_soon(0);
                     log::info!("{} at 0x{addr:02x}", BOARD.touch.label);
@@ -630,6 +622,31 @@ fn ldo(supply: &p4_hub_base::board::Supply) -> esp_ldo_channel_handle_t {
     };
     ok("ldo", unsafe { esp_ldo_acquire_channel(&cfg, &mut handle) });
     handle
+}
+
+/// The `touch-hang` fault test acts at the start after a deep sleep.
+fn touch_hang_now() -> bool {
+    #[cfg(feature = "fault-test")]
+    {
+        use p4_hub_base::fault_test::{FAULT, Fault};
+        if FAULT == Fault::TouchHang
+            && unsafe { esp_reset_reason() } == esp_reset_reason_t_ESP_RST_DEEPSLEEP
+        {
+            log::warn!(target: "fault", "touch-hang: every touch read of this start is held to the bus's time limit");
+            return true;
+        }
+    }
+    false
+}
+
+/// The panel's init step, or the `panel-dead` fault test's failure of it.
+fn panel_init(panel: esp_lcd_panel_handle_t) -> esp_err_t {
+    #[cfg(feature = "fault-test")]
+    if p4_hub_base::fault_test::panel_fails() {
+        log::warn!(target: "fault", "panel-dead: the panel's init step fails on this boot");
+        return ESP_FAIL;
+    }
+    unsafe { esp_lcd_panel_init(panel) }
 }
 
 fn i2c_bus() -> i2c_master_bus_handle_t {
@@ -734,7 +751,7 @@ fn panel(
             ),
         );
         ok("panel reset", esp_lcd_panel_reset(panel));
-        ok("panel init", esp_lcd_panel_init(panel));
+        ok("panel init", panel_init(panel));
 
         let cbs = esp_lcd_dpi_panel_event_callbacks_t {
             on_color_trans_done: Some(on_color_trans_done),
@@ -761,7 +778,11 @@ pub fn init(skip_touch: bool) -> Board {
         touch: if skip_touch {
             None
         } else {
-            Touch::probe(bus, probe_addresses())
+            let hang = touch_hang_now();
+            touch_io::set_hang(hang);
+            let touch = Touch::probe(bus, probe_addresses());
+            touch_io::set_hang(false);
+            touch
         },
         searches: 0,
     })));

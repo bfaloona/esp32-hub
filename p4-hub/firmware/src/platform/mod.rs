@@ -5,6 +5,7 @@ mod bringup;
 mod link;
 mod parts;
 mod power;
+mod touch_io;
 #[cfg(feature = "radio-test")]
 mod radio;
 

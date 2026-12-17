@@ -5,6 +5,8 @@
 //! fault that resets the board happens only on the first `FAULT_BOOTS` boots
 //! after a power-on or a flash, so the board then runs on.
 
+use core::sync::atomic::{AtomicU32, Ordering};
+
 use crate::boot::BootRecord;
 
 /// The fault of this build.
@@ -58,6 +60,17 @@ pub enum Fault {
     /// One kind of reset on each boot: a panic, then a watchdog timeout, then
     /// a restart. Shows what the boot record keeps over each.
     Resets,
+    /// The panel's start step fails on boots 1 to `PANEL_DEAD_BOOTS` after a
+    /// power-on, safe boots included, then works. Shows the pause between
+    /// resets and the end of the row.
+    PanelDead,
+    /// On the first boot, a deep sleep of `DEEP_SLEEP_S`. At the start after
+    /// the wake, every read of the touch controller is held to the bus's time
+    /// limit, as a read that never returns would be without one.
+    TouchHang,
+    /// Not a fault: a deep sleep of `DEEP_SLEEP_S` on each boot, for
+    /// `DEEP_LOOP_WAKES` wakes, to count hangs at the start after a wake.
+    DeepLoop,
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -112,6 +125,12 @@ const fn pick(name: &str) -> Fault {
         Fault::FontLength
     } else if same(name, "resets") {
         Fault::Resets
+    } else if same(name, "panel-dead") {
+        Fault::PanelDead
+    } else if same(name, "touch-hang") {
+        Fault::TouchHang
+    } else if same(name, "deep-loop") {
+        Fault::DeepLoop
     } else if same(name, "none") {
         Fault::None
     } else {
@@ -141,8 +160,35 @@ impl Fault {
                 | Fault::SleepNoLine
                 | Fault::SleepLong
                 | Fault::LinkSleep
+                | Fault::TouchHang
+                | Fault::DeepLoop
         )
     }
+}
+
+/// Boots since power-on that the panel fault acts on.
+pub const PANEL_DEAD_BOOTS: u32 = 7;
+/// The deep sleep of `touch-hang` and `deep-loop`.
+pub const DEEP_SLEEP_S: u32 = 3;
+/// The wakes of `deep-loop`: the boot after the last one stays up.
+pub const DEEP_LOOP_WAKES: u32 = 30;
+
+/// This boot's count since power-on, for the faults that the platform layer
+/// makes before the shell runs.
+static BOOTS: AtomicU32 = AtomicU32::new(0);
+
+/// Called once at start with this boot's record.
+pub fn note_boot(record: &BootRecord) {
+    BOOTS.store(record.boots, Ordering::Relaxed);
+}
+
+/// True: the panel's start step fails on this boot.
+pub fn panel_fails() -> bool {
+    panel_fails_on(FAULT, BOOTS.load(Ordering::Relaxed))
+}
+
+fn panel_fails_on(fault: Fault, boots: u32) -> bool {
+    fault == Fault::PanelDead && (1..=PANEL_DEAD_BOOTS).contains(&boots)
 }
 
 /// The font file with this build's fault in it, or as it is.
@@ -202,7 +248,13 @@ impl FaultTest {
     }
 
     fn with(fault: Fault, now: i64, record: &BootRecord) -> Self {
-        let armed = record.boots <= FAULT_BOOTS && !record.skip_optional();
+        let armed = match fault {
+            // Each wake ends the row, so these boots are never safe boots.
+            Fault::DeepLoop => record.boots <= DEEP_LOOP_WAKES,
+            // The sleep comes on the first boot only; the hang is at the wake.
+            Fault::TouchHang => record.boots == 1,
+            _ => record.boots <= FAULT_BOOTS && !record.skip_optional(),
+        };
         let fault = match (fault, record.boots) {
             (Fault::Resets, 1) => Fault::Panic,
             (Fault::Resets, 2) => Fault::Spin,
@@ -251,6 +303,9 @@ mod tests {
         assert_eq!(pick("panic"), Fault::Panic);
         assert_eq!(pick("restart"), Fault::Restart);
         assert_eq!(pick("resets"), Fault::Resets);
+        assert_eq!(pick("panel-dead"), Fault::PanelDead);
+        assert_eq!(pick("touch-hang"), Fault::TouchHang);
+        assert_eq!(pick("deep-loop"), Fault::DeepLoop);
         assert_eq!(pick("none"), Fault::None);
     }
 
@@ -315,6 +370,44 @@ mod tests {
         assert_eq!(third.due(AT_US), Some(Fault::Restart));
         let mut fourth = FaultTest::with(Fault::Restart, 0, &record(4, ResetClass::Asked));
         assert_eq!(fourth.due(AT_US), None);
+    }
+
+    #[test]
+    fn a_dead_panel_run_pauses_longer_each_boot_and_then_draws() {
+        // Each failed boot ends in a panic, an abnormal reset.
+        let table: alloc::vec::Vec<(u32, u32, bool)> = (1..=9)
+            .map(|boots| {
+                let r = record(boots, ResetClass::Abnormal);
+                (r.abnormal, r.pause_ms(), panel_fails_on(Fault::PanelDead, r.boots))
+            })
+            .collect();
+        assert_eq!(
+            table,
+            [
+                (0, 0, true),
+                (1, 0, true),
+                (2, 0, true),
+                (3, 0, true),
+                (4, 2_000, true),
+                (5, 4_000, true),
+                (6, 8_000, true),
+                (7, 16_000, false),
+                (8, 32_000, false),
+            ]
+        );
+        assert!(!panel_fails_on(Fault::None, 1));
+        assert!(!panel_fails_on(Fault::PanelDead, 0), "boot count not known yet");
+    }
+
+    #[test]
+    fn the_deep_sleep_faults_arm_on_their_own_boots() {
+        let hang: alloc::vec::Vec<_> = (1..=3)
+            .map(|boots| FaultTest::with(Fault::TouchHang, 0, &record(boots, ResetClass::Woke)).due(AT_US))
+            .collect();
+        assert_eq!(hang, [Some(Fault::TouchHang), None, None]);
+        let woke = |boots| FaultTest::with(Fault::DeepLoop, 0, &record(boots, ResetClass::Woke)).due(AT_US);
+        assert_eq!(woke(DEEP_LOOP_WAKES), Some(Fault::DeepLoop));
+        assert_eq!(woke(DEEP_LOOP_WAKES + 1), None, "the boot after the last wake stays up");
     }
 
     #[test]

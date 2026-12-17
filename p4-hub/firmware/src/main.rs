@@ -9,7 +9,8 @@ use p4_hub_demo::Demo;
 
 fn main() {
     let boot = platform::start();
-    let shell = Shell::<platform::Esp>::start(boot);
+    let mut shell = Shell::<platform::Esp>::start(boot);
+    shell.pause_after_resets();
     let hw = platform::board_up(shell::redraw, shell.skip_optional());
     shell.run(hw, &mut Demo::new("esp32-hub (Rust, lv_bevy_ecs)"));
 }
