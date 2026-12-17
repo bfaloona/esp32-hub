@@ -51,7 +51,7 @@ In every proof run, the touch controller starts as before (its interrupt line is
 - The safe write: the data goes to `NAME.p4new` and is synced. Then the old file becomes `NAME.p4old`, the new file becomes `NAME`, and the old one is removed. At mount, and before the first use of a path, the service cleans up a leftover `.p4new` or `.p4old`.
 - `platform/storage.rs`: the real card, through ESP-IDF's FAT mount and `std::fs`. It runs on its own task: 12 KB stack in internal RAM, priority 1, core 1.
 - The shell: a safe boot mounts the card only after the healthy run of 30 s. The card's removal check stops while the screen is off, and its task then sleeps until a request comes. The power layer unmounts the card on every path into a deep sleep, the link's `SLEEP DEEP` included, once the sleep is sure to start. A planned restart unmounts it too.
-- `sdkconfig.defaults`: long file names, up to 255 bytes, UTF-8, with the name buffer on the heap.
+- `sdkconfig.defaults`: long file names, up to 255 bytes, UTF-8, with the name buffer on the heap. FatFs's file lock is on for 4 files, so a job cannot rename or remove a file that it still has open.
 - The simulator: `--card DIR` uses a folder as the card.
 
 ## What stays open
@@ -60,7 +60,7 @@ The owner's scope cut (2026-12-17) left these for later:
 
 - OPEN-1: a second review of the design by another model.
 - OPEN-2: a card page in the UI.
-- OPEN-3: the speed at 40 MHz and 4 bits, and the read speed difference above.
+- OPEN-3: the speed at 40 MHz and 4 bits, and the read speed differences. After the code review fixes, a rerun of P1 (read and list) read a 1 MB file that the run had just written in 2826 ms, against 1291 ms for the spike's file. The service opens the file again for each 16 KB read, and FatFs then walks the file's cluster chain from its start: a likely cause, not checked.
 - OPEN-4: a listing after the low state, and how much of the low state the board spends asleep with a card mounted.
 - OPEN-5: board runs of the other card faults: a pulled card, a stuck card, a write cut at each step of the safe write, an exFAT card and a damaged card. The host tests cover each case in code.
 - OPEN-6: a write during a scroll, and the frame times with a card mounted.
