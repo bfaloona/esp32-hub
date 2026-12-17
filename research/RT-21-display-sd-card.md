@@ -10,7 +10,7 @@ Can the display firmware use the SD card on SDMMC slot 0 while the radio link us
 
 - The card works on slot 0 at 1 bit and 20 MHz while the radio link runs on slot 1. A card mount takes 41 to 49 ms, or 202 ms on the first mount after a power-on. 72 mounts during 80 Wi-Fi scans had no failure.
 - esp-hosted 2.12.3 takes the whole SD controller down when it stops. So the card must unmount before every radio stop. The firmware's radio stop unmounts the card first and mounts it again after. It refuses to stop while the card still holds slot 0.
-- Reads run at 508 to 793 KB/s and writes at 101 to 124 KB/s. A mount costs 0 to 2 KB of internal RAM.
+- Reads run at 362 to 793 KB/s and writes at 101 to 124 KB/s. A mount costs 0 to 2 KB of internal RAM.
 - With no card, the board starts, draws its first frame and logs `card: state absent`. A card with no file system gives `card: state unreadable (no FAT file system)`, and the firmware does not format it.
 - Long file names in UTF-8 work: Cyrillic, Japanese, an emoji and a 240-byte name list back with the same bytes. A 258-byte name is refused.
 
@@ -27,8 +27,8 @@ The spike code ran first. It was a cargo feature, `sd-spike`, that is not in the
 | S1d (guarded radio stop) | radio | A radio stop with the card mounted is refused with `ESP_ERR_INVALID_STATE` and stops nothing. Unmount, stop, start, mount: three reads match. |
 | S1e (card init under radio traffic) | radio | 8 minutes: a Wi-Fi scan every 2 s, and after 2 minutes a mount and unmount every 5 s. 27 baseline scans and 80 scans during the card phase, 72 mounts, no failure. |
 | S1f (mount with the radio off) | radio | Mount with esp-hosted down, then a radio start with the card mounted. Listings before and after match; the scan works. |
-| P1 (read and list) | `card-test` | `card: state mounted` 89 ms after the storage task starts. List of the root: 25 entries in 53 ms. The 1 MB file: 1291 ms, CRC-32 matches. |
-| P2 (write) | `card-test` | A safe write of 64 KB over an existing name reads back the same. A streamed 1 MB write through a job: 8258 ms, reads back the same. The UTF-8 names above. All six test files removed. |
+| P1 (read and list) | `card-test` | `card: state mounted` 89 ms after the storage task starts. List of the root: 25 entries in 53 ms. The 1 MB file: 1291 ms, CRC-32 matches. In the rerun after the code review fixes, the run writes its own 1 MB file and reads it in 2826 ms, CRC-32 matches. |
+| P2 (write) | `card-test` | A safe write of 64 KB over an existing name reads back the same. A streamed 1 MB write through a job: 8258 ms, reads back the same. The UTF-8 names above. All test files removed (six, then seven in the rerun with the 1 MB file). |
 | P3 (`card-absent`) | `fault-test` | `card: state absent`, the first frame drawn, no fault for 30 s. |
 | P4 (`card-corrupt`) | `fault-test` | `card: state unreadable (no FAT file system)` 44 ms after the storage task starts, then the first frame. The card was not changed: the fault zeroes only the copy of sector 0 in memory. |
 | P15 (unmount before a deep sleep) | `fault-test`, `touch-hang` | After the wake sources are armed: `card: paused`, `card: quiesced before deep sleep`, then `deep-sleep-entry`. After the wake, `card: state mounted`. |
@@ -42,7 +42,7 @@ In every proof run, the touch controller starts as before (its interrupt line is
 - After esp-hosted stops, the controller reads "not up" but still counts one slot in use. A later card mount and a later esp-hosted start both work.
 - A second radio start in one boot works: `esp_hosted_init`, then `esp_hosted_connect_to_slave`. A Wi-Fi object must be dropped before the stop and made again after the start. One kept across the stop gave `ESP_ERR_WIFI_NOT_INIT`, and its drop panicked in esp-idf-svc. The final firmware starts the radio once a boot.
 - A slot 0 config with a pin field set to -1 is accepted without an error. It routes that pin through the GPIO matrix to the wrong pad. The firmware never sets a pin field; it keeps ESP-IDF's defaults for slot 0.
-- Two read speeds differ: 508 KB/s for the spike's reads with a 32 KB buffer, and 793 KB/s for the service's 16 KB reads. The cause is not known yet.
+- Read speeds differ: 508 KB/s for the spike's reads with a 32 KB buffer, and 793 KB/s and 362 KB/s in two runs of the service's 16 KB reads. OPEN-3 lists what changed between the two runs.
 - The spike measured 2 KB of internal RAM for the first mount and 0 to 1 KB for later ones. The service's own before and after lines are not a mount cost: the screen's start allocates at the same time.
 
 ## What changed in the firmware
@@ -60,7 +60,7 @@ The owner's scope cut (2026-12-17) left these for later:
 
 - OPEN-1: a second review of the design by another model.
 - OPEN-2: a card page in the UI.
-- OPEN-3: the speed at 40 MHz and 4 bits, and the read speed differences. After the code review fixes, a rerun of P1 (read and list) read a 1 MB file that the run had just written in 2826 ms, against 1291 ms for the spike's file. The service opens the file again for each 16 KB read, and FatFs then walks the file's cluster chain from its start: a likely cause, not checked.
+- OPEN-3: the speed at 40 MHz and 4 bits, and why the read speeds differ. Between the 1291 ms read and the 2826 ms read of P1 (read and list), three things changed: the file (the spike's, against one the service wrote just before the read), the test's poll period (5 ms, then 10 ms) and FatFs's file lock (off, then on for 4 files). The cause is not known.
 - OPEN-4: a listing after the low state, and how much of the low state the board spends asleep with a card mounted.
 - OPEN-5: board runs of the other card faults: a pulled card, a stuck card, a write cut at each step of the safe write, an exFAT card and a damaged card. The host tests cover each case in code.
 - OPEN-6: a write during a scroll, and the frame times with a card mounted.
