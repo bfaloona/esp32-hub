@@ -215,6 +215,13 @@ fn make_fault<P: Sys, H: PowerHw>(
             log::info!(target: "fault", "settings-bad: values read, factory reset next");
             stop.factory_reset::<P>();
         }
+        Fault::NvsFull => {
+            use crate::settings::Key;
+            stop.settings.set(Key::Brightness, 60);
+            stop.flush::<P>("the full-store check");
+            let kept = stop.settings.get(Key::Brightness);
+            log::info!(target: "fault", "nvs-full: brightness in RAM {kept}");
+        }
         Fault::SettingsNewer => {
             use crate::settings::Key;
             stop.sink.borrow_mut().log_stats();

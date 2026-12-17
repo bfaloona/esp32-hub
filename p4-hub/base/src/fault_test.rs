@@ -200,6 +200,7 @@ impl Fault {
         matches!(
             self,
             Fault::Spin
+                | Fault::NvsFull
                 | Fault::Block
                 | Fault::LvAssert
                 | Fault::Panic

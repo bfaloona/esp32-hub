@@ -154,6 +154,8 @@ impl Script {
                     log::info!(target: "settings-test", "reset: done");
                 }
             }
+            // The board's store runs these before the main loop.
+            "loop" | "full-time" => {}
             other => log::warn!(target: "settings-test", "unknown run {other}"),
         }
     }
