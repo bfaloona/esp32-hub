@@ -61,7 +61,8 @@ The owner's scope cut (2026-12-17) left these for later:
 - OPEN-1: a second review of the design by another model.
 - OPEN-2: a card page in the UI.
 - OPEN-3: the speed at 40 MHz and 4 bits, and why the read speeds differ. Between the 1291 ms read and the 2826 ms read of P1 (read and list), three things changed: the file (the spike's, against one the service wrote just before the read), the test's poll period (5 ms, then 10 ms) and FatFs's file lock (off, then on for 4 files). The cause is not known.
-- OPEN-4: a listing after the low state, and how much of the low state the board spends asleep with a card mounted.
+- OPEN-4: a listing after the low state, and how much of the low state the board spends asleep with a card mounted. A 10-minute idle run of the normal build (`open4-idle.log`, 2026-12-17) entered the low state 131 s after the start with the card mounted, then ran 470 s more with no reset. The serial log is silent in the low state, so the time asleep is not known. No touch woke it, so no listing ran.
+- OPEN-8: a crash in the touch bus at the start. On the first boot of the same run, the touch bus stayed busy, both touch controller addresses failed, and 2.5 s later the I2C driver's interrupt handler (`i2c_isr_receive_handler`) wrote to a flash address: a store access fault and a reset. The next boot found the controller at its second address and ran. Before the run, the board had stayed for hours in the low state. This run did not change the touch or I2C code. Likely cause: the driver's interrupt ends a transfer that the 50 ms time limit already gave up; not checked.
 - OPEN-5: board runs of the other card faults: a pulled card, a stuck card, a write cut at each step of the safe write, an exFAT card and a damaged card. The host tests cover each case in code.
 - OPEN-6: a write during a scroll, and the frame times with a card mounted.
 - OPEN-7: R2-1's open point: which file system the internal `storage` partition gets, if any.
