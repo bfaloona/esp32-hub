@@ -126,7 +126,14 @@ It skips:
 - The pin as a wake source. In the low state the stand-in's timer wakes the chip, not the level on GPIO42. Step 12 shows the pin reaches the wake logic, but not that a touch drives it.
 - The read of the controller. The test makes up the point.
 
-So touch wake is not proved by a finger. The finger test is on the owner's list (ME-9, finger wake with the screen off).
+A finger proved touch wake on 2026-12-16 (ME-9, finger wake with the screen off), on a normal build with a serial monitor:
+
+- From the low state: `idle: a touch ended low, seen by the interrupt line`, and the screen was drawn 180 ms after the wake.
+- From screen off: `idle: a touch ended screen off, seen by the interrupt line`, and the screen was drawn 139 ms after the wake.
+
+So the GT911 finds a finger with the screen off and moves its line, and the line ends both states. The pin as a wake source of a sleeping chip is still not proved by a finger, because of the next finding.
+
+Open finding from the same run: in the normal build the low state hardly slept. In 32.5 s the chip spent 0.76 s in the sleep mode (130 sleeps of about 6 ms) and 31.7 s at the full clock. The power test's step 10 sleeps for all but 20 ms. ESP-IDF's lock table showed the lock of core 1 held for the whole time while core 1 ran only its idle task. The cause is not known yet.
 
 ### Proofs and their strength
 
@@ -139,7 +146,7 @@ So touch wake is not proved by a finger. The finger test is on the owner's list 
 | The chip sleeps in the low state | The profiling counters: 6534 of 6556 ms in the sleep mode, 27 sleeps, 0 refused | Strong that the chip entered light sleep; the current is not measured (ME-1, current per state) |
 | The clock is at 40 MHz between the sleeps | The counters put the awake time at the idle clock (4 ms) and at the full clock (16 ms) | Medium: a counter, not a clock reading |
 | The level on the touch line reaches the wake logic | Step 12: 0 sleeps, 1872 refused with the wake level at rest | Strong for the pin; says nothing about the controller |
-| A finger wakes the board with the screen off | None | Not proved (ME-9, finger wake with the screen off) |
+| A finger wakes the board with the screen off | The `idle: a touch ended ...` line with a finger on the screen, 2026-12-16 | Strong for screen off and for the low state as the normal build ran it (it hardly slept: see "What the stand-in for a touch skips") |
 | The radio chip is off from boot | The parts list in each state line (`c6_off: true`); the enable pin read back low in the radio test | Weak: a pin level. The current is ME-1 (current per state) and ME-2 (deep sleep C6 check). |
 | The low state keeps the clock with the radio chip on | Step 11: the state line `low (clock kept, no sleep)` | Medium: the line reports what the base chose; no esp-hosted link was up in that build |
 | A deep sleep keeps the brightness | The line `deep sleep kept: brightness 40` on the wake boot | Strong |
@@ -244,7 +251,7 @@ All APIs are ESP-IDF v5.5.2. "Ran" means it ran on this board (chip revision v1.
 | Light sleep, DSI down | As above, plus DSI chain down | Ran (timer wake) | As above, plus the video stream | 183 to 216 ms | None beyond the wake time |
 | Deep sleep | `esp_sleep_enable_ext1_wakeup_io` (GPIO9 low), timer, `esp_deep_sleep_start` | Ran (timer wake). Since 2026-12-16 it keeps the brightness and the wanted radio state. | Chip to 25 µA (DS13), if the C6 stays off (see below) | 4.6 s from the timer to a drawn screen; 2.9 s of it from app start, and 2.2 s of that is the first frame (run 8; 7.6 s before the first frame fix) | RAM lost: a full restart |
 | Automatic light sleep with the screen off | `CONFIG_FREERTOS_USE_TICKLESS_IDLE`, `esp_pm_configure` with `light_sleep_enable` | Ran 2026-12-16: the low state of the idle policy. 6534 of 6556 ms in the sleep mode, 27 sleeps. | Close to the light sleep figure, with no command needed; the touch controller stays awake | 213 ms after a stand-in touch | Console output stops during sleep. Not used with the link or while the radio chip is on. |
-| Touch interrupt as the wake signal | A level interrupt on GPIO42, `gpio_wakeup_enable` | Ran 2026-12-16 with a stand-in for the touch | The main loop wakes 20 times a second at most with the screen on (100 before), and 4 times a second with the screen off | 172 ms from screen off | A finger has not yet proved it |
+| Touch interrupt as the wake signal | A level interrupt on GPIO42, `gpio_wakeup_enable` | Ran 2026-12-16 with a stand-in for the touch | The main loop wakes 20 times a second at most with the screen on (100 before), and 4 times a second with the screen off | 172 ms from screen off | A finger proved it on 2026-12-16 (139 ms from screen off, 180 ms from the low state) |
 | Peripheral power-down in light sleep | `CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP` | Not tried. Experimental; on v1.x it is the only path to CPU power-down in light sleep (IDF `esp_pm/Kconfig`, PCN 3.5) | Down to the 0.2 mA chip figure (DS13) | Not measured | Turns off UART wake (SLP) |
 | LP core runs the link | `ulp_lp_core_*`, `lp_core_uart_*` | Not tried | The HP cores sleep while the LP core waits for commands (LPC) | Not measured | The LP UART's default pins GPIO14/15 carry the C6 SDIO bus on this board; another LP GPIO needs the LP GPIO matrix (LPC) |
 | C6 power save through esp-hosted | esp-hosted-mcu host power save | Not tried | C6 light sleep while the P4 sleeps (HPS) | Not measured | Needs esp-hosted on the P4 |
@@ -473,7 +480,7 @@ The firmware now turns off that log target (`esp_log_level_set` in `main.rs`). T
 - That the CPU runs at 40 MHz while idle. The log shows the PM configuration (360 MHz max, 40 MHz min) and a lock list where no driver lock is held; any log line itself runs at 360 MHz.
 - Wake by GPIO9 and by a UART1 byte. Both were armed and accepted, but only the timer woke the board: nothing is wired to J2 or J11.
 - That the C6 stays off during deep sleep (see Q4, control from the core board).
-- That a finger wakes the board while the screen is off (2026-12-16). The stand-in for a touch skips the touch controller: see "What the stand-in for a touch skips". ME-9 (finger wake with the screen off) is the check.
+- That a finger wakes a chip that sleeps. A finger woke the board from screen off and from the low state on 2026-12-16, but in that run the normal build's low state hardly slept: see "What the stand-in for a touch skips".
 - That the current drops in the low state. The counters prove the chip slept, not what the board draws.
 - That the radio chip is off. The log has a pin level only.
 - That `SLEEP LIGHT` and `SLEEP DEEP` work over the link. The power test called the same sleep functions on a timer; the self-test sent no sleep command. Also, the firmware sends `OK SLEEP` before it sleeps, so a light sleep that the chip refuses still answers `OK SLEEP` (the refusal shows only in the P4's own log). Update 2026-12-16 (RT-18, display firmware fault recovery): both commands ran through the link's command handler on the board, and after such a refusal the screen now comes back on. No command has yet come over the wire from a second board.
@@ -492,7 +499,7 @@ A USB power meter between the 5 V supply and the board is enough for most of the
 | ME-6 | A wake by GPIO9 low (J11 pin 5 to ground) and by a byte on J2, in light sleep and in deep sleep | Proves the two wake paths that only the timer proved so far |
 | ME-7 | Look at the screen through one power test run, and leave a normal build alone for 3 minutes | Proves each return shows the picture, not only that the redraw finished, and that the screen dims at 30 s and goes dark at 2 min |
 | ME-8 | The voltage on `VDDPST_5` (capacitor C60) at power-on before the app starts, and in deep sleep | Shows when the link UART pins are at 3.3 V, and so when the S3 may drive its TX pin high |
-| ME-9 | Finger wake with the screen off, with a normal build and a serial monitor. Let the board idle for 2 min (screen off) and touch it. Let it idle for 2 min 15 s (low state) and touch it. Read the `idle: a touch ended ...` line each time. | `seen by the interrupt line` proves the GT911 moves its line with the screen off. `seen by a timed read` means only the 250 ms read found the finger. No line and a dark screen means touch wake does not work. Needs no meter. |
+| ME-9 | Finger wake with the screen off, with a normal build and a serial monitor. Let the board idle for 2 min (screen off) and touch it. Let it idle for 2 min 15 s (low state) and touch it. Read the `idle: a touch ended ...` line each time. | `seen by the interrupt line` proves the GT911 moves its line with the screen off. `seen by a timed read` means only the 250 ms read found the finger. No line and a dark screen means touch wake does not work. Needs no meter. Done 2026-12-16: `seen by the interrupt line` both times. |
 
 ## Features that remain
 
