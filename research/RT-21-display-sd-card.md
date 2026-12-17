@@ -10,20 +10,20 @@ Can the display firmware use the SD card on SDMMC slot 0 while the radio link us
 
 - The card works on slot 0 at 1 bit and 20 MHz while the radio link runs on slot 1. A card mount takes 41 to 49 ms, or 202 ms on the first mount after a power-on. 72 mounts during 80 Wi-Fi scans had no failure.
 - esp-hosted 2.12.3 takes the whole SD controller down when it stops. So the card must unmount before every radio stop. The firmware refuses a radio stop while a card is mounted, and the radio test pauses the card around its stop.
-- Reads run at 508 to 812 KB/s and writes at 101 to 124 KB/s. A mount costs 0 to 2 KB of internal RAM.
+- Reads run at 508 to 793 KB/s and writes at 101 to 124 KB/s. A mount costs 0 to 2 KB of internal RAM.
 - With no card, the board starts, draws its first frame and logs `card: state absent`. A card with no file system gives `card: state unreadable (no FAT file system)`, and the firmware does not format it.
 - Long file names in UTF-8 work: Cyrillic, Japanese, an emoji and a 240-byte name list back with the same bytes. A 258-byte name is refused.
 
 ## What ran
 
-The spike code ran first. It was a cargo feature, `sd-spike`, that is not in the final code. Then five board proofs ran with the storage service.
+The spike code ran first. It was a cargo feature, `sd-spike`, that is not in the final code. Then six board proofs ran with the storage service.
 
 | Run | Build | Result |
 |---|---|---|
 | S0 (host struct shim) | normal and radio | A small C component, `p4_sdhost`, copies ESP-IDF's two default macros for the host and slot structs. Both builds pass. |
 | S1w (test file) | normal | Mount 202 ms, 7460 MB. Sector 0 holds an MBR with a FAT32 partition (type 0x0b) at sector 8192. A 1 MB pattern file is written at 101 KB/s and read back at 508 KB/s with the same CRC-32. |
 | S1a (card with the link up) | radio | Two mounts with the radio link up (42 and 49 ms), with an access point and a BLE advertisement up. Three reads of the 1 MB file match. |
-| S1b (radio twice, no card) | radio | First try: a Wi-Fi object kept across a radio stop panicked when it was dropped. See "Findings". S1d and S1f cover the second radio start. |
+| S1b (radio twice, no card) | radio | First try: a Wi-Fi object kept across a radio stop panicked when it was dropped. See "Findings". S1d (guarded radio stop) and S1f (mount with the radio off) cover the second radio start. |
 | S1d (guarded radio stop) | radio | A radio stop with the card mounted is refused with `ESP_ERR_INVALID_STATE` and stops nothing. Unmount, stop, start, mount: three reads match. |
 | S1e (card init under radio traffic) | radio | 8 minutes: a Wi-Fi scan every 2 s, and after 2 minutes a mount and unmount every 5 s. 27 baseline scans and 80 scans during the card phase, 72 mounts, no failure. |
 | S1f (mount with the radio off) | radio | Mount with esp-hosted down, then a radio start with the card mounted. Listings before and after match; the scan works. |
@@ -31,9 +31,10 @@ The spike code ran first. It was a cargo feature, `sd-spike`, that is not in the
 | P2 (write) | `card-test` | A safe write of 64 KB over an existing name reads back the same. A streamed 1 MB write through a job: 8258 ms, reads back the same. The UTF-8 names above. All six test files removed. |
 | P3 (`card-absent`) | `fault-test` | `card: state absent`, the first frame drawn, no fault for 30 s. |
 | P4 (`card-corrupt`) | `fault-test` | `card: state unreadable (no FAT file system)` 44 ms after the storage task starts, then the first frame. The card was not changed: the fault zeroes only the copy of sector 0 in memory. |
+| P15 (unmount before a deep sleep) | `fault-test`, `touch-hang` | After the wake sources are armed: `card: paused`, `card: quiesced before deep sleep`, then `deep-sleep-entry`. After the wake, `card: state mounted`. |
 | P8 (radio) | `radio-test` | The card mounts at start, and the radio link comes up beside it. Both radios send for 20 s. At the stop: `card: paused`, `bus: esp-hosted down`, `card: resumed`, `card: state mounted`. |
 
-The touch controller starts as before in every run with a card.
+In every proof run, the touch controller starts as before (its interrupt line is armed).
 
 ## Findings
 
@@ -41,7 +42,7 @@ The touch controller starts as before in every run with a card.
 - **A stale slot count.** After esp-hosted stops, the controller reads "not up" but still counts one slot in use. A later card mount and a later esp-hosted start both work.
 - **A second radio start in one boot** works: `esp_hosted_init`, then `esp_hosted_connect_to_slave`. A Wi-Fi object must be dropped before the stop and made again after the start. One kept across the stop gave `ESP_ERR_WIFI_NOT_INIT`, and its drop panicked in esp-idf-svc. The final firmware starts the radio once a boot.
 - **Pin -1 on slot 0.** A slot config with a pin field set to -1 is accepted without an error. It routes that pin through the GPIO matrix to the wrong pad. The firmware never sets a pin field; it keeps ESP-IDF's defaults for slot 0.
-- **Read speed.** Two figures differ: 508 KB/s for the spike's reads with a 32 KB buffer, and 812 KB/s for the service's 16 KB reads. Not explained yet.
+- **Read speed.** Two figures differ: 508 KB/s for the spike's reads with a 32 KB buffer, and 793 KB/s for the service's 16 KB reads. Not explained yet.
 - **Mount memory.** The spike measured 2 KB of internal RAM for the first mount and 0 to 1 KB for later ones. The service's own before and after lines are not a mount cost: the screen's start allocates at the same time.
 
 ## What changed in the firmware
@@ -49,7 +50,7 @@ The touch controller starts as before in every run with a card.
 - `base/src/storage.rs`: the storage service. It defines the trait `Storage` that apps use, with no call that waits, and the trait `CardHw` for the card itself. `Worker` runs the requests, `Queue` holds them and finds a stuck request, and `LocalStorage` runs both in one thread for the simulator and the tests. 40 host tests.
 - The safe write: the data goes to `NAME.p4new` and is synced. Then the old file becomes `NAME.p4old`, the new file becomes `NAME`, and the old one is removed. At mount, and before the first use of a path, a leftover `.p4new` or `.p4old` is cleaned up.
 - `platform/storage.rs`: the real card, through ESP-IDF's FAT mount and `std::fs`. It runs on its own task: 12 KB stack in internal RAM, priority 1, core 1.
-- The shell: a safe start mounts the card only at the healthy mark. The card's removal check stops while the screen is off. The card unmounts before the app's deep sleep, a fault's deep sleep and a fault's restart.
+- The shell: a safe start mounts the card only at the healthy mark. The card's removal check stops while the screen is off, and its task then sleeps until a request comes. The power layer unmounts the card on every path into a deep sleep, the link's `SLEEP DEEP` included, once the sleep is sure to start. A planned restart unmounts it too.
 - `sdkconfig.defaults`: long file names, up to 255 bytes, UTF-8, with the name buffer on the heap.
 - The simulator: `--card DIR` uses a folder as the card.
 
@@ -62,6 +63,5 @@ The owner's scope cut (2026-12-17) left these for later:
 - OPEN-3: the speed at 40 MHz and 4 bits, and the read speed difference above.
 - OPEN-4: a listing after the low state, and the low state's sleep share with a mounted card.
 - OPEN-5: board runs of the other card faults: a pulled card, a stuck card, a write cut at each step of the safe write, an exFAT card and a damaged card. The host tests cover each case in code.
-- OPEN-6: the unmount before a deep sleep that the link's `SLEEP DEEP` command asks for. The shell's other sleep and restart paths unmount.
-- OPEN-7: a write during a scroll, and the frame times with a card mounted.
-- OPEN-8: R2-1's open point: which file system the internal `storage` partition gets, if any.
+- OPEN-6: a write during a scroll, and the frame times with a card mounted.
+- OPEN-7: R2-1's open point: which file system the internal `storage` partition gets, if any.
