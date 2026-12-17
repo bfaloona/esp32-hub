@@ -168,7 +168,7 @@ Free internal RAM at fixed points (`mem:` lines; the `pages` run shows each page
 | Deep sleep wake to a drawn screen | 3324 ms (3379 and 3381 ms in two earlier runs) | 3384 ms |
 | Simulator screenshots of the three pages, normal build | | Byte-equal to stage 2's |
 
-A second power test run on the same code, after the review fixes of the frame test code (`local/display-fw-2-3-4/bd/bd3-ptest.log`, 2026-12-16, image 1,139,408 bytes), matches that run within 1 ms on every wake line, and its deep sleep wake is 4 ms slower: self-test 9 of 9; the ten wake times 183, 52, 52, 173, 178, 178, 220, 233, 181, 218 ms; idle screen off 174 ms, idle low 215 and 213 ms; 27 sleeps, 0 refused; deep sleep wake to a drawn screen 3388 ms.
+A second power test run, on an image with the review fixes of the frame test code (`local/display-fw-2-3-4/bd/bd3-ptest.log`, 2026-12-16, image 1,139,408 bytes), matches that run within 1 ms on every wake line, and its deep sleep wake is 4 ms slower: self-test 9 of 9; the ten wake times 183, 52, 52, 173, 178, 178, 220, 233, 181, 218 ms; idle screen off 174 ms, idle low 215 ms, low with the radio chip on 213 ms; 27 sleeps, 0 refused; deep sleep wake to a drawn screen 3388 ms.
 
 Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redraw part of each line grew by the same 2 to 3 ms. A likely cause: the power test build includes the frame test, and its screen now has a fourth page button to draw. The normal build has three buttons, and its wake times were not measured again.
 
@@ -176,7 +176,7 @@ Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redr
 
 R1-4 (two cheap text speed trials), trial K. The setting is `LV_TINY_TTF_CACHE_KERNING_CNT` in `lv_conf.h`, the count of letter pairs that each TrueType font keeps. Each run is the `ttf` run of the `frame-test` build, three boots after the flash boot. Logs: `local/p4-hub-stage-1/r14/` (not in git).
 
-| Kerning pairs | Render time, average | Longest | Frames in 5 s | Layout of the page | Internal free after the TrueType page | The four full seconds of the scroll |
+| Kerning pairs | Render time, average | Longest | Frames in 5 s | Layout of the page | Internal free after the TrueType page (`ttf` run) | The four full seconds of the scroll |
 |---|---|---|---|---|---|---|
 | 256 (today; baseline on this branch, `base-ttf`) | 68.3 ms | 78.4 to 78.6 ms | 71 | 8745 ms in refreshes, 2688 ms of it drawing | 208 KB | 60.6, 67.0, 72.8, 76.3 ms |
 | 1024 (`k1024`) | 68.3 ms | 78.4 to 78.5 ms | 71 | 8745 ms, 2688 ms | 208 KB | 60.6, 67.0, 72.8, 76.3 ms |
@@ -185,9 +185,9 @@ R1-4 (two cheap text speed trials), trial K. The setting is `LV_TINY_TTF_CACHE_K
 The Read page's baseline on this branch (`base-read`): 44.5 ms, longest 49.0 to 49.1 ms, 108 frames.
 
 - The new count reached the build: the compiled Tiny TTF code passes 1024, and then 4096, to the cache's create call.
-- The test text has 264 distinct letter pairs (counted on the Mac), so 256 already holds nearly all of them. Free internal RAM did not move, which fits: LVGL's memory comes from the same heap here, and each cache entry is allocated when it is first used. The cache size is not what slows the frame.
-- Kept: 256. The gain is 0.3 ms at most, far from the 5 ms the keep rule asks for.
-- Trial D (a second LVGL draw unit, RN-5, second core idle) is not part of stage 1. The owner moved it to the later render tuning goal on 2026-12-16.
+- The test text has 264 distinct letter pairs (counted on the Mac), so 256 already holds nearly all of them. Free internal RAM did not move, which fits: LVGL's memory comes from the internal RAM that the `mem:` lines count, and each cache entry is allocated when it is first used. The cache size is not what slows the frame.
+- Kept: 256. The gain is 0.3 ms at most, far from the 5 ms the owner set for Q-R2 (draw buffer size).
+- Trial D (a second LVGL draw unit, RN-5, the second core is idle while LVGL draws) is not part of stage 1 of the P4 hub roadmap. The owner moved it to the later render tuning goal on 2026-12-16.
 
 ## What this means for a reader view
 

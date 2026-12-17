@@ -327,7 +327,7 @@ R1-3 (memory with everything on) of the roadmap. Until then the two loads were m
 | Every script | 49 KB, both boots | 42 and 44 KB | 31 KB | 49 KB in all 12 lines | 140 KB | 31,366 KB |
 
 - Nothing failed: both radios started, sent for the whole 120 s window, and the test ended with `parts as before the test: true`. No allocation failed and no watchdog fired.
-- The two loads do not add up in a simple way: 112 KB for the radios and 90 KB for the pages would leave about 69 KB, close to the 68 KB measured.
+- The two loads add up: 112 KB for the radios and 90 KB for the pages would leave about 69 KB, close to the 68 KB measured.
 - The largest free block is 31 KB. Any later buffer in internal RAM larger than that fails, even with 68 KB free. R2-5 (radio soak and memory budget) decides what moves to PSRAM.
 
 Decision: the radio code stays in the test build. Three reasons. The normal build has no use for it yet, because no app has a network call. esp-hosted starts itself before `main` and takes 51 KB of internal RAM with the radio chip off. And a build that has the two components but turns them off does not compile: esp-idf-svc's Wi-Fi module then misses its settings (tried 2026-12-16). When Wi-Fi becomes a feature, the radio code moves into every build, and the 634 KB fit: the app slot is 4 MB.
@@ -336,7 +336,7 @@ Decision: the radio code stays in the test build. Three reasons. The normal buil
 
 - That each radio sends: closed 2026-12-16. Both names were seen by the owner on a phone, during a 10 minute window of the radio test (`P4_RADIO_WINDOW_S=600`). The proof is the owner's report, not a log line.
 - Joining a network, data transfer, and a BLE connection. The proof stops at a scan and at sending a name.
-- Wi-Fi and BLE in use at the same time over a long run. A V1.0 owner reported Wi-Fi drops after a few minutes with esp-hosted 2.3.0 (section 3); this test ran both radios for 20 s.
+- Wi-Fi and BLE in use at the same time over a long run. A V1.0 owner reported Wi-Fi drops after a few minutes with esp-hosted 2.3.0 (section 3); the first test ran both radios for 20 s, the longest for 10 minutes.
 - The SDIO link through a light sleep, and esp-hosted's power save. Until one is shown, the base does not lower the clock or sleep while the radio chip is on (RT-17, display board power, "The low state").
 - What the C6 draws in each mode. No current is measured.
 - Whether esp-hosted on the P4 can start later than before `main`, so a build can carry the radio code at no cost while the radio chip is off.
