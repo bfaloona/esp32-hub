@@ -20,7 +20,7 @@ Work on the main project unless a task names another one. [docs/projects.md](doc
 |---|---|---|
 | `p4-hub/`, `docs/p4-hub-roadmap.md`, the project's files at the top of `research/` | The P4 hub firmware | Main |
 | `crates/hub-link` | The link protocol, used by the P4 hub firmware and by the LoRa Hub | Main, shared |
-| `firmware/`, `crates/hub-logic`, `crates/hub-sim`, `crates/hub-mcair`, `fuzz/`, `scripts/sim.sh`, `docs/lora-hub/`, `research/lora-hub/` | The LoRa Hub | Kept, not the focus |
+| `firmware/`, `crates/hub-logic`, `crates/hub-sim`, `crates/hub-meshcore-rs`, `fuzz/`, `scripts/sim.sh`, `docs/lora-hub/`, `research/lora-hub/` | The LoRa Hub | Kept, not the focus |
 | `docs/two-board-hub/`, `research/two-board-hub/` | The two-board offline survival hub | Kept, not the focus |
 | `docs/projects.md`, `docs/development.md`, `research/topics.md` | All three projects | Shared |
 
@@ -74,7 +74,7 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | `crates/hub-sim` | The Mac simulator. Serves the logic crate's pages and feeds it scripted fake packets. |
 | `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
 | `firmware` | The core board firmware. Hardware code only; it calls the same logic crate. The radio listens only. The screen and the battery reading are stubs. |
-| `crates/hub-mcair` | Reads MeshCore packets on the board with `mc-air`, the protocol crate of the Rust port oxymesh, into the hub's values. |
+| `crates/hub-meshcore-rs` | Reads MeshCore packets on the board with `meshcore`, the protocol crate of the Rust port meshcore-rs, into the hub's values. |
 
 ## Documents
 
