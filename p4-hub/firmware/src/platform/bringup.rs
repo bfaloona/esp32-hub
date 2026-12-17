@@ -453,10 +453,7 @@ impl SharedTouch {
             // whether a part answers, and do the full search (its reset can
             // bring a stuck controller back) only now and then.
             slot.searches += 1;
-            let answers = addresses.iter().any(|&addr| unsafe {
-                i2c_master_probe(slot.bus, addr as u16, QUICK_PROBE_MS) == ESP_OK
-            });
-            if !answers && slot.searches % FULL_SEARCH_EVERY != 0 {
+            if !bus_answers(slot.bus, addresses) && slot.searches % FULL_SEARCH_EVERY != 0 {
                 return TOUCH_ABSENT;
             }
         }
@@ -497,6 +494,68 @@ impl TouchPort for SharedTouch {
         }
         touch_line::take()
     }
+}
+
+/// Whether a part answers at one of `addresses`: a 1-byte read through a
+/// device handle. Not `i2c_master_probe`: after a read cut short by its time
+/// limit, the driver keeps that read's place in its op list, and the probe
+/// (ESP-IDF 5.5.2) does not reset it. The probe's interrupt then reads ops
+/// past the end of its own 2-op list and can store a byte through a stale
+/// pointer: a store fault seen at the start after a long idle (RT-21, SD card
+/// on the display board, OPEN-8). A device transfer resets that place first.
+fn bus_answers(bus: i2c_master_bus_handle_t, addresses: &[u32]) -> bool {
+    addresses.iter().any(|&addr| {
+        let cfg = i2c_device_config_t {
+            dev_addr_length: i2c_addr_bit_len_t_I2C_ADDR_BIT_LEN_7,
+            device_address: addr as u16,
+            scl_speed_hz: BOARD.touch.bus_hz,
+            ..Default::default()
+        };
+        let mut dev: i2c_master_dev_handle_t = ptr::null_mut();
+        let mut byte = 0u8;
+        unsafe {
+            if i2c_master_bus_add_device(bus, &cfg, &mut dev) != ESP_OK {
+                return false;
+            }
+            let read = i2c_master_receive(dev, &mut byte, 1, QUICK_PROBE_MS);
+            i2c_master_bus_rm_device(dev);
+            read == ESP_OK
+        }
+    })
+}
+
+/// Rounds of the `touch-stale-read` fault test.
+#[cfg(feature = "fault-test")]
+const STALE_READ_ROUNDS: u32 = 20;
+
+/// The `touch-stale-read` fault test: a read cut short by a 1 ms limit (200
+/// bytes take about 5 ms at 400 kHz), then the quick search, in rounds.
+#[cfg(feature = "fault-test")]
+fn stale_read_test(bus: i2c_master_bus_handle_t) {
+    let addr = BOARD.touch.addresses[0] as u16;
+    let cfg = i2c_device_config_t {
+        dev_addr_length: i2c_addr_bit_len_t_I2C_ADDR_BIT_LEN_7,
+        device_address: addr,
+        scl_speed_hz: BOARD.touch.bus_hz,
+        ..Default::default()
+    };
+    let mut buf = [0u8; 200];
+    for round in 1..=STALE_READ_ROUNDS {
+        let mut dev: i2c_master_dev_handle_t = ptr::null_mut();
+        let read = unsafe {
+            let added = i2c_master_bus_add_device(bus, &cfg, &mut dev);
+            if added != ESP_OK {
+                log::error!(target: "fault", "touch-stale-read: device: {}", err_name(added));
+                return;
+            }
+            let read = i2c_master_receive(dev, buf.as_mut_ptr(), buf.len(), 1);
+            i2c_master_bus_rm_device(dev);
+            read
+        };
+        let answers = bus_answers(bus, BOARD.touch.addresses);
+        log::info!(target: "fault", "touch-stale-read: round {round}: read {}, search {answers}", err_name(read));
+    }
+    log::info!(target: "fault", "touch-stale-read: {STALE_READ_ROUNDS} rounds done");
 }
 
 /// The bus addresses to ask for the touch controller.
@@ -780,6 +839,10 @@ pub fn init(skip_touch: bool) -> Board {
         },
         searches: 0,
     })));
+    #[cfg(feature = "fault-test")]
+    if p4_hub_base::fault_test::FAULT == p4_hub_base::fault_test::Fault::TouchStaleRead {
+        stale_read_test(bus);
+    }
     let backlight = Backlight::init();
     // queueQUEUE_TYPE_BINARY_SEMAPHORE is 3.
     let flush_done = FlushDone(unsafe { xQueueGenericCreate(1, 0, 3) });

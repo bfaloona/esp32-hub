@@ -319,6 +319,7 @@ A fault at a set time happens 5 s after the first frame, on the first three boot
 | `deep-loop` | Not a fault: a deep sleep of 3 s on each boot, 30 times, to count hangs at the start after a wake. |
 | `card-absent` | No SD card answers. |
 | `card-corrupt` | The SD card's sector 0 reads as zeros, as on a card with no file system. The card's own bytes do not change. |
+| `touch-stale-read` | At the start, 20 rounds of a touch read cut short by a 1 ms limit, each followed by the quick search of the touch addresses. Every search must find the controller. |
 
 `P4_SLEEP_MAX_S=N` at build time sets the longest sleep (default 600 s) for any build.
 

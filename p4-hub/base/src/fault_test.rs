@@ -78,6 +78,10 @@ pub enum Fault {
     /// The card's sector 0 reads as zeros: a card with no file system. The
     /// card's own bytes do not change.
     CardCorrupt,
+    /// At the start, rounds of a touch read cut short by a 1 ms limit, each
+    /// followed by the quick search of the touch addresses. Shows whether the
+    /// search survives what a cut read leaves in the bus driver.
+    TouchStaleRead,
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -142,6 +146,8 @@ const fn pick(name: &str) -> Fault {
         Fault::CardAbsent
     } else if same(name, "card-corrupt") {
         Fault::CardCorrupt
+    } else if same(name, "touch-stale-read") {
+        Fault::TouchStaleRead
     } else if same(name, "none") {
         Fault::None
     } else {
@@ -330,6 +336,7 @@ mod tests {
         assert_eq!(pick("deep-loop"), Fault::DeepLoop);
         assert_eq!(pick("card-absent"), Fault::CardAbsent);
         assert_eq!(pick("card-corrupt"), Fault::CardCorrupt);
+        assert_eq!(pick("touch-stale-read"), Fault::TouchStaleRead);
         assert_eq!(pick("none"), Fault::None);
     }
 
