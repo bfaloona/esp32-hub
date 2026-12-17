@@ -187,27 +187,26 @@ impl NvsHome {
         self.store_bad_settings();
         #[cfg(feature = "settings-test")]
         self.test_hook();
-        let read = |namespace| {
-            self.part
-                .clone()
-                .filter(|_| self.state.usable())
-                .and_then(|part| NvsNamespace::open(part, namespace, false))
+        // Ok(None): the namespace does not exist yet (a read-only open does
+        // not make it). Err: it could not be opened, so nothing is saved.
+        let read = |namespace| match self.part.clone().filter(|_| self.state.usable()) {
+            Some(part) => NvsNamespace::try_open(part, namespace, false),
+            None => Err(ESP_ERR_INVALID_STATE),
         };
         let (hub, hubsec) = (read(NS_SETTINGS), read(NS_SECRETS));
         let empty = Empty;
-        // A missing namespace reads as empty: a read-only open does not make it.
         let hub_store: Option<&dyn KvStore> = match &hub {
-            Some(hub) => Some(hub as &dyn KvStore),
-            None if self.state.usable() => Some(&empty),
-            None => None,
+            Ok(Some(hub)) => Some(hub as &dyn KvStore),
+            Ok(None) => Some(&empty),
+            Err(_) => None,
         };
         let settings = Settings::load(hub_store, self.state);
         let status = settings.status();
         self.newer_schema
             .store(status.newer_schema(), Ordering::Relaxed);
-        let readable = self.state.usable() && !status.read_only;
+        let readable = self.state.usable() && !status.read_only && hubsec.is_ok();
         let ram = match &hubsec {
-            Some(hubsec) if readable => read_secrets(hubsec),
+            Ok(Some(hubsec)) if readable => read_secrets(hubsec),
             _ => [None, None],
         };
         drop((hub, hubsec));
@@ -504,17 +503,27 @@ fn check(err: esp_err_t) -> Result<(), KvError> {
 }
 
 impl NvsNamespace {
+    /// None when the namespace does not exist; an error is logged.
     fn open(part: EspDefaultNvsPartition, namespace: &str, read_write: bool) -> Option<Self> {
+        Self::try_open(part, namespace, read_write).ok().flatten()
+    }
+
+    /// Ok(None) when the namespace does not exist; Err for any other failure.
+    fn try_open(
+        part: EspDefaultNvsPartition,
+        namespace: &str,
+        read_write: bool,
+    ) -> Result<Option<Self>, esp_err_t> {
         match EspNvs::new(part, namespace, read_write) {
-            Ok(nvs) => Some(NvsNamespace {
+            Ok(nvs) => Ok(Some(NvsNamespace {
                 nvs,
                 full: cfg!(feature = "fault-test") && fault_full(),
                 _not_send: PhantomData,
-            }),
-            Err(err) if err.code() == ESP_ERR_NVS_NOT_FOUND => None,
+            })),
+            Err(err) if err.code() == ESP_ERR_NVS_NOT_FOUND => Ok(None),
             Err(err) => {
                 log::warn!(target: "nvs", "open {namespace}: {}", err_name(err.code()));
-                None
+                Err(err.code())
             }
         }
     }
@@ -586,16 +595,31 @@ impl KvStore for NvsNamespace {
         self.nvs.get_u32(key).map_err(kv_err)
     }
 
+    // Read through NVS directly: the wrapper's `get_str` trusts the bytes to
+    // be UTF-8. The buffer may hold a secret, so it is cleared after the copy.
     fn raw_str(&self, key: &str) -> Result<Option<String>, KvError> {
         let Some(len) = self.nvs.str_len(key).map_err(kv_err)? else {
             return Ok(None);
         };
+        let c_key = CString::new(key).map_err(|_| KvError::Other(ESP_ERR_INVALID_ARG))?;
         let mut buf = vec![0u8; len + 1];
-        Ok(self
-            .nvs
-            .get_str(key, &mut buf)
-            .map_err(kv_err)?
-            .map(String::from))
+        let mut size = buf.len();
+        let result = check(unsafe {
+            nvs_get_str(
+                self.handle(),
+                c_key.as_ptr(),
+                buf.as_mut_ptr().cast(),
+                &mut size,
+            )
+        });
+        let text = result.and_then(|()| {
+            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            core::str::from_utf8(&buf[..end])
+                .map(String::from)
+                .map_err(|_| KvError::WrongType)
+        });
+        buf.fill(0);
+        text.map(Some)
     }
 
     fn raw_blob(&self, key: &str) -> Result<Option<Vec<u8>>, KvError> {
@@ -762,13 +786,19 @@ impl Writer {
             return WriteReport::unavailable("batch");
         }
         let factory_reset = batch.factory_reset;
-        for (slot, namespace) in [(&mut self.hub, NS_SETTINGS), (&mut self.hubsec, NS_SECRETS)] {
-            if slot.is_none() {
+        // `hubsec` is opened (and so made) only for a batch that writes it.
+        let needs_secrets = factory_reset || batch.secret.is_some();
+        for (slot, namespace, needed) in [
+            (&mut self.hub, NS_SETTINGS, true),
+            (&mut self.hubsec, NS_SECRETS, needs_secrets),
+        ] {
+            if needed && slot.is_none() {
                 *slot = NvsNamespace::open(self.part.clone(), namespace, true);
             }
         }
-        let report = match (&mut self.hub, &mut self.hubsec) {
-            (Some(hub), Some(hubsec)) => batch.apply(hub, hubsec),
+        let report = match (&mut self.hub, &mut self.hubsec, needs_secrets) {
+            (Some(hub), Some(hubsec), _) => batch.apply(hub, hubsec),
+            (Some(hub), None, false) => batch.apply(hub, &mut Empty),
             _ => WriteReport::unavailable("namespace"),
         };
         if factory_reset && report.ok() {

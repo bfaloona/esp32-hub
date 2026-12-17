@@ -234,6 +234,7 @@ impl StoreState {
 
 pub const NOTICE_NEWER: &str =
     "Settings come from a newer firmware. This firmware uses its defaults and saves nothing.";
+pub const NOTICE_UNREADABLE: &str = "The settings store could not be read. This firmware uses its defaults and saves nothing. A factory reset clears the store.";
 pub const NOTICE_ERASED: &str =
     "The settings store could not be used and was erased. Settings and passwords are reset.";
 pub const NOTICE_UNAVAILABLE: &str = "The settings store did not start. Changes are not saved.";
@@ -264,6 +265,7 @@ impl StoreStatus {
             StoreState::Unavailable => Some(NOTICE_UNAVAILABLE),
             StoreState::ErasedAtStart => Some(NOTICE_ERASED),
             StoreState::Good if self.newer_schema() => Some(NOTICE_NEWER),
+            StoreState::Good if self.read_only => Some(NOTICE_UNREADABLE),
             StoreState::Good => None,
         }
     }
@@ -387,7 +389,15 @@ pub fn read_secret<S: KvStore + ?Sized>(
     match store.kind(id.key()) {
         Ok(None) => Ok(None),
         Ok(Some(Kind::Str)) => match store.raw_str(id.key()) {
-            Ok(Some(text)) => Secret::new(&text).map(Some).ok_or_else(unreadable),
+            Ok(Some(text)) => {
+                // Moved, not copied: the secret's own drop clears the bytes.
+                let text = Secret(text);
+                if text.is_empty() || text.len() > SECRET_MAX {
+                    Err(unreadable())
+                } else {
+                    Ok(Some(text))
+                }
+            }
             Ok(None) => Ok(None),
             Err(_) => Err(unreadable()),
         },
@@ -485,7 +495,8 @@ impl Batch {
             report.factory_reset = true;
             return report;
         }
-        for write in &self.settings {
+        let mut writes = self.settings.iter();
+        for write in writes.by_ref() {
             let result = match write {
                 Write::U32(key, value) => settings.set_u32(key, *value),
                 Write::Str(key, value) => settings.set_str(key, value),
@@ -495,6 +506,7 @@ impl Batch {
                 break;
             }
         }
+        let skipped: Vec<&'static str> = writes.map(Write::key).collect();
         if let Some((id, value)) = &self.secret {
             let result = match value {
                 Some(secret) => secrets.set_str(id.key(), secret.expose()),
@@ -502,6 +514,7 @@ impl Batch {
             };
             note(id.key(), result);
         }
+        report.skipped = skipped;
         report
     }
 }
@@ -511,6 +524,8 @@ impl Batch {
 pub struct WriteReport {
     pub writes: u32,
     pub failed: Vec<(&'static str, KvError)>,
+    /// Keys not tried, because an earlier write of the batch failed.
+    pub skipped: Vec<&'static str>,
     pub factory_reset: bool,
 }
 
@@ -763,6 +778,8 @@ impl Settings {
                 self.told_read_only = true;
                 if self.status.newer_schema() {
                     log::warn!(target: "settings", "not saved, store is from a newer firmware");
+                } else if self.status.state.usable() {
+                    log::warn!(target: "settings", "not saved, store could not be read");
                 } else {
                     log::warn!(target: "settings", "not saved, no store this boot");
                 }
@@ -869,7 +886,21 @@ impl Settings {
     }
 
     /// Read what a batch did. A failed write keeps its value in RAM.
+    /// Take a write report. A setting that failed or was not tried is marked
+    /// changed again, so the next write (a change, `save_now`, a sleep or a
+    /// restart) tries it again. The rest timer is not started again: a full
+    /// store would otherwise be written in a loop.
     pub fn report(&mut self, report: &WriteReport) {
+        let failed = report.failed.iter().map(|&(key, _)| key);
+        for key in failed.chain(report.skipped.iter().copied()) {
+            if let Some(k) = Key::ALL.iter().find(|k| k.name() == key) {
+                self.changed[k.index()] = true;
+            } else if key == KEY_AP_NAME {
+                self.ap_changed = true;
+            } else if key == KEY_SCHEMA {
+                self.schema_due = true;
+            }
+        }
         for &(key, err) in &report.failed {
             self.status.not_saved = true;
             match err {
@@ -894,7 +925,8 @@ impl Settings {
             self.status.state.name(),
             self.status.schema_found.unwrap_or(SCHEMA),
             match self.status.schema_found {
-                None if self.status.state.usable() => " (first start)",
+                None if self.status.state.usable() && !self.status.read_only => " (first start)",
+                None if self.status.state.usable() => " (store unreadable)",
                 None => " (no store)",
                 Some(_) => "",
             }

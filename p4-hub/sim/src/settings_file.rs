@@ -21,6 +21,9 @@ enum Value {
 pub struct SettingsFile {
     path: PathBuf,
     entries: RefCell<BTreeMap<(String, String), Value>>,
+    /// The file could not be read whole: it is never written, so no line of
+    /// it is lost.
+    damaged: bool,
 }
 
 impl SettingsFile {
@@ -28,23 +31,41 @@ impl SettingsFile {
     /// with a warning.
     pub fn open(path: PathBuf) -> Rc<Self> {
         let mut entries = BTreeMap::new();
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            for line in text.lines().filter(|line| !line.trim().is_empty()) {
-                match parse(line) {
-                    Some((namespace, key, value)) => {
-                        entries.insert((namespace, key), value);
+        let mut damaged = false;
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                for line in text.lines().filter(|line| !line.trim().is_empty()) {
+                    match parse(line) {
+                        Some((namespace, key, value)) => {
+                            entries.insert((namespace, key), value);
+                        }
+                        None => {
+                            log::warn!(target: "settings", "settings file: line not read: {line}");
+                            damaged = true;
+                        }
                     }
-                    None => log::warn!(target: "settings", "settings file: line skipped: {line}"),
                 }
             }
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
+            Err(why) => {
+                log::warn!(target: "settings", "settings file not read: {why}");
+                damaged = true;
+            }
+        }
+        if damaged {
+            log::warn!(target: "settings", "settings file kept as it is: changes are not saved");
         }
         Rc::new(SettingsFile {
             path,
             entries: RefCell::new(entries),
+            damaged,
         })
     }
 
     fn save(&self) -> Result<(), KvError> {
+        if self.damaged {
+            return Err(KvError::Unavailable);
+        }
         let mut text = String::new();
         for ((namespace, key), value) in self.entries.borrow().iter() {
             let value = match value {

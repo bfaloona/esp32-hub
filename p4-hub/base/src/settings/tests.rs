@@ -577,3 +577,39 @@ fn a_set_during_a_flush_is_skipped_not_a_panic() {
     drop(held);
     assert_eq!(shared.get(Key::Brightness), 100);
 }
+
+#[test]
+fn a_failed_write_is_tried_again() {
+    let mut store = MemStore::default();
+    store.set_u32("schema", SCHEMA).unwrap();
+    let mut settings = good(&store);
+    settings.set(Key::Brightness, 50, 0);
+    settings.set(Key::DimAfterS, 40, 0);
+    let batch = settings.take_all().unwrap();
+    store.full = true;
+    let mut secrets = MemStore::default();
+    let report = batch.apply(&mut store, &mut secrets);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.skipped, vec!["dim_after_s"]);
+    settings.report(&report);
+    store.full = false;
+    let again = settings.take_all().unwrap();
+    let report = again.apply(&mut store, &mut secrets);
+    assert!(report.ok());
+    assert_eq!(store.map.get("bright"), Some(&MemValue::U32(50)));
+    assert_eq!(store.map.get("dim_after_s"), Some(&MemValue::U32(40)));
+}
+
+#[test]
+fn an_unreadable_schema_shows_a_notice() {
+    let store = with(&[("schema", MemValue::Str(String::from("1")))]);
+    let settings = good(&store);
+    let status = settings.status();
+    assert!(status.read_only);
+    assert_eq!(status.notice(), Some(NOTICE_UNREADABLE));
+    assert!(
+        settings
+            .start_line((100, BrightnessFrom::Default))
+            .ends_with("(store unreadable)")
+    );
+}
