@@ -176,7 +176,7 @@ Each wake of the power test is 2 to 3 ms slower, inside the 3 ms limit. The redr
 
 R1-4 (two cheap text speed trials), trial K. The setting is `LV_TINY_TTF_CACHE_KERNING_CNT` in `lv_conf.h`, the count of letter pairs that each TrueType font keeps. Each run is the `ttf` run of the `frame-test` build, three boots after the flash boot. Logs: `local/p4-hub-stage-1/r14/` (not in git).
 
-| Kerning pairs | Render time, average | Longest | Frames in 5 s | Layout of the page | Internal free after the TrueType page (`ttf` run) | The four full seconds of the scroll |
+| Kerning pairs | Render time, average | Longest | Frames in 5 s | Layout of the page | Internal free after the TrueType first show and after the scroll (`ttf` run) | The four full seconds of the scroll |
 |---|---|---|---|---|---|---|
 | 256 (today; baseline on this branch, `base-ttf`) | 68.3 ms | 78.4 to 78.6 ms | 71 | 8745 ms in refreshes, 2688 ms of it drawing | 208 KB | 60.6, 67.0, 72.8, 76.3 ms |
 | 1024 (`k1024`) | 68.3 ms | 78.4 to 78.5 ms | 71 | 8745 ms, 2688 ms | 208 KB | 60.6, 67.0, 72.8, 76.3 ms |
