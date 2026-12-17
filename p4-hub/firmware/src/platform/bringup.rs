@@ -462,7 +462,7 @@ impl SharedTouch {
         }
         slot.touch = None;
         touch_line::disarm();
-        slot.touch = Touch::probe(slot.bus, addresses);
+        slot.touch = Touch::probe(slot.bus, addresses, false);
         match slot.touch {
             Some(_) => outcome(ESP_OK),
             None => TOUCH_ABSENT,
@@ -517,7 +517,8 @@ fn probe_addresses() -> &'static [u32] {
 impl Touch {
     /// Look for the controller at each address. Creating the driver pulses the
     /// controller's reset pin. None: no address answered.
-    fn probe(bus: i2c_master_bus_handle_t, addresses: &[u32]) -> Option<Self> {
+    /// `hang`: the `touch-hang` fault test holds every read to the time limit.
+    fn probe(bus: i2c_master_bus_handle_t, addresses: &[u32], hang: bool) -> Option<Self> {
         let cfg = esp_lcd_touch_config_t {
             x_max: BOARD.panel.width as u16,
             y_max: BOARD.panel.height as u16,
@@ -528,7 +529,7 @@ impl Touch {
         for &addr in addresses {
             let mut handle: esp_lcd_touch_handle_t = ptr::null_mut();
             unsafe {
-                let io = match touch_io::new(bus, addr as u16, BOARD.touch.bus_hz) {
+                let io = match touch_io::new(bus, addr as u16, BOARD.touch.bus_hz, hang) {
                     Ok(io) => io,
                     Err(err) => {
                         log::error!("touch bus device at 0x{addr:02x}: {}", err_name(err));
@@ -628,10 +629,7 @@ fn ldo(supply: &p4_hub_base::board::Supply) -> esp_ldo_channel_handle_t {
 fn touch_hang_now() -> bool {
     #[cfg(feature = "fault-test")]
     {
-        use p4_hub_base::fault_test::{FAULT, Fault};
-        if FAULT == Fault::TouchHang
-            && unsafe { esp_reset_reason() } == esp_reset_reason_t_ESP_RST_DEEPSLEEP
-        {
+        if p4_hub_base::fault_test::touch_hangs() {
             log::warn!(target: "fault", "touch-hang: every touch read of this start is held to the bus's time limit");
             return true;
         }
@@ -778,11 +776,7 @@ pub fn init(skip_touch: bool) -> Board {
         touch: if skip_touch {
             None
         } else {
-            let hang = touch_hang_now();
-            touch_io::set_hang(hang);
-            let touch = Touch::probe(bus, probe_addresses());
-            touch_io::set_hang(false);
-            touch
+            Touch::probe(bus, probe_addresses(), touch_hang_now())
         },
         searches: 0,
     })));

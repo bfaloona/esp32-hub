@@ -499,7 +499,7 @@ impl<P: Sys> Shell<P> {
             record.abnormal
         );
         #[cfg(feature = "fault-test")]
-        crate::fault_test::note_boot(&record);
+        crate::fault_test::note_boot(&record, boot.reset_class);
         Shell {
             sys: PhantomData,
             boot,

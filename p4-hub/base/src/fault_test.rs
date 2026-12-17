@@ -5,9 +5,10 @@
 //! fault that resets the board happens only on the first `FAULT_BOOTS` boots
 //! after a power-on or a flash, so the board then runs on.
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::boot::BootRecord;
+use crate::hal::ResetClass;
 
 /// The fault of this build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,13 +174,25 @@ pub const DEEP_SLEEP_S: u32 = 3;
 /// The wakes of `deep-loop`: the boot after the last one stays up.
 pub const DEEP_LOOP_WAKES: u32 = 30;
 
-/// This boot's count since power-on, for the faults that the platform layer
-/// makes before the shell runs.
+/// This boot's count since power-on, and whether it is a wake from a deep
+/// sleep, for the faults that the platform layer makes before the shell runs.
 static BOOTS: AtomicU32 = AtomicU32::new(0);
+static WOKE: AtomicBool = AtomicBool::new(false);
 
-/// Called once at start with this boot's record.
-pub fn note_boot(record: &BootRecord) {
+/// Called once at start with this boot's record and reset class.
+pub fn note_boot(record: &BootRecord, reset: ResetClass) {
     BOOTS.store(record.boots, Ordering::Relaxed);
+    WOKE.store(reset == ResetClass::Woke, Ordering::Relaxed);
+}
+
+/// True: the touch controller's reads at this start are held to the bus's
+/// time limit (`touch-hang`, at the start after the deep sleep).
+pub fn touch_hangs() -> bool {
+    touch_hangs_on(FAULT, WOKE.load(Ordering::Relaxed))
+}
+
+fn touch_hangs_on(fault: Fault, woke: bool) -> bool {
+    fault == Fault::TouchHang && woke
 }
 
 /// True: the panel's start step fails on this boot.
@@ -284,7 +297,6 @@ impl FaultTest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hal::ResetClass;
 
     /// The record of boot `boots` after a power-on, each reset of class `reset`.
     fn record(boots: u32, reset: ResetClass) -> BootRecord {
@@ -373,30 +385,18 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_panel_run_pauses_longer_each_boot_and_then_draws() {
-        // Each failed boot ends in a panic, an abnormal reset.
-        let table: alloc::vec::Vec<(u32, u32, bool)> = (1..=9)
-            .map(|boots| {
-                let r = record(boots, ResetClass::Abnormal);
-                (r.abnormal, r.pause_ms(), panel_fails_on(Fault::PanelDead, r.boots))
-            })
-            .collect();
-        assert_eq!(
-            table,
-            [
-                (0, 0, true),
-                (1, 0, true),
-                (2, 0, true),
-                (3, 0, true),
-                (4, 2_000, true),
-                (5, 4_000, true),
-                (6, 8_000, true),
-                (7, 16_000, false),
-                (8, 32_000, false),
-            ]
-        );
+    fn the_panel_fails_on_boots_one_to_seven_only() {
+        let fails: alloc::vec::Vec<bool> =
+            (0..=8).map(|boots| panel_fails_on(Fault::PanelDead, boots)).collect();
+        assert_eq!(fails, [false, true, true, true, true, true, true, true, false]);
         assert!(!panel_fails_on(Fault::None, 1));
-        assert!(!panel_fails_on(Fault::PanelDead, 0), "boot count not known yet");
+    }
+
+    #[test]
+    fn the_touch_hangs_only_at_a_wake_in_its_own_test() {
+        assert!(touch_hangs_on(Fault::TouchHang, true));
+        assert!(!touch_hangs_on(Fault::TouchHang, false));
+        assert!(!touch_hangs_on(Fault::DeepLoop, true));
     }
 
     #[test]

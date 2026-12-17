@@ -9,21 +9,16 @@
 
 use core::ffi::c_void;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
 
 use esp_idf_svc::sys::*;
 
-/// A GT911 transfer is at most about 42 bytes, about 1 ms at 400 kHz. A failed
-/// search of both addresses costs at most 4 reads at the limit plus the
+/// A touch controller's transfer is a few dozen bytes, about 1 ms at 400 kHz.
+/// A failed search of both addresses costs a few reads at the limit plus the
 /// driver's reset pulses, far under the 5 s watchdog.
 pub const LIMIT_MS: i32 = 50;
 
-/// The register address, then the data. The GT911 driver writes 1 byte.
+/// The register address, then the data. The touch driver writes 1 byte.
 const MAX_WRITE: usize = 32;
-
-/// Set while the board starts after a deep sleep, in the `touch-hang` fault
-/// test: every read is then held to the limit and fails.
-static HANG: AtomicBool = AtomicBool::new(false);
 
 #[repr(C)]
 struct TouchIo {
@@ -31,6 +26,8 @@ struct TouchIo {
     base: esp_lcd_panel_io_t,
     dev: i2c_master_dev_handle_t,
     addr: u16,
+    /// The `touch-hang` fault test: every read is held to the limit and fails.
+    hang: bool,
 }
 
 /// A bounded IO for the controller at `addr` on `bus`.
@@ -38,6 +35,7 @@ pub fn new(
     bus: i2c_master_bus_handle_t,
     addr: u16,
     scl_hz: u32,
+    hang: bool,
 ) -> Result<esp_lcd_panel_io_handle_t, esp_err_t> {
     let cfg = i2c_device_config_t {
         dev_addr_length: i2c_addr_bit_len_t_I2C_ADDR_BIT_LEN_7,
@@ -60,17 +58,13 @@ pub fn new(
         },
         dev,
         addr,
+        hang,
     });
     Ok(Box::into_raw(io).cast())
 }
 
-/// The `touch-hang` fault test: hold every read to the limit, or stop.
-pub fn set_hang(on: bool) {
-    HANG.store(on, Ordering::Relaxed);
-}
-
 fn now_ms() -> i64 {
-    unsafe { esp_timer_get_time() / 1000 }
+    super::now_us() / 1000
 }
 
 /// Log a transfer that ran to the time limit. A missing part fails at once
@@ -94,9 +88,9 @@ unsafe extern "C" fn rx_param(
 ) -> esp_err_t {
     let io = unsafe { &*io.cast::<TouchIo>() };
     let start = now_ms();
-    if HANG.load(Ordering::Relaxed) {
+    if io.hang {
         // As a read that never returns would be, with the limit.
-        unsafe { vTaskDelay((LIMIT_MS as u32 * configTICK_RATE_HZ).div_ceil(1000)) };
+        super::delay_ms(LIMIT_MS as u32);
         return checked(io, "read (fault test)", start, ESP_ERR_TIMEOUT);
     }
     let err = unsafe {

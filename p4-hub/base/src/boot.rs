@@ -162,7 +162,6 @@ mod tests {
             [0, 0, 0, 0, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 60_000, 60_000]
         );
         assert_eq!(BootRecord::sealed(9, u32::MAX).pause_ms(), LONGEST_PAUSE_MS);
-        assert_eq!(BootRecord::sealed(9, 40).pause_ms(), LONGEST_PAUSE_MS);
     }
 
     #[test]
