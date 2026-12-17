@@ -50,7 +50,7 @@ What every hub feature needs. In this order, because each item uses the one befo
 | ID | Item | Scope | Open point |
 |---|---|---|---|
 | R2-1 | SD card | Read first, then write. A file listing. A card that is missing or damaged leaves a running board. | Which file system the internal `storage` partition gets, if any |
-| R2-2 | Settings store | Named values that survive a reset: brightness, idle times, the hotspot's name and password, the admin's secret | In flash (ESP-IDF's key-value store) or in a file on the card. Secrets stay in flash, not on a card that can be pulled. |
+| R2-2 | Settings store | Named values that survive a reset: brightness, idle times, the hotspot's name and password, the admin's secret | Done 2026-12-17, branch `p4-hub/r2-2-settings-store`: in flash, in ESP-IDF's key-value store (RT-22, settings store on the display board). Open: RT-22 OPEN-1 to OPEN-5. |
 | R2-3 | UI kit | The pages and views that apps share: a page frame, a list, a text view that lays its text out in parts, a message box. Built from the demo's working code. | How much of LVGL the kit hides. It is also the list of calls an installed app would get later. |
 | R2-4 | Update from the SD card | The firmware reads a new image from the card, checks it, writes the second app slot and restarts. A failed start returns to the old slot. | Whether an image must be signed from the start |
 | R2-5 | Radio soak and memory budget | Both radios up for 24 hours with pages shown. A written budget for internal RAM, and the moves to PSRAM that it needs. | Which allocations move to PSRAM, and what each costs in speed |
