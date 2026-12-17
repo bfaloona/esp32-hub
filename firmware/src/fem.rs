@@ -2,14 +2,19 @@
 //! antenna), receive side only. Without power on GPIO7 and the chip enabled on GPIO2, the
 //! radio starts and listens but hears nothing.
 //!
-//! Copied from meshcore-rs `firmware/models/heltec/v4/src/fem.rs` at the pinned commit. GPIO2
-//! floats low on a V4.2 (GC1109, mode pin GPIO46) and high on a V4.3 (KCT8103L, pin GPIO5).
+//! Copied from meshcore-rs (github.com/cm4ker/meshcore-rs, commit 2d79a81,
+//! `firmware/models/heltec/v4/src/fem.rs`), Copyright (c) 2026 cm4ker, under the MIT License in
+//! `firmware/LICENSE-meshcore-rs`. Changes: receive only, and no LNA setting (the KCT8103L
+//! keeps meshcore-rs's default, bypassed).
+//!
+//! GPIO2 floats low on a V4.2 (GC1109, mode pin GPIO46) and high on a V4.3 (KCT8103L, pin GPIO5).
 
 use embassy_time::Timer;
 use esp_hal::gpio::{AnyPin, Flex, InputConfig, Level, Output, OutputConfig, Pull};
+use log::info;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FemType {
+#[derive(Debug)]
+enum FemType {
     /// Heltec V4.2.
     Gc1109,
     /// Heltec V4.3.
@@ -18,7 +23,6 @@ pub enum FemType {
 
 /// Holds the front end's pins: dropping it would let the pins float.
 pub struct Fem<'d> {
-    pub kind: FemType,
     _ldo: Output<'d>,
     _csd: Flex<'d>,
     _ctl: Output<'d>,
@@ -49,6 +53,7 @@ impl<'d> Fem<'d> {
         csd.apply_output_config(&OutputConfig::default());
         csd.set_output_enable(true);
 
+        info!("[radio ] Heltec V4 front end: {kind:?}");
         // GC1109: CPS low is receive. KCT8103L: CTX high bypasses the low-noise amplifier,
         // meshcore-rs's default ("hears better bypassed").
         let ctl = match kind {
@@ -56,7 +61,6 @@ impl<'d> Fem<'d> {
             FemType::Kct8103l => Output::new(kct_ctx, Level::High, OutputConfig::default()),
         };
         Self {
-            kind,
             _ldo: ldo,
             _csd: csd,
             _ctl: ctl,
