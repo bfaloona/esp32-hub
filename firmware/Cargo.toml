@@ -24,7 +24,7 @@ hub-logic = { path = "../crates/hub-logic" }
 hub-mcair = { path = "../crates/hub-mcair" }
 
 # Version set from esp-generate 2.0.0 (2026-12-12).
-# Exactly 1.2.2: an esp-hal 1.2.3 image did not start on the ThinkNode M2 (research/MP-3).
+# Exactly 1.2.2: an esp-hal 1.2.3 image did not start on the ThinkNode M2 (research/lora-hub/MP-3).
 esp-hal = { version = "=1.2.2", features = ["esp32s3", "log-04", "unstable"] }
 esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp-radio", "esp32s3", "log-04"] }
 # The hotspot. Same version as oxymesh on the M2, which uses it for Bluetooth only.

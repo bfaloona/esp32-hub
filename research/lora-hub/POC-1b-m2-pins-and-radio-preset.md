@@ -143,7 +143,7 @@ In lora-phy this is `Config { use_dcdc: true, .. }`. No source shows the M2 circ
 
 ## Q3: MeshCore US radio preset
 
-Read from SRC-8 on 2026-12-12. Unchanged from the values in `research/RT-4-meshcore-rust-reuse.md`.
+Read from SRC-8 on 2026-12-12. Unchanged from the values in `research/lora-hub/RT-4-meshcore-rust-reuse.md`.
 
 | Setting | Value | Source | Confidence |
 |---|---|---|---|
@@ -194,7 +194,7 @@ POC-1b does not need PSRAM. The 73,744-byte heap is the first limit to check. PS
   1. Use lora-phy from git at revision `15332dab3b4dd39d809990b712cf3ce1f73b14a9` (2026-10-30), the one mcrs pins. At that revision `defmt` is optional (feature `defmt-03`, off by default), the same as at `164b7bf`. Its changelog already lists the breaking changes: RSSI and SNR are newtypes in 0.25 dB units, and `rx()` reports a payload CRC failure as `RadioError::CrcError` instead of passing a bad buffer up. It also has the low data rate optimization (LDRO) fix for narrow bandwidths. The two later breaking changes on main (`PhyRxTx::tx` return type, CAD result) touch LoRaWAN and CAD only.
   2. Keep 3.0.1 and turn on esp-println's `defmt-espflash` feature, which installs a defmt logger beside `log` output (SRC-9, esp-println README). Not tested.
 - Option 1 matches the reference port and drops frames with a bad CRC in the driver. Not compiled for this firmware.
-- With 3.0.1, a frame with a bad CRC reaches the hub's parser. For a group text message the parser checks the MeshCore MAC (see `research/RT-4-meshcore-rust-reuse.md`), so a damaged group text fails there. Adverts carry a signature, which the parser does not check today (`crates/hub-logic/src/meshcore.rs` line 267).
+- With 3.0.1, a frame with a bad CRC reaches the hub's parser. For a group text message the parser checks the MeshCore MAC (see `research/lora-hub/RT-4-meshcore-rust-reuse.md`), so a damaged group text fails there. Adverts carry a signature, which the parser does not check today (`crates/hub-logic/src/meshcore.rs` line 267).
 
 ### Reference code
 

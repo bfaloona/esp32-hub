@@ -138,7 +138,7 @@ What each board would change. No code was written and neither board was in hand.
 | Audio codec | ES8311 with ES7210, in place of the NS4168. Board module: the parts list. Platform layer: no audio code exists for either version. | ES8311 with ES7210, and an NS4150B amplifier with its enable on GPIO53. Same. |
 | Microphones | Two, in place of one. Board module: the parts list. | Two. Same. |
 | Clock chip | Added, name not stated. Board module: the parts list. Platform layer: a driver when the firmware needs the time. | None named; a header for a clock battery. Board module: the parts list. |
-| SD card | Not stated as changed (1-bit wiring on V2.0, `research/RT-7-apps-and-content-from-sd.md`). | 4-wire, GPIO39 to GPIO44. Board module: the pins, when storage is built. |
+| SD card | Not stated as changed (1-bit wiring on V2.0, `research/two-board-hub/RT-7-apps-and-content-from-sd.md`). | 4-wire, GPIO39 to GPIO44. Board module: the pins, when storage is built. |
 | Battery | Not stated as changed. | A connector for a 3.7 V cell with charging; charger chip not stated. Board module: the parts list. |
 | Link UART and wake line | Not stated as changed. | Board module: pins from the 40-pin header. |
 | Base logic | No change. | No change. |

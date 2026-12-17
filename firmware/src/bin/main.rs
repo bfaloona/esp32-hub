@@ -81,7 +81,7 @@ async fn main(spawner: Spawner) -> ! {
     web::start(&spawner, peripherals.WIFI, seed, &HUB);
 
     // MeshCore's M2 target makes GPIO48 an output and never writes it, so it stays low.
-    // Keep it so: the board's use of the pin is not known (research/POC-1b, PROB-2).
+    // Keep it so: the board's use of the pin is not known (research/lora-hub/POC-1b, PROB-2).
     let out = OutputConfig::default();
     let _gpio48 = Output::new(peripherals.GPIO48, Level::Low, out);
     let spi = Spi::new(

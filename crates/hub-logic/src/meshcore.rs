@@ -1,7 +1,7 @@
 //! MeshCore packet parsing: the two packet types the hub needs, read from real bytes.
 //!
 //! Format source: meshcore-dev/MeshCore `docs/packet_format.md` and `docs/payloads.md`.
-//! See `research/RT-4-meshcore-rust-reuse.md` for the commit, the key and the test packets.
+//! See `research/lora-hub/RT-4-meshcore-rust-reuse.md` for the commit, the key and the test packets.
 
 use alloc::format;
 use alloc::string::String;

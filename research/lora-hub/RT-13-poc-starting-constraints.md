@@ -6,7 +6,7 @@ Update 2026-12-14, for the owner's statements of 2026-12-13. The text below is n
 
 - The owner said that "client type" in the direction means a mesh role (companion, repeater, bridge), not the stock C++ code base. A Rust port of MeshCore is thus allowed. The summary line "The current Rust firmware and its parser do not fit the owner's direction and retire" no longer holds for the firmware. The hub's own parser on the device stays on hold.
 - The summary line "No project found serves pages for visitors from a hotspot on the same board as a MeshCore client" is out of date. Two forks now come close: `Pietwars/DisAHRsterRadio-MeshCore` and `eastmesh/serenity` (COR-6 in [`RT-15-next-step-sketches.md`](RT-15-next-step-sketches.md)).
-- The memory check ran with a flash (BRD-12 in `research/POC-1b-m2-pins-and-radio-preset.md`). The owner chose a path that does not start from this file's recommendation: [`docs/plan-m2-path.md`](../docs/plan-m2-path.md).
+- The memory check ran with a flash (BRD-12 in `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`). The owner chose a path that does not start from this file's recommendation: [`docs/lora-hub/lora-hub-m2-path.md`](../../docs/lora-hub/lora-hub-m2-path.md).
 
 This file uses the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. Custom firmware is acceptable. A one-off design ("snowflake") is not, where available software does the job.
 
@@ -165,7 +165,7 @@ Stop rule: if step 1 or step 3 shows that memory does not fit, move the hub laye
 | `hub-sim` | 510 lines | Keep, frozen, until the C++ pages exist | It is the reference for how the pages look. Then retire, or keep by PCD-3. |
 | Tests | 89 cases | Port the page, store and filter cases | The parser cases retire with the parser. |
 | CI, `justfile`, scripts | 324 lines | Replace the commands, keep the shape | `pio run` for the hub target and `pio test -e native`. The Rust jobs stay while Rust code stays. |
-| Research files and `docs/` | | Keep | After the decision, update `docs/architecture.md`, `docs/roadmap.md` (the PH-1 rungs) and `research/topics.md` (RT-4, RT-10, RT-12 rows). |
+| Research files and `docs/` | | Keep | After the decision, update `docs/two-board-hub/two-board-hub-architecture.md`, `docs/two-board-hub/two-board-hub-roadmap.md` (the PH-1 rungs) and `research/topics.md` (RT-4, RT-10, RT-12 rows). |
 | The POC-1b goal prompt (outside git) | | Rewrite | Its fixed decision "bare-metal Rust with esp-hal" no longer holds. |
 
 The loss is real: the simulator-first way of work ends unless PCD-3 keeps it. The line count lost is small (the repository is one day old).

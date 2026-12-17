@@ -223,7 +223,7 @@ Not covered: the MeshCore Discord was not read. The project split noted in CF-3 
 - Cost: PATH-A, the hub writes and maintains its own protocol code. PATH-B, one more board and more power. PATH-C, the Rust firmware and the simulator are dropped (C-1), or the hub moves onto a young port (C-2).
 - Options: MC-1-a PATH-A. MC-1-b PATH-B (B-1). MC-1-c PATH-C with C-1. MC-1-d PATH-C with C-2.
 - Owner direction 2026-12-13: the hub does not create a new MeshCore client type, so PATH-A is out. The hub runs an existing client type and adds its features on top. A fork is for a written gap only, and it should be able to send changes upstream. The owner pictures one board that uses the M2's own Wi-Fi, which is C-1. The memory check (TST-3) decides between C-1 and PATH-B. Starting constraints: [`RT-13-poc-starting-constraints.md`](RT-13-poc-starting-constraints.md).
-- Update 2026-12-14: the owner said on 2026-12-13 that "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base. A Rust port of MeshCore (C-2) is thus allowed. The memory check ran, and the owner chose a path that starts from neither C-1 nor PATH-B: [`docs/plan-m2-path.md`](../docs/plan-m2-path.md).
+- Update 2026-12-14: the owner said on 2026-12-13 that "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base. A Rust port of MeshCore (C-2) is thus allowed. The memory check ran, and the owner chose a path that starts from neither C-1 nor PATH-B: [`docs/lora-hub/lora-hub-m2-path.md`](../../docs/lora-hub/lora-hub-m2-path.md).
 
 ### MC-2: Own protocol code, or the meshcore-rs crate
 

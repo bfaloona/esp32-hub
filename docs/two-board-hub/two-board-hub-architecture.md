@@ -1,8 +1,8 @@
 # Architecture
 
-> **Scope, 2026-12-15.** This document describes the two-board offline survival hub (PRJ-3 in [`projects.md`](projects.md)). The repo's main project is now the P4 hub firmware (PRJ-1), which this document does not cover. This document stays as written until PRJ-3 moves to a repo of its own.
+> **Scope, 2026-12-15.** This document describes the two-board offline survival hub (PRJ-3 in [`projects.md`](../projects.md)). The repo's main project is now the P4 hub firmware (PRJ-1), which this document does not cover. This document stays as written until PRJ-3 moves to a repo of its own.
 
-For the terms (core board, display board, core mode, expanded mode, standby), see [`research/topics.md`](../research/topics.md).
+For the terms (core board, display board, core mode, expanded mode, standby), see [`research/topics.md`](../../research/topics.md).
 
 Each diagram marks the state of a part with a label and a line style:
 
@@ -19,16 +19,16 @@ These markers show where this document is not complete:
 
 ## The direction of 2026-12-13
 
-This document shows the code as built. The simulator parses MeshCore packets with the hub's own Rust code; the core board reads them with `mc-air`, the protocol crate of the Rust port oxymesh (`crates/hub-mcair`). The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../research/topics.md)).
+This document shows the code as built. The simulator parses MeshCore packets with the hub's own Rust code; the core board reads them with `mc-air`, the protocol crate of the Rust port oxymesh (`crates/hub-mcair`). The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../../research/topics.md)).
 
-The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/scope-analysis.md`](scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/plan-m2-path.md`](plan-m2-path.md).
+The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/two-board-hub/two-board-hub-scope-analysis.md`](two-board-hub-scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/lora-hub/lora-hub-m2-path.md`](../lora-hub/lora-hub-m2-path.md).
 
 The diagrams below do not show a design for that direction, because its main parts are not decided:
 
 | Open question | Decision | Where |
 |---|---|---|
-| Is the hotspot always on, or is very low power a core offering? | ARD-1 | [`research/RT-14-cortex-m-core-and-rust.md`](../research/RT-14-cortex-m-core-and-rust.md) |
-| One board or two for the mesh node and the hub's code? | PCD-1, ARD-2 | [`research/RT-13-poc-starting-constraints.md`](../research/RT-13-poc-starting-constraints.md), RT-14 |
+| Is the hotspot always on, or is very low power a core offering? | ARD-1 | [`research/lora-hub/RT-14-cortex-m-core-and-rust.md`](../../research/lora-hub/RT-14-cortex-m-core-and-rust.md) |
+| One board or two for the mesh node and the hub's code? | PCD-1, ARD-2 | [`research/lora-hub/RT-13-poc-starting-constraints.md`](../../research/lora-hub/RT-13-poc-starting-constraints.md), RT-14 |
 | Which language is the hub's own code in? | PCD-3, ARD-3 | RT-13, RT-14 |
 
 RT-13 advises that stock MeshCore code replaces the `meshcore` parser, and that the page designs, the tests and the research stay. The scope analysis gives the order for these decisions. The M2 path does not wait for them: its last step puts a protocol crate from a Rust port in the place of the parser on the device.
@@ -73,10 +73,10 @@ flowchart TB
 | Wi-Fi hotspot | BUILT, with a captive portal | `firmware/src/web.rs`: an open network, DHCP that names the hub as the DNS server, and the pages on port 80. `firmware/src/dns.rs` answers every name with 192.168.4.1. The phones' check addresses and any other host name get a redirect to the start page, `/` (`crates/hub-logic/src/pages.rs`). |
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
-| Pin numbers for each part | Needs the core board (POC-1b) | Desk research gives each pin with a confidence level: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
-| Display board | Firmware exists in `p4-hub/` (a test screen, power states, and its side of the link); `just ci` runs the host tests of its base and does not build the firmware | POC-2. Research topics RT-3, RT-6 and RT-17. See [`p4-hub/README.md`](../p4-hub/README.md). |
-| Serial link and power switch between the boards | Display board side: code exists (the protocol in `crates/hub-link`, the command handling in `p4-hub/base/src/link.rs`, behind the cargo feature `link`), tested on the host and by a self-test on the board. Core board side and the wiring: PLANNED | Research topic RT-2. The pattern is chosen (serial link and a load switch). The control commands (screen, brightness, sleep, wake, status) are in [`research/RT-17-display-board-power.md`](../research/RT-17-display-board-power.md). The content protocol is PD-13 (serial protocol between the boards): TBD (Brandon to fill). No second device was wired. |
-| Battery and charger hardware | PLANNED | Design PWR-3 chosen 2026-12-12: an external solar power manager feeds both boards, and the M2 cell is the reserve. The model, (B) or (C), is open. Research topic RT-9, [`research/RT-9-power-design.md`](../research/RT-9-power-design.md) and [`research/RT-9-battery-options.md`](../research/RT-9-battery-options.md). |
+| Pin numbers for each part | Needs the core board (POC-1b) | Desk research gives each pin with a confidence level: [`research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`](../../research/lora-hub/POC-1b-m2-pins-and-radio-preset.md). |
+| Display board | Firmware exists in `p4-hub/` (a test screen, power states, and its side of the link); `just ci` runs the host tests of its base and does not build the firmware | POC-2. Research topics RT-3, RT-6 and RT-17. See [`p4-hub/README.md`](../../p4-hub/README.md). |
+| Serial link and power switch between the boards | Display board side: code exists (the protocol in `crates/hub-link`, the command handling in `p4-hub/base/src/link.rs`, behind the cargo feature `link`), tested on the host and by a self-test on the board. Core board side and the wiring: PLANNED | Research topic RT-2. The pattern is chosen (serial link and a load switch). The control commands (screen, brightness, sleep, wake, status) are in [`research/RT-17-display-board-power.md`](../../research/RT-17-display-board-power.md). The content protocol is PD-13 (serial protocol between the boards): TBD (Brandon to fill). No second device was wired. |
+| Battery and charger hardware | PLANNED | Design PWR-3 chosen 2026-12-12: an external solar power manager feeds both boards, and the M2 cell is the reserve. The model, (B) or (C), is open. Research topic RT-9, [`research/two-board-hub/RT-9-power-design.md`](../../research/two-board-hub/RT-9-power-design.md) and [`research/two-board-hub/RT-9-battery-options.md`](../../research/two-board-hub/RT-9-battery-options.md). |
 
 ## The software
 
@@ -214,7 +214,7 @@ Other paths stop a packet:
 
 | Topic | State |
 |---|---|
-| Posting from the messages page (CF-3) | PLANNED. Decided 2026-12-12: a post goes out as `HubName: TypedName: text` ([`research/CF-3-post-names.md`](../research/CF-3-post-names.md)). Rate limit and channels: TBD (Brandon to fill). |
+| Posting from the messages page (CF-3) | PLANNED. Decided 2026-12-12: a post goes out as `HubName: TypedName: text` ([`research/lora-hub/CF-3-post-names.md`](../../research/lora-hub/CF-3-post-names.md)). Rate limit and channels: TBD (Brandon to fill). |
 | The hub as a repeater for other mesh nodes | Client only for now (owner, 2026-12-12). Decide after POC-1b measures power. Research topic RT-4. |
 | Wake the display board (CF-7) | PLANNED. POC-2. |
 | Standby with real sleep and power control | PLANNED. The `board` module is the model for it. |
@@ -222,12 +222,12 @@ Other paths stop a packet:
 | A clock (CF-5) | Needs the core board (POC-1b). The board has no time source; pages show times as "N min ago" from uptime. |
 | Measured current for each part | Needs the core board (POC-1b). All figures are estimates from datasheets. |
 | Storage that survives a restart | Not in POC-1b (PD-5 in the roadmap, decided 2026-12-13). The store stays in RAM. Storage that survives a restart waits for a later phase. |
-| Offline content format and source (RT-5) | Two tiers from one source folder (SC-1c, owner, 2026-12-13): a text set in core board flash and a larger pack on the display board's SD card. Placeholder text stays until real content exists. Sources and format are open decisions SC-2 to SC-12 in [`research/RT-5-survival-content-integration.md`](../research/RT-5-survival-content-integration.md). |
-| Display board software (RT-3, RT-6, RT-7) | Started. POC-2: Rust `std` on ESP-IDF with LVGL 9.5 (PD-2, display board stack and GUI toolkit, decided 2026-12-15) runs a test screen on the board; see [`p4-hub/README.md`](../p4-hub/README.md). The app model is PD-10 (open). |
+| Offline content format and source (RT-5) | Two tiers from one source folder (SC-1c, owner, 2026-12-13): a text set in core board flash and a larger pack on the display board's SD card. Placeholder text stays until real content exists. Sources and format are open decisions SC-2 to SC-12 in [`research/two-board-hub/RT-5-survival-content-integration.md`](../../research/two-board-hub/RT-5-survival-content-integration.md). |
+| Display board software (RT-3, RT-6, RT-7) | Started. POC-2: Rust `std` on ESP-IDF with LVGL 9.5 (PD-2, display board stack and GUI toolkit, decided 2026-12-15) runs a test screen on the board; see [`p4-hub/README.md`](../../p4-hub/README.md). The app model is PD-10 (open). |
 
 ## More detail
 
-- The design decisions for POC-1: [`docs/superpowers/specs/2026-12-12-poc-1-core-board-design.md`](superpowers/specs/2026-12-12-poc-1-core-board-design.md)
-- The MeshCore packet format, key and test packets: [`research/RT-4-meshcore-rust-reuse.md`](../research/RT-4-meshcore-rust-reuse.md)
-- How to build, test and change the code: [`docs/development.md`](development.md)
-- Phases, next steps and pending decisions: [`docs/roadmap.md`](roadmap.md)
+- The design decisions for POC-1: [`docs/lora-hub/2026-12-12-poc-1-core-board-design.md`](../lora-hub/2026-12-12-poc-1-core-board-design.md)
+- The MeshCore packet format, key and test packets: [`research/lora-hub/RT-4-meshcore-rust-reuse.md`](../../research/lora-hub/RT-4-meshcore-rust-reuse.md)
+- How to build, test and change the code: [`docs/development.md`](../development.md)
+- Phases, next steps and pending decisions: [`docs/two-board-hub/two-board-hub-roadmap.md`](two-board-hub-roadmap.md)

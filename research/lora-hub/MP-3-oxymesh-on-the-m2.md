@@ -1,6 +1,6 @@
 # MP-3: the Rust MeshCore port oxymesh on the M2
 
-Date: 2026-12-14 (Pacific). Results of step MP-3 in [`docs/plan-m2-path.md`](../docs/plan-m2-path.md) (EFF-4, a Rust MeshCore port on the M2, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)). This file covers EFF-4 steps 1 to 4: the board test program, the M2 board file, and the port on the board. The board file went to the port as [pull request 13](https://github.com/tduh42/oxymesh/pull/13) on 2026-12-14.
+Date: 2026-12-14 (Pacific). Results of step MP-3 in [`docs/lora-hub/lora-hub-m2-path.md`](../../docs/lora-hub/lora-hub-m2-path.md) (EFF-4, a Rust MeshCore port on the M2, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)). This file covers EFF-4 steps 1 to 4: the board test program, the M2 board file, and the port on the board. The board file went to the port as [pull request 13](https://github.com/tduh42/oxymesh/pull/13) on 2026-12-14.
 
 ## Result
 

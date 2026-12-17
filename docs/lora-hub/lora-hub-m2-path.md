@@ -2,9 +2,9 @@
 
 Date: 2026-12-14 (Pacific). The owner chose this path on 2026-12-13. The number of sessions is not known.
 
-The path has four steps on one board, the ThinkNode M2 (the core board). The work happens in several repositories. The detail of each step is in [`research/RT-15-next-step-sketches.md`](../research/RT-15-next-step-sketches.md) ("RT-15" below).
+The path has four steps on one board, the ThinkNode M2 (the core board). The work happens in several repositories. The detail of each step is in [`research/lora-hub/RT-15-next-step-sketches.md`](../../research/lora-hub/RT-15-next-step-sketches.md) ("RT-15" below).
 
-IDs in this file: MP-n (a step of the path), XR-n (a rule across the repositories), AP-n (an action that needs the owner's approval). EFF-n, SH-n, IMG-n, OWN-n and CHG-n come from RT-15. "The pins file" is [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md).
+IDs in this file: MP-n (a step of the path), XR-n (a rule across the repositories), AP-n (an action that needs the owner's approval). EFF-n, SH-n, IMG-n, OWN-n and CHG-n come from RT-15. "The pins file" is [`research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`](../../research/lora-hub/POC-1b-m2-pins-and-radio-preset.md).
 
 ## The path
 
@@ -39,7 +39,7 @@ The owner's statement that opens MP-3 and MP-4: "client type" in the direction o
 | XR-1 | A clone or a fork of another project lives in its own folder outside this repo. The first session that makes one writes its path in the handoff note. |
 | XR-2 | This repo's handoff note is the one running note for the path. A session in another repository updates that note, and starts no second note. |
 | XR-3 | The results of each step go into a file in this repo's `research/` folder. |
-| XR-4 | Live frames, flash backups and Wi-Fi details stay outside git (PD-6 in the [roadmap](roadmap.md)). A flash backup holds the node's private key. |
+| XR-4 | Live frames, flash backups and Wi-Fi details stay outside git (PD-6 in the [roadmap](../two-board-hub/two-board-hub-roadmap.md)). A flash backup holds the node's private key. |
 | XR-5 | The private data rules apply to each clone and each fork. A fixture or an example uses invented names. |
 | XR-6 | Before the first push to a public fork, check that the commit author email is the GitHub noreply address. A parked branch of a public fork stays local. |
 | XR-7 | Save the image on the board with its settings (SH-1) before each change away from an image worth keeping. |
@@ -83,7 +83,7 @@ Goal: find out if software that exists gives several readers on one M2. Two fork
 | Stop rule | Neither fork's image starts, fits and holds two browsers. The result is then "no available software gives several readers on one M2 today". |
 | A session leaves | The results file. The SH-1 file, so that the stock image with its settings can come back. A draft of each test report (AP-1). |
 | Not known | If a flash from the stock image to a fork keeps the node's settings and key pair. |
-| Result, 2026-12-14 | Done with one fork. The serenity target served the same new public channel message to a phone browser and a Mac browser at one time, from the M2's own network. It kept the stock image's settings, name and contacts. The DisAHRsterRadio target served its page to two devices, but its radio was likely on a German 869 MHz profile and heard nothing. The owner has one phone, so the second browser was a Mac. The screenshots stay outside git (XR-4). The stock image is back on the board. Details: [`research/MP-2-two-forks-on-the-m2.md`](../research/MP-2-two-forks-on-the-m2.md). No test report is sent (AP-1). |
+| Result, 2026-12-14 | Done with one fork. The serenity target served the same new public channel message to a phone browser and a Mac browser at one time, from the M2's own network. It kept the stock image's settings, name and contacts. The DisAHRsterRadio target served its page to two devices, but its radio was likely on a German 869 MHz profile and heard nothing. The owner has one phone, so the second browser was a Mac. The screenshots stay outside git (XR-4). The stock image is back on the board. Details: [`research/lora-hub/MP-2-two-forks-on-the-m2.md`](../../research/lora-hub/MP-2-two-forks-on-the-m2.md). No test report is sent (AP-1). |
 
 ## MP-3: a Rust MeshCore port on the M2
 
@@ -99,7 +99,7 @@ Goal: run `tduh42/oxymesh` on the M2, then offer the M2 board to that project. T
 | Proof | The two serial log lines. |
 | Stop rule | The port does not build on the esp-hal 1.3.0 version set after a day, or the port's author declines the board. |
 | A session leaves | Commits in the clone or the fork. The results file in this repo, with the esp-hal versions that start on the M2. The text of the issue (AP-3). |
-| Result so far, 2026-12-14 | The first step is done. The board test program starts on esp-hal 1.2.2, 1.2.3 and 1.1.2 when the esp toolchain is version 1.97.0.0, the version that the port's CI pins. On toolchain 1.100.0.0 the 1.2.3 image does not start, and 1.2.2 does not link. So the port needs no version move, and the stop rule on the 1.3.0 version set does not apply. The port's default radio settings are the EU preset, and at its first start it likely imports the stock node's key and settings (read in source, not tested on the board). The first needs a patch in the clone, and the second needs the owner's decision, before a flash. Later on 2026-12-14, the stopping point was met: oxymesh starts on the M2 as a repeater with a new, local M2 board file, imports the stock node's key and name, receives mesh packets on the US preset, and a second radio decodes its advert. The stock image is back on the board. Open: the offer of the board file to the port (AP-2, AP-3). Details: [`research/MP-3-oxymesh-on-the-m2.md`](../research/MP-3-oxymesh-on-the-m2.md). |
+| Result so far, 2026-12-14 | The first step is done. The board test program starts on esp-hal 1.2.2, 1.2.3 and 1.1.2 when the esp toolchain is version 1.97.0.0, the version that the port's CI pins. On toolchain 1.100.0.0 the 1.2.3 image does not start, and 1.2.2 does not link. So the port needs no version move, and the stop rule on the 1.3.0 version set does not apply. The port's default radio settings are the EU preset, and at its first start it likely imports the stock node's key and settings (read in source, not tested on the board). The first needs a patch in the clone, and the second needs the owner's decision, before a flash. Later on 2026-12-14, the stopping point was met: oxymesh starts on the M2 as a repeater with a new, local M2 board file, imports the stock node's key and name, receives mesh packets on the US preset, and a second radio decodes its advert. The stock image is back on the board. Open: the offer of the board file to the port (AP-2, AP-3). Details: [`research/lora-hub/MP-3-oxymesh-on-the-m2.md`](../../research/lora-hub/MP-3-oxymesh-on-the-m2.md). |
 
 ## MP-4: the repo's Rust hub on the M2
 
@@ -108,7 +108,7 @@ Goal: a phone on the M2's own hotspot opens `/messages` and reads a public chann
 | Field | Content |
 |---|---|
 | Repository | This repo: `firmware/` and `crates/hub-logic`. |
-| Start conditions | (1) Met 2026-12-14: `firmware/` builds on esp-hal 1.2.2 with the esp toolchain 1.97.0.0 (OWN-1), and the unchanged firmware started on the M2. Wi-Fi for this set is `esp-radio` 1.0.0-beta.1. (2) The store takes "message heard" and "node heard" values, not the parser's types (SH-7). (3) A port's protocol crate passes a test on the Mac against the hub's test packets (TST-4 in the brief `research/RT-12-meshcore-path-decision-brief.md`). (4) The crate is chosen. The candidates are `ember-meshcore`, `mc-air` of oxymesh and `meshcore-wire` of FerrixCore. All are MIT, and none is on crates.io. |
+| Start conditions | (1) Met 2026-12-14: `firmware/` builds on esp-hal 1.2.2 with the esp toolchain 1.97.0.0 (OWN-1), and the unchanged firmware started on the M2. Wi-Fi for this set is `esp-radio` 1.0.0-beta.1. (2) The store takes "message heard" and "node heard" values, not the parser's types (SH-7). (3) A port's protocol crate passes a test on the Mac against the hub's test packets (TST-4 in the brief `research/lora-hub/RT-12-meshcore-path-decision-brief.md`). (4) The crate is chosen. The candidates are `ember-meshcore`, `mc-air` of oxymesh and `meshcore-wire` of FerrixCore. All are MIT, and none is on crates.io. |
 | Desk work that can start early | Conditions 2 and 3 need no board. Condition 1 needs the board only for its last proof. |
 | Order | RT-15, EFF-1 with EFF-2: SH-8, radio receive, the hotspot, the captive portal. |
 | Stopping point | The goal above. |

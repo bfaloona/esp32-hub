@@ -134,7 +134,7 @@ PWR-3 with small-battery option a1 fits best. It has one main pack, one charger 
 
 ## Model (B) survey (2026-12-13)
 
-This section supports decision PD-3 in `docs/roadmap.md`. It does not record a decision. Sources are in "Facts this analysis depends on" at the top of this file.
+This section supports decision PD-3 in `docs/two-board-hub/two-board-hub-roadmap.md`. It does not record a decision. Sources are in "Facts this analysis depends on" at the top of this file.
 
 ### Which source to trust
 

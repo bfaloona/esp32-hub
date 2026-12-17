@@ -2,13 +2,13 @@
 
 Date: 2026-12-13 (Pacific). Sketches, not decisions.
 
-Update 2026-12-14, for the owner's statements of 2026-12-13. The owner answered ND-1: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base **[O]**. EFF-2 and EFF-4 are thus open, and EFF-1 stays on hold. The owner then chose a path **[O]**: SH-6 (the simulator takes live packets from the stock node), then EFF-3 (two existing forks on the M2), then EFF-4 (a Rust MeshCore port on the M2), then EFF-2 (the repo's Rust hub on the M2). The plan for that path is [`docs/plan-m2-path.md`](../docs/plan-m2-path.md). EFF-5, EFF-7, EFF-8 and the steps of EFF-6 after SH-6 are not on the path. The sketches below are not changed, so each line "Against the direction" still gives both readings of ND-1.
+Update 2026-12-14, for the owner's statements of 2026-12-13. The owner answered ND-1: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base **[O]**. EFF-2 and EFF-4 are thus open, and EFF-1 stays on hold. The owner then chose a path **[O]**: SH-6 (the simulator takes live packets from the stock node), then EFF-3 (two existing forks on the M2), then EFF-4 (a Rust MeshCore port on the M2), then EFF-2 (the repo's Rust hub on the M2). The plan for that path is [`docs/lora-hub/lora-hub-m2-path.md`](../../docs/lora-hub/lora-hub-m2-path.md). EFF-5, EFF-7, EFF-8 and the steps of EFF-6 after SH-6 are not on the path. The sketches below are not changed, so each line "Against the direction" still gives both readings of ND-1.
 
 Each sketch is a short plan that a session can start from: a stopping point, the first steps, and the proof of each step. Nothing here was built, flashed or run. One board is in hand, the ThinkNode M2 **[O]**, so the efforts take turns on it.
 
 How each claim is marked: a repo fact has a path. A fact from a source has a REF-n row in section 9. **[O]** is the owner's statement. **[I]** is an inference of this file. "Estimate" marks each size.
 
-Short names: "RT-13" is `research/RT-13-poc-starting-constraints.md`, "the brief" is `research/RT-12-meshcore-path-decision-brief.md`, "RT-12" is `research/RT-12-meshcore-deployment-models.md`, "RT-14" is `research/RT-14-cortex-m-core-and-rust.md`, "the pins file" is `research/POC-1b-m2-pins-and-radio-preset.md`, and "the scope analysis" is `docs/scope-analysis.md`. Upstream is `meshcore-dev/MeshCore` at commit `0ec9083`.
+Short names: "RT-13" is `research/lora-hub/RT-13-poc-starting-constraints.md`, "the brief" is `research/lora-hub/RT-12-meshcore-path-decision-brief.md`, "RT-12" is `research/lora-hub/RT-12-meshcore-deployment-models.md`, "RT-14" is `research/lora-hub/RT-14-cortex-m-core-and-rust.md`, "the pins file" is `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`, and "the scope analysis" is `docs/two-board-hub/two-board-hub-scope-analysis.md`. Upstream is `meshcore-dev/MeshCore` at commit `0ec9083`.
 
 IDs in this file: EFF-n (effort), SH-n (shared step), IMG-n (an image on the board), RES-n (a research item of this file), REF-n (source), COR-n (a correction to the record), CHG-n (a change to offer to another project), OWN-n (a decision for the owner).
 
@@ -25,7 +25,7 @@ IDs in this file: EFF-n (effort), SH-n (shared step), IMG-n (an image on the boa
 
 ## 2. Current state
 
-The board work of 2026-12-13 is in the pins file, rows BRD-1 to BRD-15. `docs/roadmap.md` (NS-15, NS-16) and the "Not verified" section of RT-13 are older than that work.
+The board work of 2026-12-13 is in the pins file, rows BRD-1 to BRD-15. `docs/two-board-hub/two-board-hub-roadmap.md` (NS-15, NS-16) and the "Not verified" section of RT-13 are older than that work.
 
 | Done | Result |
 |---|---|
@@ -213,7 +213,7 @@ Against the direction: it fits under both readings of ND-1. It is the direction'
 
 ### EFF-4: contribute to a Rust MeshCore port, starting with a build for the M2
 
-Run an existing Rust port on the M2, then offer the M2 board to that project. Existing IDs: C-2, PRJ-2, the brief's source S-45, `research/RT-4-meshcore-rust-reuse.md`.
+Run an existing Rust port on the M2, then offer the M2 board to that project. Existing IDs: C-2, PRJ-2, the brief's source S-45, `research/lora-hub/RT-4-meshcore-rust-reuse.md`.
 
 RES-1 changes the base (REF-4). `cm4ker/meshcore-rs` (PRJ-2) was archived on 2026-12-08. No Rust port has an M2 board, and each port for the ESP32-S3 locks an esp-hal older than 1.3.0.
 
@@ -425,4 +425,4 @@ The research items: RES-1 (the Rust ports), RES-2 (stock targets and forks for s
 | REF-5 | RES-5: [eastmesh/serenity](https://github.com/eastmesh/serenity) at `7f52c4b` (2026-12-12); [Pietwars/DisAHRsterRadio-MeshCore](https://github.com/Pietwars/DisAHRsterRadio-MeshCore) at `ff24a10` (2026-10-31); [rekab/CivicMesh](https://github.com/rekab/CivicMesh) at `b93af59`; [nfurfaro/open-lantern](https://github.com/nfurfaro/open-lantern) at `e3b533d`; [meshkeep/meshkeep-proxy](https://github.com/meshkeep/meshkeep-proxy). Found by 21 GitHub term searches and 9 web searches. | By an agent: READMEs in full or in part. For the first two, the README, the M2 target (`variants/thinknode_m2/platformio.ini:43`, `platformio.devices.ini:1238`) and the hotspot call were checked in a clone. |
 | REF-6 | RES-3: the crates.io record and dependency list of each crate on 2026-12-13 (`https://crates.io/api/v1/crates/NAME` and `.../NAME/VERSION/dependencies`); the [access point example](https://github.com/esp-rs/esp-hal/tree/esp-radio-v1.0.0-rc.0/examples/wifi/embassy_access_point) of `esp-radio`; [lora-rs](https://github.com/lora-rs/lora-rs) main | By an agent: API and code in part. The example's address was not opened for this file. |
 
-The repo's other files: `research/topics.md` has a row for RT-15, and `docs/roadmap.md` has the next steps NS-17 to NS-20 in place of NS-5, NS-6 and NS-16.
+The repo's other files: `research/topics.md` has a row for RT-15, and `docs/two-board-hub/two-board-hub-roadmap.md` has the next steps NS-17 to NS-20 in place of NS-5, NS-6 and NS-16.

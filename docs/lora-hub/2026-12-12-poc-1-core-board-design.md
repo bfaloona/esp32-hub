@@ -49,7 +49,7 @@ The logic crate uses `alloc` (`String`, `Vec`). The firmware supplies a heap wit
 | `screen` | The small-screen model: the text lines the OLED shows |
 | `pages` | The page router and the HTML for each page, the stylesheet, and the survival info files |
 
-The parser reads real MeshCore bytes. The format, the key and the test packets are recorded in `research/RT-4-meshcore-rust-reuse.md`. The hub does not check advert signatures in POC-1; a node count from unchecked adverts is good enough for a status page.
+The parser reads real MeshCore bytes. The format, the key and the test packets are recorded in `research/lora-hub/RT-4-meshcore-rust-reuse.md`. The hub does not check advert signatures in POC-1; a node count from unchecked adverts is good enough for a status page.
 
 An encoder for group text and advert packets is in the logic crate behind the `sim` cargo feature. Only the simulator turns it on. The firmware has no transmit path.
 

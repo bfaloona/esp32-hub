@@ -1,6 +1,6 @@
 # P4 hub firmware roadmap
 
-Status: draft, 2026-12-16, for the owner's review. It covers PRJ-1 (the P4 hub firmware) only. [`roadmap.md`](roadmap.md) is the roadmap of PRJ-3 (the two-board hub) and is not changed by this file.
+Status: draft, 2026-12-16, for the owner's review. It covers PRJ-1 (the P4 hub firmware) only. [`two-board-hub-roadmap.md`](two-board-hub/two-board-hub-roadmap.md) is the roadmap of PRJ-3 (the two-board hub) and is not changed by this file.
 
 The roadmap has no dates. The detail goes down from stage to stage: stage 1 lists steps and a check for each, stage 4 is a list of names. When a stage starts, its items get the detail that stage 1 has now.
 

@@ -335,7 +335,7 @@ Levels:
 | Light and deep sleep with the link idle | Yes: light and deep sleep, timer, ext0, ext1 and pin wake sources in the S3 metadata; the sleep API is marked unstable |
 | UART wake on the S3 | Not found in esp-hal 1.3.0. The core board sends, so it does not need one. |
 
-The plan for the core board firmware is MP-4 (the repo's Rust hub on the M2, `docs/plan-m2-path.md`). The link code is not written for it yet.
+The plan for the core board firmware is MP-4 (the repo's Rust hub on the M2, `docs/lora-hub/lora-hub-m2-path.md`). The link code is not written for it yet.
 
 ### Load switch against deep sleep
 

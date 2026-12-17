@@ -1,4 +1,4 @@
-//! TST-4 in research/RT-12-meshcore-path-decision-brief.md: mc-air, read through this crate,
+//! TST-4 in research/lora-hub/RT-12-meshcore-path-decision-brief.md: mc-air, read through this crate,
 //! gives the same values as the hub's own parser for the hub's test packets.
 
 use hub_logic::heard::Heard;

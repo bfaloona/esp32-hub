@@ -2,7 +2,7 @@
 
 Date: 2026-12-13. Analysis, not a decision.
 
-Update 2026-12-14, for the owner's statements of 2026-12-13. The text below is not changed. The owner answered ND-1: "client type" in the direction means a mesh role (companion, repeater, bridge), not the stock C++ code base **[O]**. A Rust port of MeshCore is thus allowed (W-3), and the hub's own parser on the device stays on hold. ARD-1 (is the hotspot always on), PCD-1 (one board or two) and PCD-3 (the language of the hub layer) stay open. The owner chose a path that does not wait for them: [`docs/plan-m2-path.md`](plan-m2-path.md). One of the tests in CHK-7 is done and one is in that path: TST-3 ran with a flash (BRD-12 in `research/POC-1b-m2-pins-and-radio-preset.md`), and TST-6 is the path's first step. The lines "no project found" (PCD-1-a, and section 6) are out of date: see COR-6 in `research/RT-15-next-step-sketches.md`.
+Update 2026-12-14, for the owner's statements of 2026-12-13. The text below is not changed. The owner answered ND-1: "client type" in the direction means a mesh role (companion, repeater, bridge), not the stock C++ code base **[O]**. A Rust port of MeshCore is thus allowed (W-3), and the hub's own parser on the device stays on hold. ARD-1 (is the hotspot always on), PCD-1 (one board or two) and PCD-3 (the language of the hub layer) stay open. The owner chose a path that does not wait for them: [`docs/lora-hub/lora-hub-m2-path.md`](../lora-hub/lora-hub-m2-path.md). One of the tests in CHK-7 is done and one is in that path: TST-3 ran with a flash (BRD-12 in `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`), and TST-6 is the path's first step. The lines "no project found" (PCD-1-a, and section 6) are out of date: see COR-6 in `research/lora-hub/RT-15-next-step-sketches.md`.
 
 How each claim is marked:
 
@@ -10,7 +10,7 @@ How each claim is marked:
 - **[O]** is the owner's intent or statement. No repo file holds it unless a path follows.
 - **[I]** is an inference of this analysis.
 
-Short names for files: "RT-13" is `research/RT-13-poc-starting-constraints.md`, "RT-12" is `research/RT-12-meshcore-deployment-models.md`, and "the brief" is `research/RT-12-meshcore-path-decision-brief.md`. "RT-14" is `research/RT-14-cortex-m-core-and-rust.md`.
+Short names for files: "RT-13" is `research/lora-hub/RT-13-poc-starting-constraints.md`, "RT-12" is `research/lora-hub/RT-12-meshcore-deployment-models.md`, and "the brief" is `research/lora-hub/RT-12-meshcore-path-decision-brief.md`. "RT-14" is `research/lora-hub/RT-14-cortex-m-core-and-rust.md`.
 
 ## 1. Summary
 
@@ -29,10 +29,10 @@ Short names for files: "RT-13" is `research/RT-13-poc-starting-constraints.md`, 
 |---|---|---|---|
 | What it is | "Firmware in Rust for a small Wi-Fi hub that works with no internet" (`README.md:6`): one product | A flexible platform that other projects can adopt | No tracked file has the platform intent. |
 | Maturity | A proof of concept; the firmware "has not run on one yet" (`README.md:10`) | New, and mostly theory | Same. The repo has 3,430 lines of Rust and shell, and 17 files in `research/`. |
-| Ambition | PH-1 and PH-2 come from the repo. PH-3 to PH-9 are marked proposed (`docs/roadmap.md:16`) | Something ambitious | The docs plan one unit up to a field test. They plan nothing beyond one unit. |
+| Ambition | PH-1 and PH-2 come from the repo. PH-3 to PH-9 are marked proposed (`docs/two-board-hub/two-board-hub-roadmap.md:16`) | Something ambitious | The docs plan one unit up to a field test. They plan nothing beyond one unit. |
 | Shape | One repo, one hub with two boards (`README.md:8`) | Several repos that interoperate or stack, later. A POC in one repo for now. | Same for now. The docs have no later shape. |
 | What others adopt | Nothing | Not known. It must come from an architecture process and from community need. One firm view: parts that others can take are more useful than one large fixed solution. | Section 11 is a plan to find out. |
-| The mesh side | The direction is on record: run an existing client type and add features on top (`research/topics.md:30`, RT-13:5). `README.md` and `docs/architecture.md:69` describe the hub's own receive path as built, and each has a note on the direction since 2026-12-13. | No new client type. Custom firmware is acceptable. A one-off design is not, where available software does the job. | The record adds "stock companion code" and "C-1" (CHK-1). |
+| The mesh side | The direction is on record: run an existing client type and add features on top (`research/topics.md:30`, RT-13:5). `README.md` and `docs/two-board-hub/two-board-hub-architecture.md:69` describe the hub's own receive path as built, and each has a note on the direction since 2026-12-13. | No new client type. Custom firmware is acceptable. A one-off design is not, where available software does the job. | The record adds "stock companion code" and "C-1" (CHK-1). |
 | Rust | A fact of the product: "Firmware in Rust" (`README.md:6`) | A motive and a judgment, not a requirement | The docs treat Rust as fixed. RT-13 treats it as free to drop. Neither weighs it (CHK-8). |
 
 ## 3. Parts
@@ -45,8 +45,8 @@ States: built (code runs on a computer), stub (a placeholder in code), planned (
 | `hub-logic`: message store, pages, board model, events, text filter | Built, with tests | Nothing. It builds with no `std` (`justfile`, recipe `no-std`). |
 | `hub-sim`: the Mac simulator (`crates/hub-sim/`) | Built | `hub-logic` |
 | Fuzz target, `just ci`, the CI workflow | Built | `hub-logic`, `hub-sim` |
-| `firmware`: core board image (`firmware/src/bin/main.rs`) | Stub: radio, hotspot, OLED and battery (`docs/architecture.md:69-72`). Not flashed. | `hub-logic`, `esp-hal`, the M2 in hand |
-| Stock MeshCore companion on the M2 | Planned (TST-1; `docs/roadmap.md`, NS-15) | The M2 in hand |
+| `firmware`: core board image (`firmware/src/bin/main.rs`) | Stub: radio, hotspot, OLED and battery (`docs/two-board-hub/two-board-hub-architecture.md:69-72`). Not flashed. | `hub-logic`, `esp-hal`, the M2 in hand |
+| Stock MeshCore companion on the M2 | Planned (TST-1; `docs/two-board-hub/two-board-hub-roadmap.md`, NS-15) | The M2 in hand |
 | The hub layer on top of a stock node | Planned. Its chip, language and repo are open (PCD-1 to PCD-3). | The companion protocol |
 | Posting from phones (CF-3) | Planned (PH-4) | The rule of no transmit lifted; PD-11 |
 | OLED menu on the FUNCTION button | Planned and decided (the RT-10 control scheme); reopened by PCD-4 | Who owns the OLED |
@@ -92,14 +92,14 @@ This analysis did no web research for this section. Open questions are in sectio
 
 | Area | What the research settled | What it left open | What it means for the platform intent **[I]** |
 |---|---|---|---|
-| Rust localization crates | Build tests for the hub's targets: the `unicode-*` crates build with no `std`; `fluent`, `rust-i18n` and `gettext` fail (`research/RT-11-localization.md:178-205`). Recommended: `.po` files compiled to a plain Rust table, about 2 to 4 KB for each language against 32 to 58 KB for ICU4X parts (`research/RT-11-localization-recommendations.md:61`). | L10N-6 is not decided. Trimmed ICU4X data was not measured (`research/RT-11-localization-recommendations.md:34`). | A string table in `hub-logic` is a part that another Rust project could take. Each figure is from a Rust build and changes if the hub layer is C++ (`research/RT-11-localization-recommendations.md:489`). |
-| Localization on small devices | Measured: about 3 KB for each Latin, Cyrillic or Greek OLED font (`research/RT-11-localization-recommendations.md:357`). A full guide set is 200 KB of English text (`research/RT-5-survival-content-integration.md:82`) and 536 to 2,321 KB in 3 to 5 languages (`research/RT-11-localization-recommendations.md:497`). | L10N-1, L10N-8, L10N-9, L10N-10, L10N-12. The repo sets no partition table (`research/RT-11-localization-recommendations.md:497`). | The flash budget is a fact of each board. A platform needs it as a setting of the content build, not one fixed number. |
-| MeshCore and text in other languages | Protocol strings are UTF-8. The channel path has no UTF-8 check. The stock OLED draws non-ASCII text as blocks (`research/RT-11-localization.md:119-121`). No client read has a control or look-alike filter (`research/RT-11-localization-recommendations.md:27`). The hub's filter is built (`crates/hub-logic/src/text.rs`). | How the MeshCore phone app is translated (`research/RT-11-localization.md:124`). Right-to-left behavior in the phone apps (`research/RT-11-localization-recommendations.md:562`). L10N-2 to L10N-5. | Each design needs the filter, and the clients read do not have one. It is a small part that others could use. |
+| Rust localization crates | Build tests for the hub's targets: the `unicode-*` crates build with no `std`; `fluent`, `rust-i18n` and `gettext` fail (`research/two-board-hub/RT-11-localization.md:178-205`). Recommended: `.po` files compiled to a plain Rust table, about 2 to 4 KB for each language against 32 to 58 KB for ICU4X parts (`research/two-board-hub/RT-11-localization-recommendations.md:61`). | L10N-6 is not decided. Trimmed ICU4X data was not measured (`research/two-board-hub/RT-11-localization-recommendations.md:34`). | A string table in `hub-logic` is a part that another Rust project could take. Each figure is from a Rust build and changes if the hub layer is C++ (`research/two-board-hub/RT-11-localization-recommendations.md:489`). |
+| Localization on small devices | Measured: about 3 KB for each Latin, Cyrillic or Greek OLED font (`research/two-board-hub/RT-11-localization-recommendations.md:357`). A full guide set is 200 KB of English text (`research/two-board-hub/RT-5-survival-content-integration.md:82`) and 536 to 2,321 KB in 3 to 5 languages (`research/two-board-hub/RT-11-localization-recommendations.md:497`). | L10N-1, L10N-8, L10N-9, L10N-10, L10N-12. The repo sets no partition table (`research/two-board-hub/RT-11-localization-recommendations.md:497`). | The flash budget is a fact of each board. A platform needs it as a setting of the content build, not one fixed number. |
+| MeshCore and text in other languages | Protocol strings are UTF-8. The channel path has no UTF-8 check. The stock OLED draws non-ASCII text as blocks (`research/two-board-hub/RT-11-localization.md:119-121`). No client read has a control or look-alike filter (`research/two-board-hub/RT-11-localization-recommendations.md:27`). The hub's filter is built (`crates/hub-logic/src/text.rs`). | How the MeshCore phone app is translated (`research/two-board-hub/RT-11-localization.md:124`). Right-to-left behavior in the phone apps (`research/two-board-hub/RT-11-localization-recommendations.md:562`). L10N-2 to L10N-5. | Each design needs the filter, and the clients read do not have one. It is a small part that others could use. |
 | MeshCore node roles | The roles are companion, repeater and room server (RT-12:22-35). The hub fits the companion role. The owner's direction rules out a new role. | MC-2 to MC-5; PD-12 (repeater); the state of room server code in the Rust ports (RT-12:73). | On the mesh side, the stock roles are the units that others already adopt. The hub's own contribution is the layer on top. |
 
 ## 5. A core on a Cortex-M chip, and Rust
 
-The full file is [`research/RT-14-cortex-m-core-and-rust.md`](../research/RT-14-cortex-m-core-and-rust.md). It has each figure with its source, date and how it was read. Nothing in it was measured here.
+The full file is [`research/lora-hub/RT-14-cortex-m-core-and-rust.md`](../../research/lora-hub/RT-14-cortex-m-core-and-rust.md). It has each figure with its source, date and how it was read. Nothing in it was measured here.
 
 - **Rust share.** In the Eclipse 2025 survey, 7% of respondents use Rust on constrained devices, against 59% for C and 42% for C++. MeshCore, Meshtastic and the radio library have no Rust. Five Rust ports of MeshCore exist.
 - **Crates.** Espressif maintains `esp-hal` (1.3.0), and its basic drivers are stable. Its Wi-Fi and Bluetooth crate is not. The Cortex-M crates are community work below version 1.0.
@@ -120,7 +120,7 @@ RT-13 is advice from 2026-12-13. Nothing in it is decided, and nothing in it was
 
 ### 6.1 Two constraint lists
 
-This analysis wrote its own list (MY-n) before it read RT-13. The list was not blind: `research/topics.md:30-31` and `docs/roadmap.md` (NS-15, NS-16) state RT-13's main recommendation, and they come earlier in the reading order.
+This analysis wrote its own list (MY-n) before it read RT-13. The list was not blind: `research/topics.md:30-31` and `docs/two-board-hub/two-board-hub-roadmap.md` (NS-15, NS-16) state RT-13's main recommendation, and they come earlier in the reading order.
 
 | ID | Constraint of this analysis | RT-13 | Difference |
 |---|---|---|---|
@@ -151,13 +151,13 @@ Verdicts: holds, holds with a condition, weak, contradicted.
 | PC-5 upstream's build | Weak | One toolchain, and two commands for build and test. | The direction does not ask for it (CHK-1). RT-13's description of the frameworks is "general knowledge, not read". "No new license" compares with upstream, not with this MIT repo: the Arduino core is LGPL-2.1. It rules out Rust and does not weigh the owner's motive. | For: RT-13:122. Against: RT-13:249, RT-13:104, `README.md:69`. |
 | PC-6 memory first | Holds with a condition | The Bluetooth build fills 93% of the app slot, and the free RAM is not known. The check is cheap. | The scheduled check is a build of a target that joins a network. It gives static RAM and flash only. It has no hotspot, no DNS server and no pages. Condition: use it to rule one board out, not in. | For: the brief:156, RT-13:123. Against: the brief:224, the brief:293. |
 | PC-7 closed protocol, open pages | Holds | The hotspot is open, and the protocol has commands for a factory reset and key export. It applies to each design. | The claim that the stock TCP server would serve each phone on a hotspot is an inference, not a run. | RT-13:79, RT-13:124. |
-| PC-8 region preset, no intended transmit | Holds with a condition | The compiled default is European. | "No intended transmit" is weaker than the owner's rule of no transmit: three transmit paths stay, and stock code has no receive-only build. Condition: the owner accepts the three paths, or each gets a GAP row. | For: `research/RT-4-meshcore-rust-reuse.md:88`. Against: RT-13:100, RT-13:125. |
+| PC-8 region preset, no intended transmit | Holds with a condition | The compiled default is European. | "No intended transmit" is weaker than the owner's rule of no transmit: three transmit paths stay, and stock code has no receive-only build. Condition: the owner accepts the three paths, or each gets a GAP row. | For: `research/lora-hub/RT-4-meshcore-rust-reuse.md:88`. Against: RT-13:100, RT-13:125. |
 | PC-9 host tests | Holds with a condition | Tests on a computer with synthetic data match upstream's pattern and decision PD-6. | "Plain C++" is PC-5 again. Upstream's host tests cover helpers only, with no simulator and no fuzz target. The repo's Rust tests already meet the aim. Condition: the tests use the language of the hub layer, whichever it is. | For: RT-13:91. Against: RT-13:93, `justfile`, recipe `ci`. |
 | PC-10 one proof first | Holds with a condition | A small first proof with a stop rule. | The proof named (a phone on the M2's own hotspot) assumes one board. A stock build that hears the public channel on the M2 is a first proof that each design needs. Condition: start with that proof (TST-1). | For: RT-13:127. Against: the brief:222. |
-| PCD-1-a one board, two as the fallback | Weak | It matches the recorded picture of the owner, it has fewer parts (PR-6), and PC-3 keeps a fallback. | The memory fit is not checked. No project found does this on one board, and upstream did not merge the nearest attempt. The fallback is not neutral: a one-board start writes the hub layer in C++, and the brief rates a later move from C++ to a Rust path as large. | For: RT-12:225, `research/RT-9-power-design.md:20`. Against: RT-13:13, RT-13:225, the brief:199. |
+| PCD-1-a one board, two as the fallback | Weak | It matches the recorded picture of the owner, it has fewer parts (PR-6), and PC-3 keeps a fallback. | The memory fit is not checked. No project found does this on one board, and upstream did not merge the nearest attempt. The fallback is not neutral: a one-board start writes the hub layer in C++, and the brief rates a later move from C++ to a Rust path as large. | For: RT-12:225, `research/two-board-hub/RT-9-power-design.md:20`. Against: RT-13:13, RT-13:225, the brief:199. |
 | PCD-2-c local clone, then a fork | Holds with a condition | A fork is the normal route to upstream pull requests. | It applies only under PCD-1-a. The library form, which needs no fork, was not tried. | RT-13:185, RT-13:228. |
 | PCD-3-a port the pages to C++ | Weak | One language in the image. | It ends the live simulator, which the owner asked for as a first-class path **[O]**. Its claim to be "the one option with no snowflake part" fails CHK-3. The option list leaves out a Rust hub layer on its own chip (CHK-4). | For: RT-13:194. Against: RT-13:165, RT-13:192. |
-| PCD-4-a stock OLED pages | Holds with a condition | No change to upstream screen code. | It reopens the decided menu (the RT-10 control scheme). The advert page transmits on a button press. Stock code draws non-ASCII text as blocks. Condition: the owner reopens that scheme. | `research/RT-10-button-controls.md:2`, RT-13:201, `research/RT-11-localization.md:121`. |
+| PCD-4-a stock OLED pages | Holds with a condition | No change to upstream screen code. | It reopens the decided menu (the RT-10 control scheme). The advert page transmits on a button press. Stock code draws non-ASCII text as blocks. Condition: the owner reopens that scheme. | `research/lora-hub/RT-10-button-controls.md:2`, RT-13:201, `research/two-board-hub/RT-11-localization.md:121`. |
 | PCD-5-a no adverts, no direct messages on pages | Holds | Many strangers share one identity, and no path solves that. It costs nothing now. | Stock code acknowledges a direct message from a known contact by itself. | The brief:67, RT-13:100. |
 | PCD-6-a read only in the POC | Holds | It is the standing rule of no transmit. | The clock problem and the FCC bandwidth question wait behind it. The rule text was not read. | RT-13:219, RT-13:233. |
 
@@ -243,8 +243,8 @@ The recommendations that stand on an inference or on general knowledge that was 
 
 | Area | What changes under RT-13 | Said in RT-13? |
 |---|---|---|
-| Localization | L10N-6 and TR-8 recommend a Rust table in `hub-logic`. Each flash figure is a Rust build. The crates tested are Rust crates. L10N-12 notes that PATH-C changes each figure (`research/RT-11-localization-recommendations.md:293`, `:61`, `:25-34`, `:489`). The text filter TR-1 is Rust code that exists (`crates/hub-logic/src/text.rs`). | "Text filter: port" only (RT-13:157) |
-| OLED text | Stock code owns the OLED and draws non-ASCII as blocks, so L10N-8 reopens (`research/RT-11-localization-recommendations.md:362`). | No |
+| Localization | L10N-6 and TR-8 recommend a Rust table in `hub-logic`. Each flash figure is a Rust build. The crates tested are Rust crates. L10N-12 notes that PATH-C changes each figure (`research/two-board-hub/RT-11-localization-recommendations.md:293`, `:61`, `:25-34`, `:489`). The text filter TR-1 is Rust code that exists (`crates/hub-logic/src/text.rs`). | "Text filter: port" only (RT-13:157) |
+| OLED text | Stock code owns the OLED and draws non-ASCII as blocks, so L10N-8 reopens (`research/two-board-hub/RT-11-localization-recommendations.md:362`). | No |
 | Display board stack | RT-3 recommends `esp-hal` because it is the "same stack as the core board" (`research/RT-3-rust-on-esp32-p4.md:192`). Under RT-13 the core board is Arduino C++, so that reason is gone and DEC-4 has new inputs. | No |
 | Simulator | The live simulator ends. | Yes (RT-13:165, PCD-3) |
 | Survival content tiers | SC-1c puts a text set in core board flash. The default app slot is 1.25 MB and the fork is estimated at 1.0 to 1.2 MB (the brief:160). One large slot gives room and ends updates over Wi-Fi (RT-13:69). | No |
@@ -260,7 +260,7 @@ The recommendations that stand on an inference or on general knowledge that was 
 
 **CHK-7: the cheapest tests.**
 
-- Against RT-13: TST-3. As scheduled it is a build with no flash (`docs/roadmap.md`, NS-15). It builds a target that joins a Wi-Fi network (RT-12:41), so it gives static RAM and flash for a different feature set. The brief says the heap figure needs a flash (the brief:224) and that a build gives static RAM only (the brief:293). A bad figure can rule one board out. A good figure cannot rule it in. The first real answer is step 3 of RT-13's own order (RT-13:146), after the fork and the hotspot code exist.
+- Against RT-13: TST-3. As scheduled it is a build with no flash (`docs/two-board-hub/two-board-hub-roadmap.md`, NS-15). It builds a target that joins a Wi-Fi network (RT-12:41), so it gives static RAM and flash for a different feature set. The brief says the heap figure needs a flash (the brief:224) and that a build gives static RAM only (the brief:293). A bad figure can rule one board out. A good figure cannot rule it in. The first real answer is step 3 of RT-13's own order (RT-13:146), after the fork and the hotspot code exist.
 - Against a Rust hub layer: TST-6, half a day (the brief:227). It connects the simulator to a stock M2 over USB through a Rust client crate. If `hub-logic` cannot take its messages from companion frames, or the one-app queue blocks it, the Rust layer is wrong before any firmware work. It does not test Rust Wi-Fi on a chip.
 - One test is not enough. TST-1 (a stock build hears the channel; a current baseline) serves each design. TST-3 with a flash can rule out DSN-1. TST-6 can rule out a Rust layer. **[I]** The three take about one day of work.
 
@@ -268,7 +268,7 @@ The recommendations that stand on an inference or on general knowledge that was 
 
 - It holds for tooling. `just ci` runs tests, a fuzz build and a no-`std` check on a computer (`justfile`, recipes `ci` and `no-std`). Upstream's tests on a computer cover helpers only (RT-13:93).
 - It holds for growth. The embedded share in the Rust survey rose from 14.6% to 16.3% in one year, and Espressif ships a stable Rust crate for the M2's chip.
-- One point against the tooling: the M2's chip needs Espressif's fork of the Rust compiler (`cargo +esp`, `research/RT-11-localization-recommendations.md:31`), not the standard toolchain.
+- One point against the tooling: the M2's chip needs Espressif's fork of the Rust compiler (`cargo +esp`, `research/two-board-hub/RT-11-localization-recommendations.md:31`), not the standard toolchain.
 - It does not hold for the mesh field. MeshCore, Meshtastic and the radio library have no Rust. In the Eclipse survey, 7% use Rust on constrained devices against 59% for C.
 - It is thin where the hub needs it most. The Wi-Fi and Bluetooth crate for the ESP32 is not stable, and the Cortex-M crates are below version 1.0 with no vendor behind them.
 - RT-13 weighs none of this. PC-5 rules Rust out of the image on a claim that it grades "general knowledge, not read" (RT-13:249).
@@ -302,7 +302,7 @@ Does not survive:
 - "The pages, the store and the simulator retire" as a consequence of the direction. It is a consequence of PCD-1-a.
 - PCD-1-a as a recommendation before a measurement.
 - PCD-3-a's claim to be the one option with no snowflake part.
-- "TST-3 decides one board or two" (`docs/roadmap.md`, NS-15).
+- "TST-3 decides one board or two" (`docs/two-board-hub/two-board-hub-roadmap.md`, NS-15).
 
 ### 6.6 Five claims in RT-13 to check at the source
 
@@ -325,7 +325,7 @@ Each row is an inference of this analysis.
 | SUP-1 | Stock MeshCore code, the protocol boundary (PC-3), parts for others | One published boundary lets the mesh node stay stock and makes the hub layer a part that stands alone. |
 | SUP-2 | The simulator, tests on a computer (PD-6, PC-9), TST-6 | The simulator already runs the page logic with synthetic data. TST-6 feeds it real frames from a stock node. |
 | SUP-3 | A low-power core, Rust for the hub layer, an unchanged stock node | If the owner chooses an nRF52 node, a split in two chips serves the three at once (W-4 in RT-14). |
-| SUP-4 | Two content tiers (SC-1c), content in core mode, small text | The text of a full guide set is 200 KB (`research/RT-5-survival-content-integration.md:82`), so a flash tier keeps content available when the display board is off. |
+| SUP-4 | Two content tiers (SC-1c), content in core mode, small text | The text of a full guide set is 200 KB (`research/two-board-hub/RT-5-survival-content-integration.md:82`), so a flash tier keeps content available when the display board is off. |
 | SUP-5 | The text filter (TR-1), pages only for phones (PC-7) | Both keep data from the mesh away from a phone's browser. Each design needs both. |
 | SUP-6 | `hub-logic` with no `std`, more than one chip family | One crate builds for the Mac, the ESP32-S3 and a Cortex-M target (`justfile`, recipe `no-std`). |
 | SUP-7 | Measure first (PC-6), the power design, the repeater decision | One stock flash with a current reading (TST-1) serves PCD-1, ARD-1, PD-12 and PH-5. |
@@ -335,20 +335,20 @@ Each row is an inference of this analysis.
 | ID | One side | The other side | Evidence | What forces the choice, and when |
 |---|---|---|---|---|
 | TEN-9 | A hotspot that each phone can reach at any time (CF-2, RT-1) | A core that listens for weeks on one charge | `research/topics.md:19`, `:48`; RT-14 sections 2 and 3 | ARD-1. It can wait for one measured current (TST-1). It must come before the power hardware (PH-5) and before any nRF52 purchase. |
-| TEN-4 | Multiple days in core mode on about 10,000 mAh (PR-1) | The hotspot on all the time | `research/RT-9-power-design.md:15`, `:36`: about 73 hours at the maker's figure | The first measured current on the M2. If it is near 136 mA, PR-1 is met with no margin. |
+| TEN-4 | Multiple days in core mode on about 10,000 mAh (PR-1) | The hotspot on all the time | `research/two-board-hub/RT-9-power-design.md:15`, `:36`: about 73 hours at the maker's figure | The first measured current on the M2. If it is near 136 mA, PR-1 is met with no margin. |
 | TEN-2 | The hub's own Rust MeshCore client (RT-12's recommendation) | Stock C++ code with a hub layer on top (the direction) | RT-12:205-212; RT-13:5 | The owner chose the second side for the mesh node. What stays open is the hub layer's language and chip (PCD-1, PCD-3). RT-12 and RT-13 disagree on what retires; that is an open decision. |
 | TEN-8 | The wish for Rust **[O]** | A mesh field that is C and C++ | RT-14 section 1; RT-13:122 | PCD-3 and ARD-3, before any firmware work after TST-1. |
 | TEN-7 | The live simulator, a first-class path for the owner **[O]** | A port of the pages to C++ (PCD-3-a) | RT-13:165; `README.md:10` | PCD-3. The simulator ends on the day the pages move to C++. |
-| TEN-1 | One repo while the idea is unproven **[O]** | Several repos of parts that others adopt **[O]** | Need, by candidate. `hub-logic`: one other project has a crate of the same shape (RT-12:73); that shows the shape, not a need for this crate. Simulator: no evidence in the repo. Firmware: one companion fork has 107 stars (RT-13:25), and upstream did not merge the nearest feature (RT-13:26). Content format: two projects by one author use a similar guide format (`research/RT-5-survival-content-integration.md:27-28`). Two-chip form (mesh node and hub layer on separate chips): one project has it (RT-13:23). Two-board pattern (a core board that switches a display board): no evidence in the repo. | Nothing forces it before POC-1b and POC-2, with one exception: PCD-2 makes a fork, and a fork is a second repo at once. |
-| TEN-3 | Fonts, translations and a content set in core board flash | A 4 MB flash that the firmware image shares | `research/RT-11-localization-recommendations.md:497`; the brief:156-163 | The partition table, a POC-1b task. Then L10N-12 and SC-1c. A fork with a hotspot may need one large app slot (RT-13:69). |
+| TEN-1 | One repo while the idea is unproven **[O]** | Several repos of parts that others adopt **[O]** | Need, by candidate. `hub-logic`: one other project has a crate of the same shape (RT-12:73); that shows the shape, not a need for this crate. Simulator: no evidence in the repo. Firmware: one companion fork has 107 stars (RT-13:25), and upstream did not merge the nearest feature (RT-13:26). Content format: two projects by one author use a similar guide format (`research/two-board-hub/RT-5-survival-content-integration.md:27-28`). Two-chip form (mesh node and hub layer on separate chips): one project has it (RT-13:23). Two-board pattern (a core board that switches a display board): no evidence in the repo. | Nothing forces it before POC-1b and POC-2, with one exception: PCD-2 makes a fork, and a fork is a second repo at once. |
+| TEN-3 | Fonts, translations and a content set in core board flash | A 4 MB flash that the firmware image shares | `research/two-board-hub/RT-11-localization-recommendations.md:497`; the brief:156-163 | The partition table, a POC-1b task. Then L10N-12 and SC-1c. A fork with a hotspot may need one large app slot (RT-13:69). |
 | TEN-5 | One Rust stack on both boards (`research/RT-3-rust-on-esp32-p4.md:192`) | The stack that works on the display board today: Wi-Fi through the second chip is not ready in `esp-hal` (`research/RT-3-rust-on-esp32-p4.md:118`) | RT-3; `research/RT-6-gui-toolkit.md:97` (a GPL toolkit in an MIT repo) | PD-1 and PD-2, before POC-2. If the core board is C++ (RT-13), "the same stack" has no meaning. |
-| TEN-6 | Two content tiers from one source folder (SC-1c) | Translation with human review for each page and each update | `research/RT-5-survival-content-integration.md:105-106`; `research/RT-11-localization-recommendations.md:412-438` | L10N-1 and L10N-10, at PH-6. Each language multiplies the bytes of the flash tier and the review work. |
+| TEN-6 | Two content tiers from one source folder (SC-1c) | Translation with human review for each page and each update | `research/two-board-hub/RT-5-survival-content-integration.md:105-106`; `research/two-board-hub/RT-11-localization-recommendations.md:412-438` | L10N-1 and L10N-10, at PH-6. Each language multiplies the bytes of the flash tier and the review work. |
 | TEN-10 | The rule of no transmit | Stock code that transmits on three paths and has no receive-only build | RT-13:100, RT-13:125 | The first stock flash (TST-1). The owner accepts the three paths or asks for a change first. |
 | TEN-11 | A fork that can send changes upstream (RT-12:225) | Three of four starting gaps cannot go upstream | RT-13:86, RT-13:137-139 | PCD-1 and PCD-2. It does not arise with an unchanged stock node. |
-| TEN-12 | Fewer parts and less firmware (PR-6) | Two chips for the core, and three roles that stack | `research/RT-9-power-design.md:20`; RT-14 section 7 | ARD-2 |
+| TEN-12 | Fewer parts and less firmware (PR-6) | Two chips for the core, and three roles that stack | `research/two-board-hub/RT-9-power-design.md:20`; RT-14 section 7 | ARD-2 |
 | TEN-13 | An MIT repo (`README.md:69`) | A fork image that links the LGPL-2.1 Arduino core (RT-13:104) | SRC-4 | Before the first release of a fork image. No decision ID covers it (ND-2). |
-| TEN-14 | The decided OLED menu (the RT-10 control scheme) | Stock code owns the OLED and the button | `research/RT-10-button-controls.md:2`; RT-12:171 | PCD-4, with L10N-8 |
-| TEN-15 | A core that draws 5 to 14 mA | A power manager that turns off under about 60 mA | `research/RT-9-battery-options.md:20` | PD-3, after ARD-1 |
+| TEN-14 | The decided OLED menu (the RT-10 control scheme) | Stock code owns the OLED and the button | `research/lora-hub/RT-10-button-controls.md:2`; RT-12:171 | PCD-4, with L10N-8 |
+| TEN-15 | A core that draws 5 to 14 mA | A power manager that turns off under about 60 mA | `research/two-board-hub/RT-9-battery-options.md:20` | PD-3, after ARD-1 |
 
 ## 9. Decisions
 
@@ -417,6 +417,6 @@ A plan for later research. None of it is done.
 | UNK-12 | How the MeshCore phone app is translated, and right-to-left text in the phone apps (section 4). |
 | UNK-13 | Trimmed ICU4X data was not measured, so the choice for more than about 5 languages has no figure (section 4). |
 | UNK-14 | The display board version and chip revision (`research/topics.md:38`). PD-1 and PD-2 wait for it. |
-| UNK-15 | Closed 2026-12-13: `README.md` and `docs/architecture.md` each have a note on the direction of 2026-12-13. Their diagrams still show the hub's own receive path. |
+| UNK-15 | Closed 2026-12-13: `README.md` and `docs/two-board-hub/two-board-hub-architecture.md` each have a note on the direction of 2026-12-13. Their diagrams still show the hub's own receive path. |
 | UNK-16 | Closed 2026-12-13: `research/topics.md` has a row for RT-14. |
 | UNK-17 | Limits of this analysis: its own constraint list was not blind (section 6.1); it did no web research outside RT-14; its verdicts are one reader's. |

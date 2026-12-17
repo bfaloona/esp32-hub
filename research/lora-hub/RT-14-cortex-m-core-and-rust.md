@@ -62,7 +62,7 @@ Bytes of code by language, from the GitHub API (CS-5, F).
 | Five MeshCore forks and add-ons (meshcomod, EastMesh, Meck, TastyPiece source, meshcore-hub) | All C and C++ | | 0 |
 | Five Rust ports of MeshCore (`meshcore-rs`, `mcrs`, `FerrixCore`, `oxymesh`, `ember-meshcore`) | 0 | 0 | 817,728 to 2,820,083 each |
 
-The two ports in `research/RT-4-meshcore-rust-reuse.md:26` and `:28` list the nRF52840 with Embassy. The repo's files call them weeks old (`research/RT-13-poc-starting-constraints.md:59`).
+The two ports in `research/lora-hub/RT-4-meshcore-rust-reuse.md:26` and `:28` list the nRF52840 with Embassy. The repo's files call them weeks old (`research/lora-hub/RT-13-poc-starting-constraints.md:59`).
 
 ### What this gives CHK-8 (the owner's reason for Rust)
 
@@ -83,9 +83,9 @@ Run time is capacity divided by current, with no converter loss. Each run time i
 |---|---|---|---|---|
 | nRF52 repeater, stock sleep code | About 5 mA at 3.6 V (was 6 to 7) | The author's figure in upstream pull request 1562, merged 2026-02-05 (CS-9, P) | 200 h | 2,000 h (83 days) |
 | nRF52 companion with Bluetooth, idle (Heltec T114) | 8.2 mA (was 14 to 15) | A tester's comment of 2026-03-08 on upstream pull request 1682 (CS-9, P). The pull request is closed. The sleep call is in the code today (`examples/companion_radio/main.cpp:367-368`). | 122 h | 1,220 h (51 days) |
-| ESP32-S3 repeater with power saving (Heltec V3) | About 10.5 mA | A third party (`research/RT-12-meshcore-deployment-models.md:85`) | 95 h | 952 h (40 days) |
-| ESP32-S3 companion with Bluetooth, idle (Heltec V3) | About 113 mA | The same third party (`research/RT-12-meshcore-path-decision-brief.md:149`) | 8.8 h | 88 h |
-| ThinkNode M2, screen off | 136 mA | The maker's wiki (`research/RT-9-power-design.md:36`) | 7.4 h | 73 h |
+| ESP32-S3 repeater with power saving (Heltec V3) | About 10.5 mA | A third party (`research/lora-hub/RT-12-meshcore-deployment-models.md:85`) | 95 h | 952 h (40 days) |
+| ESP32-S3 companion with Bluetooth, idle (Heltec V3) | About 113 mA | The same third party (`research/lora-hub/RT-12-meshcore-path-decision-brief.md:149`) | 8.8 h | 88 h |
+| ThinkNode M2, screen off | 136 mA | The maker's wiki (`research/two-board-hub/RT-9-power-design.md:36`) | 7.4 h | 73 h |
 
 The two figures on record for the ThinkNode M1, checked at the source:
 
@@ -126,10 +126,10 @@ The owner's assumption is "I could wrap the mesh C drivers with Rust". The code 
 | Build tools | Two: PlatformIO and cargo. The library must match the C++ build. The nRF52 core builds with hardware floating point (CS-11), and this repo's check uses `thumbv7em-none-eabi`, the software form (`justfile`, recipe `no-std`). | Two, and the Rust side must supply or carry the Arduino core that the C++ expects | One: cargo | Two builds that do not link. The node takes a stock release. |
 | Main loop, interrupts, memory | C++ owns each. Rust needs a memory allocator that maps to the C heap, and a rule for a Rust panic. No Embassy. | Two owners want each. Not resolved in any example found. | Rust owns each | Each chip has one owner |
 | Debugging | One image, two languages | One image, two languages, and two run-time models | One language | Two images. The protocol frames between them can be logged. |
-| Cost for each upstream release | A merge of the fork (the GAP list of RT-13) | High: the C layer follows each change inside the mesh classes | None from upstream. The port must follow the protocol by hand. | Follow the companion protocol version. It went from 8 to 14 in ten months (`research/RT-12-meshcore-path-decision-brief.md:106`). |
+| Cost for each upstream release | A merge of the fork (the GAP list of RT-13) | High: the C layer follows each change inside the mesh classes | None from upstream. The port must follow the protocol by hand. | Follow the companion protocol version. It went from 8 to 14 in ten months (`research/lora-hub/RT-12-meshcore-path-decision-brief.md:106`). |
 | Simulator and `just ci` | `hub-logic` and the simulator stay. The `firmware` crate goes. The C++ glue has no Rust tests. | Both stay as they are. The C layer has no tests on a computer. | Both stay as they are | Both stay as they are |
-| Examples found | One prototype from 2021 for Arduino on nRF52 with PlatformIO (39 stars, last push 2021-05-24) (CS-12, F). A vendor article on a Rust library in nRF52 C firmware (S, CS-4). None with MeshCore. | None. No Rust binding for RadioLib was found in one search (CS-4). | The five ports in section 1 | TastyPiece, in C++ (`research/RT-13-poc-starting-constraints.md:23`) |
-| Snowflake test | The mesh code is stock. The build is a one-off. | Fails: stock code in a host that no other project uses | Fails the direction as recorded ("stock", `research/RT-13-poc-starting-constraints.md:5`). Open if "client type" means a role. The owner decides. | The node passes with no change. The one-off part is a Rust client for the protocol with no `std`, which does not exist (`research/RT-12-meshcore-path-decision-brief.md:135`). |
+| Examples found | One prototype from 2021 for Arduino on nRF52 with PlatformIO (39 stars, last push 2021-05-24) (CS-12, F). A vendor article on a Rust library in nRF52 C firmware (S, CS-4). None with MeshCore. | None. No Rust binding for RadioLib was found in one search (CS-4). | The five ports in section 1 | TastyPiece, in C++ (`research/lora-hub/RT-13-poc-starting-constraints.md:23`) |
+| Snowflake test | The mesh code is stock. The build is a one-off. | Fails: stock code in a host that no other project uses | Fails the direction as recorded ("stock", `research/lora-hub/RT-13-poc-starting-constraints.md:5`). Open if "client type" means a role. The owner decides. | The node passes with no change. The one-off part is a Rust client for the protocol with no `std`, which does not exist (`research/lora-hub/RT-12-meshcore-path-decision-brief.md:135`). |
 
 A finding for W-4 on the nRF52. No nRF52 variant in upstream has a wired serial companion target or serial pin settings (a search of 42 variant folders; the ESP32 matches served as the control). The companion's wired serial code uses the ESP32 form (`examples/companion_radio/main.cpp:85-89`). The M1's targets are repeater, room server, Bluetooth companion, USB companion and KISS modem. So the link to a stock nRF52 node is one of these:
 
@@ -178,8 +178,8 @@ An always-on mesh node, a hotspot that wakes on demand and a display board are t
 - **The structure options.** The companion protocol is already the proposed line between the mesh node and the hub layer (PC-3). With a Cortex-M node, that line is also a line between two chips. A repo for the hub layer then never holds mesh firmware, and another project can take the node (stock), the hub layer, or both.
 - **PCD-1 (one board or two).** RT-13 recommends one board, with two as the fallback. If the owner chooses an nRF52 node, that reverses: two chips are the design. If the M2 alone turns its hotspot off (WF-4 with standby), PCD-1 does not change.
 - **RT-1.** The decision that the core board hosts the hotspot, with standby as a later improvement (`research/topics.md:19`), reopens. So does the owner's decision of 2026-12-12 to rule the M1 out as the core (the owner's statement; no tracked file holds it).
-- **The power design.** PR-1 asks for multiple days on about 10,000 mAh (`research/RT-9-power-design.md:15`). At 136 mA the estimate is 3 days. At 14 mA it is 30 days. PR-6 asks for fewer parts (`research/RT-9-power-design.md:20`), and this design adds a chip and a switch for its power.
-- **The power manager.** The chip in the chosen power manager turns its output off when the load stays under about 60 mA for 32 seconds (`research/RT-9-battery-options.md:20`, `:160`). A core at 5 to 14 mA is under that. PWR-3 (the choice of that solar power manager) needs a check against this before a low-power core is built on it.
+- **The power design.** PR-1 asks for multiple days on about 10,000 mAh (`research/two-board-hub/RT-9-power-design.md:15`). At 136 mA the estimate is 3 days. At 14 mA it is 30 days. PR-6 asks for fewer parts (`research/two-board-hub/RT-9-power-design.md:20`), and this design adds a chip and a switch for its power.
+- **The power manager.** The chip in the chosen power manager turns its output off when the load stays under about 60 mA for 32 seconds (`research/two-board-hub/RT-9-battery-options.md:20`, `:160`). A core at 5 to 14 mA is under that. PWR-3 (the choice of that solar power manager) needs a check against this before a low-power core is built on it.
 
 ## 8. Decisions for the owner
 

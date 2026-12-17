@@ -1,6 +1,8 @@
 # Development guide
 
-For the parts of the hub and how they connect, see [`docs/architecture.md`](architecture.md).
+This guide covers the three Cargo projects (the repo root, `firmware/` and `fuzz/`): setup, the checks, CI and the release. Its sections on the simulator and on changing the code are for the core board hub firmware (`lora-hub`). The P4 hub firmware has its own guide: [`p4-hub/README.md`](../p4-hub/README.md).
+
+For the parts of the hub and how they connect, see [`docs/two-board-hub/two-board-hub-architecture.md`](two-board-hub/two-board-hub-architecture.md).
 
 These markers show where this guide is not complete:
 
@@ -138,7 +140,7 @@ The firmware has no tests. Its logic is in `hub-logic`, where the tests run on t
 Rules for test data:
 
 - Use invented names for senders and nodes.
-- A real packet from the mesh can carry a call sign or a public key of its owner. Do not add one unless its source published it as an example. `research/RT-4-meshcore-rust-reuse.md` records the packets in use and their sources.
+- A real packet from the mesh can carry a call sign or a public key of its owner. Do not add one unless its source published it as an example. `research/lora-hub/RT-4-meshcore-rust-reuse.md` records the packets in use and their sources.
 
 ## Continuous integration
 
@@ -169,7 +171,7 @@ Put a decision in `hub-logic`, not in `hub-sim` or `firmware`. Those two program
 4. Pass all text that comes from the mesh or from a request through `escape`, or write it onto the page with `escape_into`.
 5. For a page that shows text from the mesh, add its path to `MESH_TEXT_PAGES` in `pages.rs`. The tests and the fuzz target then check that it fits in `MAX_PAGE_BYTES`.
 6. Add a row for the page to `every_page_answers_with_its_heading` in `crates/hub-logic/tests/router.rs`.
-7. Add a row for the page to the page table in `docs/architecture.md`.
+7. Add a row for the page to the page table in `docs/two-board-hub/two-board-hub-architecture.md`.
 
 Pages are plain HTML with one stylesheet (`crates/hub-logic/src/style.css`) and no JavaScript.
 
@@ -181,7 +183,7 @@ Pages are plain HTML with one stylesheet (`crates/hub-logic/src/style.css`) and 
 
 ### Add a packet type
 
-1. Read the format in the MeshCore documents that `crates/hub-logic/src/meshcore.rs` names at its top. Record the source in `research/RT-4-meshcore-rust-reuse.md`.
+1. Read the format in the MeshCore documents that `crates/hub-logic/src/meshcore.rs` names at its top. Record the source in `research/lora-hub/RT-4-meshcore-rust-reuse.md`.
 2. Add a constant for the payload type and a variant to `Payload`.
 3. Write a parse function for the payload. Return a `ParseError` for bytes that do not fit. Do not panic or index past the end. Cap each text field with `capped` and `MAX_NAME_BYTES` or `MAX_TEXT_BYTES`, so a stranger cannot fill the heap.
 4. Add a match arm in `parse`.
@@ -199,7 +201,7 @@ The parts, their estimated currents and the source of each figure are in `crates
 
 | Topic | State |
 |---|---|
-| Pin numbers for the radio, the OLED, the battery sense, the button and the LED | The radio pins work on the M2 (`firmware/src/bin/main.rs`). The rest need the core board. Desk research with a confidence level for each pin: [`research/POC-1b-m2-pins-and-radio-preset.md`](../research/POC-1b-m2-pins-and-radio-preset.md). |
+| Pin numbers for the radio, the OLED, the battery sense, the button and the LED | The radio pins work on the M2 (`firmware/src/bin/main.rs`). The rest need the core board. Desk research with a confidence level for each pin: [`research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`](../research/lora-hub/POC-1b-m2-pins-and-radio-preset.md). |
 | How to flash and how to read the serial port | Needs the core board (POC-1b). The runner in `firmware/.cargo/config.toml` is `espflash flash --monitor --chip esp32s3`, so `cargo run` in `firmware/` flashes the board and opens the serial port. Used on the M2: `espflash flash` and `espflash monitor` with `--port`. |
 | Heap use of the pages on the board | About 90 KB of heap free with the hotspot up, and about 89 KB while a phone loads pages (serial log, 2026-12-14). |
 | Measured current for each part | Needs the core board (POC-1b) |

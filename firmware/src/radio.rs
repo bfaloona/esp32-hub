@@ -28,7 +28,7 @@ const US: LoRaConfig = LoRaConfig {
 /// The M2's TCXO runs from 3.3 V on DIO3 (`SX126X_DIO3_TCXO_VOLTAGE`, MeshCore's M2 target).
 const TCXO_MILLIVOLTS: u16 = 3300;
 
-/// The radio's pins on the ThinkNode M2 (research/POC-1b-m2-pins-and-radio-preset.md).
+/// The radio's pins on the ThinkNode M2 (research/lora-hub/POC-1b-m2-pins-and-radio-preset.md).
 pub struct Pins<'d> {
     pub spi: Spi<'d, Blocking>,
     pub nss: Output<'d>,
