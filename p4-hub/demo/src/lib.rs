@@ -21,6 +21,7 @@ use lv_bevy_ecs::{
 };
 use p4_hub_base::app::{App, Base};
 use p4_hub_base::fonts::FontBlob;
+use p4_hub_base::settings::Key;
 
 const TEXT: u32 = 0xe8e8e8;
 
@@ -218,7 +219,7 @@ fn build(base: Rc<dyn Base>, title: &str) {
     }
 
     let mut controls = Wdg::from_ptr(pages[0]);
-    let parts = build_controls(&mut controls);
+    let parts = build_controls(&mut controls, base.settings().get(Key::Brightness));
     let mut read = Wdg::from_ptr(pages[1]);
     let text = read_text(&[]);
     let (read_status, read_box) = build_read(&mut read, text);
@@ -347,7 +348,8 @@ fn make_button(parent: &mut Wdg, sym: &CStr, step: i32) -> Wdg {
     btn
 }
 
-fn build_controls(page: &mut Wdg) -> (Wdg, Wdg, Wdg, Wdg, Wdg) {
+/// `brightness`: the stored backlight, which the slider starts at.
+fn build_controls(page: &mut Wdg, brightness: u32) -> (Wdg, Wdg, Wdg, Wdg, Wdg) {
     // Left column: counter, switch, backlight slider.
     let mut minus = make_button(page, symbol(sys::LV_SYMBOL_MINUS), -1);
     minus.set_pos(30, 20);
@@ -378,13 +380,13 @@ fn build_controls(page: &mut Wdg) -> (Wdg, Wdg, Wdg, Wdg, Wdg) {
     let mut switch_label = label(page, "Switch: off", f24());
     switch_label.set_pos(175, 185);
 
-    let mut slider_label = label(page, "Backlight: 100%", f24());
+    let mut slider_label = label(page, &format!("Backlight: {brightness}%"), f24());
     slider_label.set_pos(30, 290);
     let mut slider = Slider::new();
     slider.set_parent(page);
     slider.set_size(400, 30);
     slider.set_range(10, 100);
-    slider.set_value(100, false);
+    slider.set_value(brightness as i32, false);
     slider.set_pos(40, 350);
     for code in [EventCode::ValueChanged, EventCode::Released] {
         slider.add_event_cb(code, move |mut e| {

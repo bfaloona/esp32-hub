@@ -82,6 +82,25 @@ pub enum Fault {
     /// followed by the quick search of the touch addresses. Shows whether the
     /// search survives what a cut read leaves in the bus driver.
     TouchStaleRead,
+    /// The settings store's start-up reports no free page on boot 1 after a
+    /// power-on: the one allowed erase of the partition follows.
+    NvsNoPages,
+    /// The settings store's start-up reports no memory: no erase, no store.
+    NvsNoMem,
+    /// The settings store's start-up reports a format from another ESP-IDF.
+    NvsNewer,
+    /// The main task spins inside the store's start-up on boot 1.
+    NvsStartHang,
+    /// Every write to the settings store reports no space.
+    NvsFull,
+    /// Boot 1 stores a brightness out of range, a idle time as text and the
+    /// hotspot password as a number, then restarts. Boot 2 reads them, then
+    /// asks for a factory reset.
+    SettingsBad,
+    /// Boot 1 stores brightness 40 and a `schema` newer than this firmware's,
+    /// then restarts. Boot 2 runs on defaults, tries one change, then asks
+    /// for a factory reset.
+    SettingsNewer,
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -148,6 +167,20 @@ const fn pick(name: &str) -> Fault {
         Fault::CardCorrupt
     } else if same(name, "touch-stale-read") {
         Fault::TouchStaleRead
+    } else if same(name, "nvs-no-pages") {
+        Fault::NvsNoPages
+    } else if same(name, "nvs-no-mem") {
+        Fault::NvsNoMem
+    } else if same(name, "nvs-newer") {
+        Fault::NvsNewer
+    } else if same(name, "nvs-start-hang") {
+        Fault::NvsStartHang
+    } else if same(name, "nvs-full") {
+        Fault::NvsFull
+    } else if same(name, "settings-bad") {
+        Fault::SettingsBad
+    } else if same(name, "settings-newer") {
+        Fault::SettingsNewer
     } else if same(name, "none") {
         Fault::None
     } else {
@@ -179,8 +212,40 @@ impl Fault {
                 | Fault::LinkSleep
                 | Fault::TouchHang
                 | Fault::DeepLoop
+                | Fault::SettingsBad
+                | Fault::SettingsNewer
         )
     }
+}
+
+/// What the settings store's start-up does in this build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NvsStart {
+    /// The real start-up.
+    Real,
+    /// Report this error in place of the start-up's result.
+    NoFreePages,
+    NoMem,
+    NewVersion,
+    /// Spin inside the start-up until the watchdog resets the chip.
+    Hang,
+}
+
+/// The settings store's start-up on boot `boots` since power-on.
+pub fn nvs_start(fault: Fault, boots: u32) -> NvsStart {
+    match fault {
+        Fault::NvsNoPages if boots == 1 => NvsStart::NoFreePages,
+        Fault::NvsNoMem => NvsStart::NoMem,
+        Fault::NvsNewer => NvsStart::NewVersion,
+        Fault::NvsStartHang if boots == 1 => NvsStart::Hang,
+        _ => NvsStart::Real,
+    }
+}
+
+/// The fault whose bad values the platform stores before the settings load,
+/// on boot 1 after a power-on.
+pub fn bad_settings(fault: Fault, boots: u32) -> Option<Fault> {
+    (matches!(fault, Fault::SettingsBad | Fault::SettingsNewer) && boots == 1).then_some(fault)
 }
 
 /// Boots since power-on that the panel fault acts on.
@@ -282,12 +347,15 @@ impl FaultTest {
             Fault::DeepLoop => record.boots <= DEEP_LOOP_WAKES,
             // The sleep comes on the first boot only; the hang is at the wake.
             Fault::TouchHang => record.boots == 1,
+            // Boot 1 stores the bad values and restarts, boot 2 checks them.
+            Fault::SettingsBad | Fault::SettingsNewer => record.boots <= 2,
             _ => record.boots <= FAULT_BOOTS && !record.skip_optional(),
         };
         let fault = match (fault, record.boots) {
             (Fault::Resets, 1) => Fault::Panic,
             (Fault::Resets, 2) => Fault::Spin,
             (Fault::Resets, 3) => Fault::Restart,
+            (Fault::SettingsBad | Fault::SettingsNewer, 1) => Fault::Restart,
             (fault, _) => fault,
         };
         log::info!(target: "fault", "test: fault {fault:?}, {}", if armed { "armed" } else { "not armed on this boot" });
@@ -337,6 +405,13 @@ mod tests {
         assert_eq!(pick("card-absent"), Fault::CardAbsent);
         assert_eq!(pick("card-corrupt"), Fault::CardCorrupt);
         assert_eq!(pick("touch-stale-read"), Fault::TouchStaleRead);
+        assert_eq!(pick("nvs-no-pages"), Fault::NvsNoPages);
+        assert_eq!(pick("nvs-no-mem"), Fault::NvsNoMem);
+        assert_eq!(pick("nvs-newer"), Fault::NvsNewer);
+        assert_eq!(pick("nvs-start-hang"), Fault::NvsStartHang);
+        assert_eq!(pick("nvs-full"), Fault::NvsFull);
+        assert_eq!(pick("settings-bad"), Fault::SettingsBad);
+        assert_eq!(pick("settings-newer"), Fault::SettingsNewer);
         assert_eq!(pick("none"), Fault::None);
     }
 
@@ -405,9 +480,13 @@ mod tests {
 
     #[test]
     fn the_panel_fails_on_boots_one_to_seven_only() {
-        let fails: alloc::vec::Vec<bool> =
-            (0..=8).map(|boots| panel_fails_on(Fault::PanelDead, boots)).collect();
-        assert_eq!(fails, [false, true, true, true, true, true, true, true, false]);
+        let fails: alloc::vec::Vec<bool> = (0..=8)
+            .map(|boots| panel_fails_on(Fault::PanelDead, boots))
+            .collect();
+        assert_eq!(
+            fails,
+            [false, true, true, true, true, true, true, true, false]
+        );
         assert!(!panel_fails_on(Fault::None, 1));
     }
 
@@ -421,12 +500,20 @@ mod tests {
     #[test]
     fn the_deep_sleep_faults_arm_on_their_own_boots() {
         let hang: alloc::vec::Vec<_> = (1..=3)
-            .map(|boots| FaultTest::with(Fault::TouchHang, 0, &record(boots, ResetClass::Woke)).due(AT_US))
+            .map(|boots| {
+                FaultTest::with(Fault::TouchHang, 0, &record(boots, ResetClass::Woke)).due(AT_US)
+            })
             .collect();
         assert_eq!(hang, [Some(Fault::TouchHang), None, None]);
-        let woke = |boots| FaultTest::with(Fault::DeepLoop, 0, &record(boots, ResetClass::Woke)).due(AT_US);
+        let woke = |boots| {
+            FaultTest::with(Fault::DeepLoop, 0, &record(boots, ResetClass::Woke)).due(AT_US)
+        };
         assert_eq!(woke(DEEP_LOOP_WAKES), Some(Fault::DeepLoop));
-        assert_eq!(woke(DEEP_LOOP_WAKES + 1), None, "the boot after the last wake stays up");
+        assert_eq!(
+            woke(DEEP_LOOP_WAKES + 1),
+            None,
+            "the boot after the last wake stays up"
+        );
     }
 
     #[test]
@@ -445,5 +532,34 @@ mod tests {
                 None
             ]
         );
+    }
+
+    #[test]
+    fn the_store_start_faults_act_on_their_boots() {
+        assert_eq!(nvs_start(Fault::NvsNoPages, 1), NvsStart::NoFreePages);
+        assert_eq!(nvs_start(Fault::NvsNoPages, 2), NvsStart::Real);
+        assert_eq!(nvs_start(Fault::NvsStartHang, 1), NvsStart::Hang);
+        assert_eq!(nvs_start(Fault::NvsStartHang, 2), NvsStart::Real);
+        assert_eq!(nvs_start(Fault::NvsNoMem, 3), NvsStart::NoMem);
+        assert_eq!(nvs_start(Fault::NvsNewer, 3), NvsStart::NewVersion);
+        assert_eq!(nvs_start(Fault::None, 1), NvsStart::Real);
+        assert_eq!(
+            bad_settings(Fault::SettingsBad, 1),
+            Some(Fault::SettingsBad)
+        );
+        assert_eq!(bad_settings(Fault::SettingsNewer, 2), None);
+        assert_eq!(bad_settings(Fault::NvsFull, 1), None);
+    }
+
+    #[test]
+    fn the_bad_settings_faults_restart_then_check() {
+        for fault in [Fault::SettingsBad, Fault::SettingsNewer] {
+            let mut boot1 = FaultTest::with(fault, 0, &record(1, ResetClass::Asked));
+            assert_eq!(boot1.due(AT_US), Some(Fault::Restart));
+            let mut boot2 = FaultTest::with(fault, 0, &record(2, ResetClass::Asked));
+            assert_eq!(boot2.due(AT_US), Some(fault));
+            let mut boot3 = FaultTest::with(fault, 0, &record(3, ResetClass::Asked));
+            assert_eq!(boot3.due(AT_US), None);
+        }
     }
 }

@@ -7,12 +7,18 @@
 //!   p4-hub-sim --drag-test     time a scripted drag on the Read page
 //!   --font-set NAME            with any of the above: the font set to load (default: default)
 //!   --card DIR                 with any of the above: a folder that stands for the SD card
+//!   --settings FILE            with any of the above: the settings file (default: target/sim-settings.txt)
+//!   --set KEY=VALUE            with any of the above: change one setting and save it (repeatable)
 //! Fonts for the Scripts page come from `p4-hub/fonts/fonts-NAME.bin` (see ../README.md).
 
 use p4_hub_base::app::{App, Base};
 use p4_hub_base::board::BOARD;
 use p4_hub_base::fonts::FontBlob;
 use p4_hub_base::idle::IdleConfig;
+use p4_hub_base::settings::{
+    InlineSink, Key, NS_SECRETS, NS_SETTINGS, Settings, SettingsApi, SettingsSink, SharedSettings,
+    StoreState,
+};
 use p4_hub_base::storage::{CardLog, LocalStorage, Storage};
 use p4_hub_demo as ui;
 use std::cell::RefCell;
@@ -32,6 +38,9 @@ use lv_bevy_ecs::{
 };
 
 mod card;
+mod settings_file;
+
+use settings_file::{FileSecrets, FileStore, SettingsFile};
 
 const HOR_RES: usize = BOARD.panel.width as usize;
 const VER_RES: usize = BOARD.panel.height as usize;
@@ -46,6 +55,29 @@ fn now_us() -> i64 {
 struct SimBase {
     fonts: Option<FontBlob>,
     storage: LocalStorage<card::SimCard>,
+    settings: SharedSettings,
+    sink: RefCell<InlineSink<FileStore>>,
+    #[allow(dead_code)]
+    secrets: FileSecrets,
+}
+
+impl SimBase {
+    /// Write what is due. The simulator has no frame cost for a write, so it
+    /// takes the rest rule with the screen counted as off.
+    fn pump(&self) {
+        let batch = if self.settings.take_save_now() {
+            self.settings.inner.borrow_mut().take_all()
+        } else {
+            self.settings.inner.borrow_mut().due(now_us(), false)
+        };
+        let mut sink = self.sink.borrow_mut();
+        if let Some(batch) = batch {
+            sink.send(batch);
+        }
+        while let Some(report) = sink.poll() {
+            self.settings.inner.borrow_mut().report(&report);
+        }
+    }
 }
 
 impl Base for SimBase {
@@ -65,7 +97,9 @@ impl Base for SimBase {
         String::new()
     }
 
-    fn set_brightness(&self, _percent: u32) -> &'static str {
+    fn set_brightness(&self, percent: u32) -> &'static str {
+        self.settings.set(Key::Brightness, percent);
+        self.settings.save_now();
         "simulated"
     }
 
@@ -75,10 +109,20 @@ impl Base for SimBase {
     fn release_awake(&self) {}
 
     fn idle_config(&self) -> IdleConfig {
-        IdleConfig::DEFAULT
+        self.settings.inner.borrow().idle_config()
     }
 
-    fn set_idle_config(&self, _config: IdleConfig) {}
+    fn set_idle_config(&self, config: IdleConfig) {
+        for (key, value) in [
+            (Key::DimAfterS, config.dim_after_s),
+            (Key::OffAfterS, config.off_after_s),
+            (Key::LowAfterS, config.low_after_s),
+            (Key::DimPercent, config.dim_percent),
+        ] {
+            self.settings.set(key, value);
+        }
+        self.settings.save_now();
+    }
 
     fn set_radio(&self, _on: bool) {}
 
@@ -90,6 +134,10 @@ impl Base for SimBase {
 
     fn storage(&self) -> &dyn Storage {
         &self.storage
+    }
+
+    fn settings(&self) -> &dyn SettingsApi {
+        &self.settings
     }
 }
 
@@ -140,9 +188,10 @@ fn fonts(set: &str) -> Option<FontBlob> {
 }
 
 /// Runs LVGL timers for `ms` of wall time.
-fn run_for(ms: u64) {
+fn run_for(ms: u64, base: &SimBase) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
+        base.pump();
         lv_timer_handler();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -187,14 +236,48 @@ fn main() {
 
     let font_set = arg_value("--font-set").unwrap_or("default");
     let card = arg_value("--card").map(PathBuf::from);
+    let settings_path = arg_value("--settings")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/target/sim-settings.txt"
+            ))
+        });
+    let file = SettingsFile::open(settings_path);
+    let hub = FileStore::new(file.clone(), NS_SETTINGS);
+    let settings = Settings::load(Some(&hub), StoreState::Good);
+    let readable = !settings.status().read_only;
     let base = Rc::new(SimBase {
         fonts: fonts(font_set),
         storage: LocalStorage::new(card::SimCard::new(card), false, now_us, Box::new(CardLog)),
+        settings: SharedSettings::new(settings, now_us),
+        sink: RefCell::new(InlineSink::new(
+            hub,
+            FileStore::new(file.clone(), NS_SECRETS),
+        )),
+        secrets: FileSecrets::new(FileStore::new(file, NS_SECRETS), readable),
     });
-    ui::Demo::new("esp32-hub (Rust, lv_bevy_ecs, simulator)").build(base);
+    let brightness = base.settings.inner.borrow().start_brightness(None);
+    log::info!(target: "settings", "{}", base.settings.inner.borrow().start_line(brightness));
+    for change in args
+        .windows(2)
+        .filter(|w| w[0] == "--set")
+        .map(|w| w[1].as_str())
+    {
+        set_one(&base.settings, change);
+    }
+    base.pump();
+    ui::Demo::new("esp32-hub (Rust, lv_bevy_ecs, simulator)").build(base.clone());
+    if let Some(text) = base.settings.status().notice() {
+        p4_hub_base::shell::show_notice(text);
+    }
+    // The board writes the schema after 30 s of health, to keep it from an
+    // image that may roll back. The simulator has no rollback.
+    base.settings.inner.borrow_mut().healthy();
 
     if args.iter().any(|a| a == "--drag-test") {
-        drag_test(&input);
+        drag_test(&input, &base);
         return;
     }
 
@@ -206,7 +289,7 @@ fn main() {
             if *name == "Read" {
                 ui::scroll_read(1500);
             }
-            run_for(400);
+            run_for(400, &base);
             let path = dir.join(format!("sim-{}-{}.png", i + 1, name.to_lowercase()));
             sim.borrow()
                 .to_rgb_output_image(&settings)
@@ -218,16 +301,16 @@ fn main() {
     }
 
     #[cfg(feature = "window")]
-    window::run(sim, input);
+    window::run(sim, input, &base);
     #[cfg(not(feature = "window"))]
     eprintln!("built without the window feature; use --shots DIR");
 }
 
 /// Scripted finger drag on the Read page: press, hold 100 ms, then move up
 /// 8 px every 16 ms for 1 s. Logs the slowest LVGL handler calls.
-fn drag_test(input: &Input) {
+fn drag_test(input: &Input, base: &SimBase) {
     ui::show_page(1);
-    run_for(500);
+    run_for(500, base);
     let mut y = 450;
     let mut slow = Vec::new();
     let t0 = Instant::now();
@@ -244,7 +327,7 @@ fn drag_test(input: &Input) {
         std::thread::sleep(Duration::from_millis(16));
     }
     input.0.set((false, Point::new(500, y)));
-    run_for(100);
+    run_for(100, base);
     slow.sort_by(|a, b| b.0.cmp(&a.0));
     for (d, step, at) in slow.iter().take(5) {
         println!(
@@ -260,10 +343,11 @@ mod window {
     use super::*;
     use embedded_graphics_simulator::{SimulatorEvent, Window};
 
-    pub fn run(sim: Rc<RefCell<SimulatorDisplay<Rgb565>>>, input: Input) {
+    pub fn run(sim: Rc<RefCell<SimulatorDisplay<Rgb565>>>, input: Input, base: &SimBase) {
         let settings = OutputSettingsBuilder::new().scale(1).build();
         let mut window = Window::new("esp32-hub display board (simulator)", &settings);
         loop {
+            base.pump();
             lv_timer_handler();
             window.update(&sim.borrow());
             for event in window.events() {
@@ -273,11 +357,40 @@ mod window {
                     SimulatorEvent::MouseButtonUp { point, .. } => input.0.set((false, point)),
                     SimulatorEvent::MouseMove { point } if down => input.0.set((true, point)),
                     SimulatorEvent::MouseMove { .. } => input.0.set((false, p)),
-                    SimulatorEvent::Quit => return,
+                    SimulatorEvent::Quit => {
+                        let batch = base.settings.inner.borrow_mut().take_all();
+                        if let Some(batch) = batch {
+                            base.sink.borrow_mut().send(batch);
+                        }
+                        return;
+                    }
                     _ => {}
                 }
             }
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+/// `--set KEY=VALUE`: change one setting by its stored key name and save it.
+fn set_one(settings: &SharedSettings, change: &str) {
+    let Some((name, value)) = change.split_once('=') else {
+        eprintln!("--set needs KEY=VALUE, got {change}");
+        return;
+    };
+    let alias = match name {
+        "brightness" => "bright",
+        other => other,
+    };
+    let Some(key) = Key::ALL.iter().copied().find(|key| key.name() == alias) else {
+        eprintln!("--set: unknown key {name}");
+        return;
+    };
+    let Ok(value) = value.parse::<u32>() else {
+        eprintln!("--set: {value} is not a number");
+        return;
+    };
+    let kept = settings.set(key, value);
+    settings.save_now();
+    log::info!(target: "settings", "set {} = {kept}", key.name());
 }

@@ -166,6 +166,19 @@ mod slept {
 #[unsafe(link_section = ".rtc_noinit")]
 static mut BOOT_RECORD: MaybeUninit<BootRecord> = MaybeUninit::uninit();
 
+/// The settings store's start guard (`platform::nvs`): set while the store
+/// starts, so a boot that dies inside the start-up is seen by the next one.
+#[unsafe(link_section = ".rtc_noinit")]
+static mut NVS_GUARD: MaybeUninit<u32> = MaybeUninit::uninit();
+
+pub fn nvs_guard() -> u32 {
+    unsafe { (&raw const NVS_GUARD).cast::<u32>().read_volatile() }
+}
+
+pub fn set_nvs_guard(value: u32) {
+    unsafe { (&raw mut NVS_GUARD).cast::<u32>().write_volatile(value) };
+}
+
 pub fn store_boot_record(record: BootRecord) {
     unsafe {
         (&raw mut BOOT_RECORD)

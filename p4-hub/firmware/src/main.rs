@@ -11,6 +11,9 @@ fn main() {
     let boot = platform::start();
     let mut shell = Shell::<platform::Esp>::start(boot);
     shell.pause_after_resets();
+    let home = platform::nvs::start(shell.last_reset_abnormal(), shell.boots());
+    // R2-6 (crash record) puts its commit here: home.open(NS_CRASH), on the main task.
+    let store = home.load_settings();
     let hw = platform::board_up(shell::redraw, shell.skip_optional());
-    shell.run(hw, &mut Demo::new("esp32-hub (Rust, lv_bevy_ecs)"));
+    shell.run(hw, store, &mut Demo::new("esp32-hub (Rust, lv_bevy_ecs)"));
 }
