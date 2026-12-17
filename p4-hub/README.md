@@ -329,8 +329,8 @@ The card is on SDMMC slot 0, at 1 bit and 20 MHz. The radio link uses slot 1 of 
 - An app reaches the card through `Base::storage()`, the trait `Storage`. No call waits: `submit` gives a ticket, and `poll` gives the reply later. A task of its own does the card work.
 - A write is safe against a power cut: the data goes to `NAME.p4new` first, and a rename puts it in place. The leftovers of a cut are cleaned up at the next mount.
 - The firmware never formats a card. A card that is missing, unreadable or not FAT leaves a running board, and `card: state ...` in the log says why.
-- A safe start mounts the card only at the healthy mark. While the screen is off, the card's removal check stops. The card unmounts before a deep sleep or a planned restart.
-- esp-hosted's stop takes the whole controller down. So the firmware refuses a radio stop while a card is mounted, and the radio test pauses the card around its stop.
+- A safe boot mounts the card only after the healthy run of 30 s. While the screen is off, the card's removal check stops. The card unmounts before a deep sleep or a planned restart.
+- esp-hosted's stop takes the whole controller down. So the firmware's radio stop unmounts the card first and mounts it again after, and it refuses to stop while the card still holds slot 0.
 
 ## Host tests
 

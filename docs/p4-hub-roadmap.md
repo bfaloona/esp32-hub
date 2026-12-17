@@ -56,7 +56,7 @@ What every hub feature needs. In this order, because each item uses the one befo
 | R2-5 | Radio soak and memory budget | Both radios up for 24 hours with pages shown. A written budget for internal RAM, and the moves to PSRAM that it needs. | Which allocations move to PSRAM, and what each costs in speed |
 | R2-6 | Crash record | The reason for the last abnormal reset is kept in flash and shown on a status page | None |
 
-R2-1 (SD card) is partly done (2026-12-17). Done: the storage service with read, list, safe write and missing-card handling, its host tests, and board runs of read and list, write, no card, a card with no file system, the radio, and the unmount before a deep sleep. The owner cut the rest from this run; RT-21 (SD card on the display board, `research/RT-21-display-sd-card.md`) lists it as OPEN-1 to OPEN-7.
+R2-1 (SD card) is partly done (2026-12-17). Done: the storage service with read, list, safe write and missing-card handling, and its host tests. Board runs covered read and list, write, no card, a card with no file system, the radio, and the unmount before a deep sleep. The owner cut the rest from this run; RT-21 (SD card on the display board, `research/RT-21-display-sd-card.md`) lists it as OPEN-1 to OPEN-7.
 
 ## Stage 3: hub features
 
