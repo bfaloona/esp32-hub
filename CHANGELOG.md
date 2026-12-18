@@ -18,6 +18,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - A phone can post to the mesh from `/post`. The post goes out on the Public channel as `Hub: name: message`. Each phone may post once every 30 seconds, and the hub ten times in 10 minutes. The simulator prints each post it would send. Not yet tried on a board.
 - The core board firmware runs meshcore-rs's companion loop as its mesh side. It transmits only on 902 to 928 MHz: the radio driver refuses any other frequency.
 - The core board firmware has its own partition table (`firmware/partitions.csv`) with flash regions for the companion's settings and contacts.
+- The core board firmware keeps the messages it shows in flash, so `/messages` still lists them after a restart or a power loss. A message from before the restart shows "heard before the restart" in place of its age. Not yet tried on a board.
 
 ### Changed
 
