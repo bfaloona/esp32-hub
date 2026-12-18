@@ -26,6 +26,11 @@ hub-logic = { path = "../crates/hub-logic" }
 hub-meshcore-rs = { path = "../crates/hub-meshcore-rs" }
 # The radio settings type of the driver in src/sx1262.rs. The same commit as hub-meshcore-rs.
 meshcore = { git = "https://github.com/bfaloona/meshcore-rs", rev = "2d79a81da68c9eb8d3942514e62d400af358b275", default-features = false }
+# The mesh side: meshcore-rs's companion loop, its radio trait and its flash store. No `net`:
+# the companion's own TCP server is not started.
+meshcore-fw-core = { git = "https://github.com/bfaloona/meshcore-rs", rev = "2d79a81da68c9eb8d3942514e62d400af358b275" }
+# The companion's settings and contacts live in the `companion` flash region (partitions.csv).
+esp-storage = { version = "0.10.0", features = ["esp32s3", "embedded-storage"] }
 # The pin and bus traits the driver in src/sx1262.rs is written against; esp-hal implements them.
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
