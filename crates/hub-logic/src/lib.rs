@@ -8,6 +8,7 @@
 
 extern crate alloc;
 
+pub mod battery;
 pub mod board;
 pub mod clock;
 pub mod events;
