@@ -15,11 +15,13 @@ use crate::store::MAX_MESSAGES;
 
 pub const SECTOR_BYTES: u32 = 4096;
 pub const SLOT_BYTES: u32 = 256;
+/// Writes start on a word and cover whole words: esp-storage's `WRITE_SIZE` on the ESP32-S3.
+pub const WRITE_BYTES: u32 = 4;
 /// The `hub` partition has 128 sectors; the last one is kept for other settings.
 pub const LOG_SECTORS: u32 = 127;
 
 /// Flash as the log sees it. Offsets count from the log's first byte. A write can only
-/// clear bits; an erase sets a whole sector to 0xFF.
+/// clear bits and covers whole [`WRITE_BYTES`] words; an erase sets a whole sector to 0xFF.
 pub trait Flash {
     type Error: core::fmt::Debug;
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
@@ -164,6 +166,8 @@ fn encode(seq: u32, message: &SavedMessage) -> Vec<u8> {
     out.push(message.hops);
     let crc = crc32_parts(&out[..8], &out[HEADER..]);
     out[8..HEADER].copy_from_slice(&crc.to_le_bytes());
+    // Whole words; 0xFF leaves the flash bits as erased.
+    out.resize(out.len().next_multiple_of(WRITE_BYTES as usize), 0xFF);
     out
 }
 
@@ -260,6 +264,11 @@ mod tests {
         }
 
         fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerLost> {
+            assert!(
+                offset.is_multiple_of(WRITE_BYTES)
+                    && data.len().is_multiple_of(WRITE_BYTES as usize),
+                "the ESP32-S3 flash writes whole 4-byte words"
+            );
             let at = offset as usize;
             for (i, byte) in data.iter().enumerate() {
                 if let Some(left) = self.writes_left.as_mut() {
