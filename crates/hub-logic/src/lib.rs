@@ -14,6 +14,7 @@ pub mod clock;
 pub mod events;
 pub mod form;
 pub mod heard;
+pub mod hotspot;
 pub mod http;
 pub mod meshcore;
 pub mod message_log;
@@ -552,6 +553,32 @@ mod tests {
             busy_hub().screen_lines(),
             ["Hub core mode", "Msgs 1 new 1", "Nodes 1", "Batt 100% sim"]
         );
+    }
+
+    #[test]
+    fn no_page_or_event_holds_the_hotspot_password() {
+        // Invented random bytes, not a board's password.
+        let password = hotspot::generate([42; 16]);
+        let mut hub = busy_hub();
+        // The board's loop: the hub's lines, then the password line for the screen only.
+        let shown = hotspot::screen_with_password(hub.screen_lines(), &password);
+        assert!(shown[0].contains(password.reveal()));
+        hub.tick(5);
+        let mut texts: Vec<String> = [
+            "/",
+            "/messages",
+            "/post",
+            "/info",
+            "/status",
+            "/debug",
+            "/generate_204",
+            "/hotspot-detect.html",
+        ]
+        .iter()
+        .map(|path| hub.handle(&Request::get(path)).body)
+        .collect();
+        texts.extend(hub.take_new_events().into_iter().map(|event| event.text));
+        assert!(texts.iter().all(|text| !text.contains(password.reveal())));
     }
 
     #[test]
