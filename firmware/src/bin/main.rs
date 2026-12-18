@@ -5,8 +5,8 @@
 //! same crate the Mac simulator runs.
 //!
 //! State: the meshcore-rs companion runs the radio, the board opens its own hotspot and
-//! serves the hub's pages.
-//! The screen and the battery are still stubs.
+//! serves the hub's pages, and the OLED shows the hub's status lines. The Heltec V4 reads its
+//! battery; the M2 reports none.
 
 #![no_std]
 #![no_main]
@@ -28,6 +28,7 @@ use esp_hal::clock::CpuClock;
 #[cfg(feature = "board-heltec-v4")]
 use esp_hal::gpio::Pull;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig};
+use esp_hal::i2c::master::{Config as I2cConfig, I2c};
 use esp_hal::peripherals::SPI2;
 use esp_hal::rng::{Rng, TrngSource};
 use esp_hal::spi::Mode;
@@ -35,6 +36,7 @@ use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use hub_firmware::board::HubBoard;
+use hub_firmware::screen::{Controller, Screen};
 use hub_firmware::sx1262::TcxoVoltage;
 use hub_firmware::{SharedHub, bridge, dns, mesh, radio, web};
 use hub_logic::events::Area;
@@ -45,6 +47,10 @@ use log::info;
 esp_bootloader_esp_idf::esp_app_desc!();
 
 static HUB: SharedHub = SharedHub::new(None);
+
+/// A cell changes slowly; this keeps the screen current with about 1 ms of ADC work a minute.
+#[cfg(feature = "board-heltec-v4")]
+const BATTERY_READ_S: u32 = 30;
 
 #[allow(
     clippy::large_stack_frames,
@@ -71,7 +77,7 @@ async fn main(spawner: Spawner) -> ! {
     });
     *HUB.lock().await = Some(hub);
 
-    info!("Hub core board firmware: companion (mesh), hotspot and pages; no screen or battery yet");
+    info!("Hub core board firmware: companion (mesh), hotspot, pages, screen and battery");
     for area in Area::ALL {
         info!("  {:<7} {}", area.label(), area.explain());
     }
@@ -151,23 +157,88 @@ async fn main(spawner: Spawner) -> ! {
         hub.restore_messages(saved);
     }
     spawner.spawn(bridge::run(&HUB, kept).expect("task slot"));
+
+    let i2c = I2c::new(
+        peripherals.I2C0,
+        I2cConfig::default().with_frequency(Rate::from_khz(400)),
+    )
+    .expect("I2C starts");
+    // The ThinkNode M2: SH1106 on SDA 16, SCL 15; GPIO46 HIGH powers it. The power-up timing
+    // is MeshCore's M2 target's.
+    #[cfg(not(feature = "board-heltec-v4"))]
+    let (i2c, controller, _screen_power) = {
+        let mut power = Output::new(peripherals.GPIO46, Level::Low, out);
+        Timer::after(Duration::from_millis(20)).await;
+        power.set_high();
+        Timer::after(Duration::from_millis(120)).await;
+        (
+            i2c.with_sda(peripherals.GPIO16)
+                .with_scl(peripherals.GPIO15),
+            Controller::Sh1106,
+            power,
+        )
+    };
+    // The Heltec V4: SSD1306 on SDA 17, SCL 18; GPIO36 LOW powers it (Vext), GPIO21 resets it.
+    // The timing is meshcore-rs's `models/heltec/shared/src/display.rs`.
+    #[cfg(feature = "board-heltec-v4")]
+    let (i2c, controller, _screen_power) = {
+        let vext = Output::new(peripherals.GPIO36, Level::Low, out);
+        Timer::after(Duration::from_millis(10)).await;
+        let mut reset = Output::new(peripherals.GPIO21, Level::Low, out);
+        Timer::after(Duration::from_millis(1)).await;
+        reset.set_high();
+        Timer::after(Duration::from_millis(2)).await;
+        (
+            i2c.with_sda(peripherals.GPIO17)
+                .with_scl(peripherals.GPIO18),
+            Controller::Ssd1306,
+            (vext, reset),
+        )
+    };
+    let mut screen = Screen::start(i2c.into_async(), controller).await;
+    // ADC1 is free again: the seed above gave it back.
+    #[cfg(feature = "board-heltec-v4")]
+    let mut battery = hub_firmware::battery::Battery::new(
+        peripherals.ADC1,
+        peripherals.GPIO1,
+        peripherals.GPIO37,
+    );
     log_heap();
 
     let started = Instant::now();
     let mut next_heap_log = 60;
+    #[cfg(feature = "board-heltec-v4")]
+    let mut next_battery_read = 0;
+    #[cfg(feature = "board-heltec-v4")]
+    let mut battery_percent = None;
+    // The M2 does not read its battery (src/battery.rs).
+    #[cfg(not(feature = "board-heltec-v4"))]
+    let battery_percent = None;
     loop {
         let uptime_s = started.elapsed().as_secs() as u32;
-        let battery = battery_percent();
-        let events = HUB.lock().await.as_mut().map(|hub| {
-            hub.tick(uptime_s);
-            hub.set_battery_percent(battery);
-            draw_screen(hub);
-            hub.take_new_events()
-        });
+        #[cfg(feature = "board-heltec-v4")]
+        if uptime_s >= next_battery_read {
+            battery_percent = battery.read_level().await;
+            next_battery_read = uptime_s + BATTERY_READ_S;
+        }
+        let (lines, events) = HUB
+            .lock()
+            .await
+            .as_mut()
+            .map(|hub| {
+                hub.set_battery_percent(battery_percent);
+                hub.tick(uptime_s);
+                (hub.screen_lines(), hub.take_new_events())
+            })
+            .unwrap_or_default();
 
         // The same event lines the simulator prints in its terminal.
-        for event in events.into_iter().flatten() {
+        for event in events {
             info!("[{:<6}] {}", event.area.label(), event.text);
+        }
+        // After the lock is released: a frame takes about 25 ms on the bus.
+        if let Some(screen) = screen.as_mut() {
+            screen.show(&lines).await;
         }
         if uptime_s >= next_heap_log {
             log_heap();
@@ -204,12 +275,3 @@ fn log_heap() {
         dns::ANSWERS.load(Ordering::Relaxed)
     );
 }
-
-/// Read the battery level. Stub: needs the board's battery sense pin and divider ratio.
-fn battery_percent() -> Option<u8> {
-    None
-}
-
-/// Draw `hub.screen_lines()` on the 1.3 inch OLED (SH1106 driver chip). Stub.
-/// An empty list means the screen is off.
-fn draw_screen(_hub: &Hub) {}

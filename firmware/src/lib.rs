@@ -8,6 +8,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use hub_logic::Hub;
 
+pub mod battery;
 pub mod board;
 pub mod bridge;
 pub mod dns;

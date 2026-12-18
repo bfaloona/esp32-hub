@@ -40,6 +40,11 @@ impl Board for HubBoard {
         false
     }
 
+    /// The main loop reads the battery; the companion gets its latest value.
+    async fn battery_mv(&mut self) -> u16 {
+        crate::battery::LAST_MV.load(core::sync::atomic::Ordering::Relaxed)
+    }
+
     #[cfg(feature = "board-heltec-v4")]
     fn on_tx_start(&mut self) {
         self.fem.tx_mode();
