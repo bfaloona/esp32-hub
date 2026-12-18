@@ -14,7 +14,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
 - A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
 - The core board firmware runs on the ThinkNode M2: it listens on the radio (receive only), opens an open hotspot named `esp32-hub`, and serves the hub's pages at http://192.168.4.1/.
-- `crates/hub-meshcore-rs` reads packets on the board with the `meshcore` crate of [meshcore-rs](https://github.com/bfaloona/meshcore-rs1). Its tests hold it to the same results as the hub's own parser.
+- `crates/hub-meshcore-rs` reads packets on the board with the `meshcore` crate of [meshcore-rs](https://github.com/bfaloona/meshcore-rs). Its tests hold it to the same results as the hub's own parser.
 
 ### Changed
 
