@@ -34,6 +34,8 @@ esp-storage = { version = "0.10.0", features = ["esp32s3", "embedded-storage"] }
 # The pin and bus traits the driver in src/sx1262.rs is written against; esp-hal implements them.
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
+# Text for the OLED (src/screen.rs). Already in the lock through meshcore-fw-core.
+embedded-graphics = "0.8.2"
 
 # Version set from esp-generate 2.0.0 (2026-12-12).
 # Exactly 1.2.2: an esp-hal 1.2.3 image did not start on the ThinkNode M2 (research/lora-hub/MP-3).

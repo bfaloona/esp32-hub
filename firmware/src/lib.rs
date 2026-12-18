@@ -16,6 +16,7 @@ pub mod fem;
 pub mod kept;
 pub mod mesh;
 pub mod radio;
+pub mod screen;
 #[rustfmt::skip]
 pub mod sx1262;
 pub mod storage;
