@@ -138,6 +138,22 @@ impl Bridge {
                 reply => warn!("[mesh  ] the node name was not set: {}", Shown(&reply)),
             }
         }
+        // The hub reads channel messages and its own node list, never the companion's contacts.
+        // Each new node the companion adds grows that list, and growing it needs one heap
+        // block of twice its size: about 38 KB at 99 entries, which the heap did not have
+        // (panic in `allocate_contact_slot` on the Heltec V4, 2026-12-17). So no new contacts.
+        for frame in [
+            companion::set_manual_add_contacts(),
+            companion::set_auto_add_none(),
+        ] {
+            match self.command(frame).await {
+                Some(FromCompanion::Ok) => {}
+                reply => warn!(
+                    "[mesh  ] the companion may still add contacts: {}",
+                    Shown(&reply)
+                ),
+            }
+        }
         // The hub answers posts with 503 until it knows the time, so keep asking.
         let unix = self
             .retry_until(
