@@ -145,8 +145,12 @@ async fn main(spawner: Spawner) -> ! {
             .await,
         },
     );
-    mesh::start(&spawner, pins, board, peripherals.FLASH, trng);
-    spawner.spawn(bridge::run(&HUB).expect("task slot"));
+    let (kept, saved) = mesh::start(&spawner, pins, board, peripherals.FLASH, trng);
+    // Before the bridge starts, so no message from the mesh comes ahead of the restored ones.
+    if let Some(hub) = HUB.lock().await.as_mut() {
+        hub.restore_messages(saved);
+    }
+    spawner.spawn(bridge::run(&HUB, kept).expect("task slot"));
     log_heap();
 
     let started = Instant::now();

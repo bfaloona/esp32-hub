@@ -2,6 +2,7 @@
 //! contacts in flash, and talks to the hub over its TCP link (frames only; no socket).
 
 use alloc::rc::Rc;
+use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use embassy_executor::Spawner;
@@ -19,8 +20,10 @@ use meshcore_fw_core::storage::SharedStore;
 
 use hub_logic::clock::EARLIEST_UNIX;
 use hub_logic::meshcore::US_PRESET;
+use hub_logic::message_log::SavedMessage;
 
 use crate::board::{HubBoard, TX_POWER_DBM};
+use crate::kept::Kept;
 use crate::radio::{Pins, us_params};
 use crate::storage;
 use crate::sx1262::Sx1262;
@@ -58,13 +61,15 @@ impl Platform for HubPlatform {
 }
 
 /// Start the companion. The radio starts inside it, so its band guard runs there too.
+/// Gives the message log and the messages kept before this start, read before the companion
+/// runs.
 pub fn start(
     spawner: &Spawner,
     pins: Pins<'static>,
     board: HubBoard,
     flash: FLASH<'static>,
     trng: [u8; 32],
-) {
+) -> (Option<Kept>, Vec<SavedMessage>) {
     let params = us_params();
     if params.preamble_len() != US_PRESET.preamble_symbols {
         error!(
@@ -72,7 +77,7 @@ pub fn start(
             params.preamble_len(),
             US_PRESET.preamble_symbols
         );
-        return;
+        return (None, Vec::new());
     }
     let mut radio = Sx1262::new(
         pins.spi,
@@ -85,11 +90,25 @@ pub fn start(
     if !pins.rx_patch {
         radio = radio.without_rx_patch();
     }
-    let store = storage::open(FlashStorage::new(flash)).map(|s| Rc::new(RefCell::new(s)));
-    if store.is_none() {
-        warn!("[radio ] no meshcore partition: flash the partition table (espflash.toml)");
-    }
+    let (store, hub_region) = match storage::open(FlashStorage::new(flash)) {
+        Some((store, hub_region)) => (Some(Rc::new(RefCell::new(store))), hub_region),
+        None => {
+            warn!("[radio ] no meshcore partition: flash the partition table (espflash.toml)");
+            (None, None)
+        }
+    };
+    let kept = match (&store, hub_region) {
+        (Some(store), Some(region)) => Kept::open(store.clone(), region),
+        _ => {
+            warn!(
+                "[store ] no hub partition: flash the partition table (espflash.toml); \
+                 messages stay in memory only"
+            );
+            (None, Vec::new())
+        }
+    };
     spawner.spawn(companion_task(*spawner, radio, store, trng, board).expect("task slot"));
+    kept
 }
 
 #[embassy_executor::task]

@@ -8,6 +8,7 @@ use core::sync::atomic::Ordering;
 use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
 use hub_logic::Hub;
 use hub_logic::meshcore::matches_us_preset;
+use hub_logic::message_log::SavedMessage;
 use hub_logic::send_rules::HUB_NODE_NAME;
 use hub_meshcore_rs::companion::{self, FromCompanion, SelfInfo};
 use log::{info, warn};
@@ -15,6 +16,7 @@ use meshcore_fw_core::frames::{FRAMES_IN, Link, TCP_CONNECTED, TCP_OUT};
 
 use crate::SharedHub;
 use crate::board::TX_POWER_DBM;
+use crate::kept::Kept;
 
 /// The longest the bridge waits for the reply to one command.
 const REPLY_WAIT: Duration = Duration::from_secs(5);
@@ -26,7 +28,7 @@ const SYNC_BATCH: usize = 16;
 /// Drive the companion for the hub: start the session, check its radio, then pass posts out
 /// and messages in for as long as the board runs.
 #[embassy_executor::task]
-pub async fn run(hub: &'static SharedHub) {
+pub async fn run(hub: &'static SharedHub, kept: Option<Kept>) {
     // The companion sends pushes to TCP_OUT only while this is set.
     TCP_CONNECTED.store(true, Ordering::Relaxed);
     with_hub(hub, |h| h.set_companion_messages(true)).await;
@@ -35,6 +37,8 @@ pub async fn run(hub: &'static SharedHub) {
         hub,
         // The companion keeps messages that arrived before the bridge started.
         messages_waiting: true,
+        kept,
+        unsaved: Vec::new(),
     };
     let can_post = bridge.start().await;
 
@@ -45,6 +49,7 @@ pub async fn run(hub: &'static SharedHub) {
         if bridge.messages_waiting {
             bridge.sync_messages().await;
         }
+        bridge.save().await;
         if !can_post {
             continue;
         }
@@ -54,6 +59,7 @@ pub async fn run(hub: &'static SharedHub) {
                 .await;
             let ok = reply == Some(FromCompanion::Ok);
             with_hub(hub, |h| h.on_post_result(out.id, ok)).await;
+            bridge.save().await;
             if ok {
                 info!("[mesh  ] post sent: {} bytes", out.text.len());
             } else {
@@ -72,9 +78,24 @@ async fn with_hub<T>(hub: &SharedHub, f: impl FnOnce(&mut Hub) -> T) -> Option<T
 struct Bridge {
     hub: &'static SharedHub,
     messages_waiting: bool,
+    /// `None` without a usable `hub` flash region: messages then stay in memory only.
+    kept: Option<Kept>,
+    /// Kept messages that found the store busy, saved on the next pass.
+    unsaved: Vec<SavedMessage>,
 }
 
 impl Bridge {
+    /// Save the messages the hub kept since the last call to flash.
+    async fn save(&mut self) {
+        let Some(kept) = self.kept.as_mut() else {
+            return;
+        };
+        if let Some(new) = with_hub(self.hub, |h| h.take_unsaved()).await {
+            self.unsaved.extend(new);
+        }
+        self.unsaved = kept.save_all(core::mem::take(&mut self.unsaved));
+    }
+
     /// Open the session and check the companion's radio. Returns whether posting may start.
     async fn start(&mut self) -> bool {
         // The companion task may still be loading its store, so the first miss is expected.

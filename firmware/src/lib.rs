@@ -13,6 +13,7 @@ pub mod bridge;
 pub mod dns;
 #[cfg(feature = "board-heltec-v4")]
 pub mod fem;
+pub mod kept;
 pub mod mesh;
 pub mod radio;
 #[rustfmt::skip]

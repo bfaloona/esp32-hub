@@ -3,3 +3,5 @@ nvs,       data, nvs,       0x9000,   0x6000,
 factory,   app,  factory,   0x10000,  0x300000,
 meshcore,  data, undefined, 0x310000, 0x10000,
 companion, data, undefined, 0x320000, 0x60000,
+# Kept messages (src/kept.rs); its last 4 KiB sector is for LF-9 (hotspot password).
+hub,       data, undefined, 0x380000, 0x80000,
