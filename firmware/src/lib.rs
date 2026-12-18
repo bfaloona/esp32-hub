@@ -8,6 +8,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use hub_logic::Hub;
 
+pub mod board;
 pub mod dns;
 #[cfg(feature = "board-heltec-v4")]
 pub mod fem;
