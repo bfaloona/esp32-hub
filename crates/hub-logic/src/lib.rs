@@ -20,15 +20,38 @@ pub mod send_rules;
 pub mod store;
 pub mod text;
 
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use board::{Board, Part};
+use clock::WallClock;
 use events::{Area, Event, EventLog};
-use heard::Heard;
+use heard::{Heard, MessageHeard};
 pub use pages::{Method, Request, Response};
+use send_rules::{HUB_NODE_NAME, PhoneKey, Post, RateLimit, Refusal};
 use store::Store;
+
+/// The most posts waiting for the companion. A post that finds the queue full is refused.
+pub const MAX_OUTGOING: usize = 10;
+
+/// A post for the companion to send on the Public channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outgoing {
+    pub id: u32,
+    /// `TypedName: text`. The companion adds the hub's node name in front.
+    pub text: String,
+    pub sent_unix: u32,
+}
+
+/// Why [`Hub::queue_post`] did not queue a post.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QueueRefusal {
+    /// The radio is not checked, the clock is unknown or the queue is full.
+    NotReady,
+    Limited(Refusal),
+}
 
 pub struct Config {
     /// True in the Mac simulator. Pages then label fake values as simulated.
@@ -52,6 +75,18 @@ pub struct Hub {
     logged_screen: Vec<String>,
     /// The last page path that was logged, so a page that reloads itself logs one line.
     last_logged_path: String,
+    /// False until the companion's radio is known to be the US preset at the board's power.
+    mesh_ready: bool,
+    clock: WallClock,
+    /// A phone's time the companion should take, once.
+    clock_set: Option<u32>,
+    rate_limit: RateLimit,
+    outgoing: VecDeque<Outgoing>,
+    /// Posts handed to the companion and not answered yet, kept to store them on success.
+    sending: VecDeque<Outgoing>,
+    next_post_id: u32,
+    /// True when channel messages come from the companion, so heard packets carry none.
+    companion_messages: bool,
 }
 
 impl Hub {
@@ -65,6 +100,14 @@ impl Hub {
             battery_percent: None,
             logged_screen: Vec::new(),
             last_logged_path: String::new(),
+            mesh_ready: false,
+            clock: WallClock::default(),
+            clock_set: None,
+            rate_limit: RateLimit::default(),
+            outgoing: VecDeque::new(),
+            sending: VecDeque::new(),
+            next_post_id: 0,
+            companion_messages: false,
         }
     }
 
@@ -126,6 +169,133 @@ impl Hub {
         self.logged_screen = lines;
     }
 
+    /// Posting stays off until the companion's radio settings have been checked.
+    pub fn set_mesh_ready(&mut self, ready: bool) {
+        self.mesh_ready = ready;
+    }
+
+    /// The companion's clock, read at start.
+    pub fn on_companion_clock(&mut self, unix: u32) {
+        self.clock.set_from_companion(unix, self.uptime_s);
+    }
+
+    /// A phone's time that moved the clock forward, for the companion to take.
+    pub fn take_clock_set(&mut self) -> Option<u32> {
+        self.clock_set.take()
+    }
+
+    /// Queue a checked post for the companion, or say why not. `phone_time` is the phone's
+    /// clock from the form, if it sent one.
+    pub(crate) fn queue_post(
+        &mut self,
+        post: Post,
+        phone: PhoneKey,
+        phone_time: Option<u32>,
+    ) -> Result<(), QueueRefusal> {
+        // Every NotReady comes before the rate limit, which counts a post as soon as it passes.
+        let ready = self.mesh_ready
+            && self.clock.now(self.uptime_s).is_some()
+            && self.outgoing.len() < MAX_OUTGOING;
+        if !ready {
+            return Err(QueueRefusal::NotReady);
+        }
+        self.rate_limit
+            .check(phone, self.uptime_s)
+            .map_err(QueueRefusal::Limited)?;
+        if let Some(unix) = phone_time.and_then(|t| self.clock.offer_phone_time(t, self.uptime_s)) {
+            self.clock_set = Some(unix);
+            self.log(Area::Mesh, format!("a phone set the clock to {unix}"));
+        }
+        let Some(sent_unix) = self.clock.now(self.uptime_s) else {
+            return Err(QueueRefusal::NotReady);
+        };
+        let id = self.next_post_id;
+        self.next_post_id = id.wrapping_add(1);
+        let text = post.on_air_text();
+        self.log(
+            Area::Mesh,
+            format!("queued post {id}: {} bytes", text.len()),
+        );
+        self.outgoing.push_back(Outgoing {
+            id,
+            text,
+            sent_unix,
+        });
+        Ok(())
+    }
+
+    /// The oldest post waiting for the companion.
+    pub fn take_outgoing(&mut self) -> Option<Outgoing> {
+        let post = self.outgoing.pop_front()?;
+        if self.sending.len() == MAX_OUTGOING {
+            self.sending.pop_front();
+        }
+        self.sending.push_back(post.clone());
+        Some(post)
+    }
+
+    /// The companion's answer to a post from [`Hub::take_outgoing`].
+    pub fn on_post_result(&mut self, id: u32, ok: bool) {
+        let at = self.sending.iter().position(|post| post.id == id);
+        let Some(post) = at.and_then(|at| self.sending.remove(at)) else {
+            self.log(Area::Mesh, format!("an answer for unknown post {id}"));
+            return;
+        };
+        if !ok {
+            self.log(Area::Mesh, format!("post {id} was not sent"));
+            return;
+        }
+        // The companion does not hear its own packet. Stored as the mesh shows it, a
+        // repeater's copy matches and is skipped.
+        let plain = format!("{HUB_NODE_NAME}: {}", post.text);
+        let message = MessageHeard::from_plain(post.sent_unix, plain.as_bytes());
+        self.store.add_own_message(message, self.uptime_s);
+        let stored = self.store.message_count();
+        self.log(
+            Area::Store,
+            format!("kept our own post {id} ({stored} stored)"),
+        );
+        self.log_screen_change();
+    }
+
+    /// A Public channel message the companion decrypted: `sender: text`.
+    pub fn on_channel_message(&mut self, hops: u8, sent_unix: u32, plain_text: &[u8]) {
+        let message = MessageHeard::from_plain(sent_unix, plain_text);
+        self.store_message(message, hops, true);
+        self.log_screen_change();
+    }
+
+    /// Store a channel message and log whether it was new or a copy.
+    fn store_message(&mut self, message: MessageHeard, hops: u8, from_companion: bool) {
+        let sender = clip(&message.sender, 24);
+        if !self.store.add_message(message, hops, self.uptime_s) {
+            self.log(
+                Area::Store,
+                format!(
+                    "skipped a copy of a stored message from {sender} (it came by another path)"
+                ),
+            );
+            return;
+        }
+        let detail = if from_companion {
+            "from the companion".into()
+        } else {
+            let stored = self.store.message_count();
+            let unread = self.store.unread();
+            format!("{stored} stored, {unread} unread")
+        };
+        self.log(
+            Area::Store,
+            format!("kept message from {sender} ({detail})"),
+        );
+    }
+
+    /// With this on, heard packets still count and name nodes, but their channel text is
+    /// not stored: the companion hands over each message, and storing both would show it twice.
+    pub fn set_companion_messages(&mut self, on: bool) {
+        self.companion_messages = on;
+    }
+
     /// Hand the hub one packet as it came off the radio, read with the hub's own parser.
     pub fn on_packet(&mut self, bytes: &[u8]) {
         let (hops, heard) = meshcore::heard(bytes);
@@ -155,20 +325,10 @@ impl Hub {
                         pages::hops(hops)
                     ),
                 );
-                let sender = clip(&message.sender, 24);
-                if self.store.add_message(message, hops, self.uptime_s) {
-                    let stored = self.store.message_count();
-                    let unread = self.store.unread();
-                    self.log(
-                        Area::Store,
-                        format!("kept message from {sender} ({stored} stored, {unread} unread)"),
-                    );
-                } else {
-                    self.log(
-                        Area::Store,
-                        format!("skipped a copy of a stored message from {sender} (it came by another path)"),
-                    );
+                if self.companion_messages {
+                    return;
                 }
+                self.store_message(message, hops, false);
             }
             Heard::Node(advert) => {
                 let name = clip(&advert.name, 24);
@@ -296,6 +456,28 @@ mod tests {
         hub.log(Area::Radio, String::from("a\nb\u{202e}c\u{2028}d"));
         let line = &hub.events.recent().next().unwrap().text;
         assert_eq!(line, "a\u{fffd}b\u{fffd}c\u{fffd}d");
+    }
+
+    #[test]
+    fn with_companion_messages_on_heard_stores_no_channel_text() {
+        let mut hub = test_board_hub();
+        hub.set_mesh_ready(true);
+        hub.on_companion_clock(clock::EARLIEST_UNIX);
+        hub.set_companion_messages(true);
+        let packet = encode_group_text(
+            &PUBLIC_CHANNEL_KEY,
+            clock::EARLIEST_UNIX,
+            "Robin",
+            "hi",
+            &[],
+        );
+        let (hops, heard) = meshcore::heard(&packet);
+        hub.on_heard(packet.len(), hops, heard);
+        assert!(
+            !hub.handle(&Request::get("/messages"))
+                .body
+                .contains("Robin")
+        );
     }
 
     #[test]

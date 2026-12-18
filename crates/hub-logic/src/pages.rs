@@ -1,15 +1,20 @@
 //! The page router and the HTML for each page. A request goes in, a response comes out.
-//! Pages are plain HTML with one stylesheet and no JavaScript.
+//! Pages are plain HTML with one stylesheet. Only `/post` has a script: one line that copies
+//! the phone's clock into the form, and the form still works without it.
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use core::fmt::Write;
 use core::net::Ipv4Addr;
 
-use crate::Hub;
 use crate::board::{self, BATTERY_MAH, Part};
 use crate::events::Area;
 use crate::meshcore::us_radio_settings;
+use crate::send_rules::{
+    HUB_NODE_NAME, MAX_TYPED_NAME_BYTES, MIN_TEXT_BUDGET, PhoneKey, PostError, Refusal, check_post,
+    normalize_text,
+};
+use crate::{Hub, QueueRefusal, form, http};
 
 const STYLE: &str = include_str!("style.css");
 const HTML: &str = "text/html; charset=utf-8";
@@ -40,6 +45,8 @@ pub struct Request<'a> {
     /// The `Host` header. `None` when the request has none, and in the simulator, which
     /// serves every host name.
     pub host: Option<&'a str>,
+    /// Who sent the request, for the rate limit on posts.
+    pub phone: PhoneKey,
 }
 
 impl<'a> Request<'a> {
@@ -49,6 +56,7 @@ impl<'a> Request<'a> {
             path,
             body: "",
             host: None,
+            phone: PhoneKey::Ip([0, 0, 0, 0]),
         }
     }
 }
@@ -132,6 +140,8 @@ pub(crate) fn route(hub: &mut Hub, request: &Request) -> Response {
         }
         (Method::Get, "/") => html(200, landing(hub)),
         (Method::Get, "/messages") => html(200, messages(hub)),
+        (Method::Get, "/post") => post_page(hub, 200, None, "", ""),
+        (Method::Post, "/post") => post_message(hub, request),
         (Method::Get, "/info") => html(200, info_index(hub)),
         (Method::Get, "/status") => html(200, status(hub)),
         (Method::Get, "/debug") => html(200, debug(hub)),
@@ -382,7 +392,7 @@ fn messages(hub: &mut Hub) -> String {
     hub.store.mark_read();
     const INTRO: &str = "<h1>Messages</h1>\n\
          <p class=\"muted\">The public channel of the MeshCore radio network, newest first. \
-         You can read here but not post yet. A name is whatever the sender typed; nobody checks it.</p>\n";
+         <a href=\"/post\">Post a message</a>. A name is whatever the sender typed; nobody checks it.</p>\n";
 
     // Measure first, newest first, so the page gets one buffer of the size it needs and
     // stays within the limit.
@@ -433,6 +443,134 @@ fn messages(hub: &mut Hub) -> String {
         }
     }
     close_page(hub, out)
+}
+
+/// The fixed part of the post page: intro, notice markup, form and script.
+const POST_FIXED_BYTES: usize = 1024;
+
+/// The post page, with the form filled with what the phone sent and `notice` above it.
+fn post_page(hub: &Hub, status: u16, notice: Option<&str>, name: &str, text: &str) -> Response {
+    // The simulator takes bodies larger than the board does. A refill clipped to the board's
+    // body limit keeps the escaped page within MAX_PAGE_BYTES.
+    let name = clip_bytes(name, http::MAX_BODY_BYTES);
+    let text = clip_bytes(text, http::MAX_BODY_BYTES);
+    let capacity = FRAME_BYTES
+        + POST_FIXED_BYTES
+        + notice.map_or(0, str::len)
+        + escaped_len(name)
+        + escaped_len(text)
+        + PAGE_END_BYTES;
+    let mut out = open_page(hub, "/post", "Post to the mesh", false, capacity);
+    let _ = writeln!(
+        out,
+        "<h1>Post to the mesh</h1>\n\
+         <p class=\"muted\">Your post goes out on the Public channel as \
+         \"{HUB_NODE_NAME}: your name: your message\". Anyone in radio range can read it.</p>"
+    );
+    if let Some(notice) = notice {
+        let _ = writeln!(out, "<p class=\"banner\">{notice}</p>");
+    }
+    let _ = write!(
+        out,
+        "<form method=\"post\" action=\"/post\">\n\
+         <p><label for=\"name\">Your name</label><br>\n\
+         <input id=\"name\" name=\"name\" maxlength=\"{MAX_TYPED_NAME_BYTES}\" \
+         aria-describedby=\"name-hint\" required value=\""
+    );
+    escape_into(&mut out, name);
+    let _ = write!(
+        out,
+        "\"></p>\n\
+         <p class=\"muted\" id=\"name-hint\">A nickname is safer than your real name.</p>\n\
+         <p><label for=\"text\">Message</label><br>\n\
+         <textarea id=\"text\" name=\"text\" rows=\"4\" maxlength=\"{MIN_TEXT_BUDGET}\" \
+         required>"
+    );
+    escape_into(&mut out, text);
+    out.push_str(
+        "</textarea></p>\n\
+         <input type=\"hidden\" id=\"t\" name=\"t\">\n\
+         <button>Post</button>\n</form>\n\
+         <script>document.getElementById('t').value=Math.floor(Date.now()/1000)</script>\n",
+    );
+    html(status, close_page(hub, out))
+}
+
+/// The start of `text`, at most `max` bytes, cut at a character boundary.
+fn clip_bytes(text: &str, max: usize) -> &str {
+    let mut end = max.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+const BAD_FORM: &str = "The form did not arrive whole. Try again.";
+const NOT_READY: &str = "The radio is not ready to send yet. Try again in a minute.";
+
+/// Handle the /post form: `name=Robin&text=hi&t=1796083200`. `t`, the phone's clock, is
+/// optional.
+fn post_message(hub: &mut Hub, request: &Request) -> Response {
+    let name = form::field(request.body, "name");
+    let text = form::field(request.body, "text");
+    let (Ok(Some(name)), Ok(Some(text))) = (&name, &text) else {
+        let refill = |field: &Result<Option<String>, form::FormError>| {
+            field.clone().ok().flatten().unwrap_or_default()
+        };
+        return post_page(hub, 400, Some(BAD_FORM), &refill(&name), &refill(&text));
+    };
+    let post = match check_post(HUB_NODE_NAME, name, text) {
+        Ok(post) => post,
+        Err(error) => {
+            let notice = post_error_text(error, text);
+            return post_page(hub, 400, Some(&notice), name, text);
+        }
+    };
+    // A missing or unreadable time is not an error: the post goes out with the hub's clock.
+    let phone_time = form::field(request.body, "t")
+        .ok()
+        .flatten()
+        .and_then(|t| t.parse::<u32>().ok());
+    match hub.queue_post(post, request.phone, phone_time) {
+        Ok(()) => {}
+        Err(QueueRefusal::NotReady) => return post_page(hub, 503, Some(NOT_READY), name, text),
+        Err(QueueRefusal::Limited(refusal)) => {
+            let notice = match refusal {
+                Refusal::PhoneTooSoon { wait_s } => format!("You can post again in {wait_s} s."),
+                Refusal::HubBusy { wait_s } => format!(
+                    "The hub has sent 10 posts in the last 10 minutes. Try again in {} min.",
+                    wait_s.div_ceil(60)
+                ),
+            };
+            return post_page(hub, 429, Some(&notice), name, text);
+        }
+    }
+    Response {
+        status: 303,
+        content_type: HTML,
+        location: Some("/messages"),
+        body: String::new(),
+    }
+}
+
+/// What the post page says about a post that breaks a rule.
+fn post_error_text(error: PostError, text: &str) -> String {
+    match error {
+        PostError::NameEmpty => "Type a name.".to_string(),
+        PostError::NameTooLong => {
+            format!("That name is too long; the limit is {MAX_TYPED_NAME_BYTES} bytes.")
+        }
+        PostError::NameReserved(c) => format!("A name cannot contain {}.", escape(&c.to_string())),
+        PostError::TextEmpty => "Type a message.".to_string(),
+        PostError::TextTooLong { max_bytes } => {
+            let n = normalize_text(text).len();
+            format!("That message is {n} bytes; the limit is {max_bytes} with your name.")
+        }
+        PostError::ControlCharacter => {
+            "The name or message has a hidden control character. Remove it and try again."
+                .to_string()
+        }
+    }
 }
 
 fn info_page_file(name: &str) -> Option<&'static str> {
@@ -887,7 +1025,7 @@ mod tests {
     #[case::a_normal_page(Request::get("/messages"), 200)]
     #[case::an_unknown_path(Request::get("/generate_205"), 404)]
     #[case::a_post_to_a_probe_path(
-        Request { method: Method::Post, path: "/generate_204", body: "", host: None },
+        Request { method: Method::Post, ..Request::get("/generate_204") },
         404
     )]
     fn other_requests_are_not_redirected(#[case] request: Request, #[case] status: u16) {
@@ -933,6 +1071,20 @@ mod tests {
                 body.capacity()
             );
         }
+    }
+
+    #[test]
+    fn a_hostile_post_keeps_the_refilled_page_within_its_size_limit() {
+        let quotes = "%22".repeat(4096);
+        let body = format!("name={quotes}&text={quotes}");
+        let response = hub().handle(&Request {
+            method: Method::Post,
+            body: &body,
+            ..Request::get("/post")
+        });
+        assert_eq!(response.status, 400);
+        assert!(response.body.len() <= MAX_PAGE_BYTES);
+        assert!(response.body.capacity() <= MAX_PAGE_BYTES);
     }
 
     #[test]

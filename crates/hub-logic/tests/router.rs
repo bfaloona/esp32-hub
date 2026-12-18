@@ -1,7 +1,11 @@
 //! Asks the router for every page and checks the status code and a known heading.
 
+use hub_logic::clock::EARLIEST_UNIX;
+use hub_logic::send_rules::PhoneKey;
 use hub_logic::{Config, Hub, Method, Request, Response};
 use rstest::rstest;
+
+const PHONE_A: PhoneKey = PhoneKey::Mac([2, 0, 0, 0, 0, 1]);
 
 fn hub(simulated: bool) -> Hub {
     Hub::new(Config {
@@ -17,6 +21,26 @@ fn post_board(hub: &mut Hub, body: &str) -> Response {
         path: "/board",
         body,
         host: None,
+        phone: PHONE_A,
+    })
+}
+
+/// A hub whose companion has checked its radio and given its clock.
+fn ready_hub() -> Hub {
+    let mut hub = hub(false);
+    hub.set_mesh_ready(true);
+    hub.on_companion_clock(EARLIEST_UNIX);
+    hub
+}
+
+fn post(hub: &mut Hub, body: &str, phone: PhoneKey, uptime_s: u32) -> Response {
+    hub.tick(uptime_s);
+    hub.handle(&Request {
+        method: Method::Post,
+        path: "/post",
+        body,
+        host: None,
+        phone,
     })
 }
 
@@ -24,6 +48,7 @@ fn post_board(hub: &mut Hub, body: &str) -> Response {
 #[rstest]
 #[case::landing("/", 200, "<h1>You're connected to the hub</h1>")]
 #[case::messages("/messages", 200, "<h1>Messages</h1>")]
+#[case::post("/post", 200, "<h1>Post to the mesh</h1>")]
 #[case::info("/info", 200, "<h1>Survival info</h1>")]
 #[case::info_water("/info/water", 200, "<h1>Water</h1>")]
 #[case::info_shelter("/info/shelter", 200, "<h1>Shelter and warmth</h1>")]
@@ -92,4 +117,64 @@ fn text_from_the_network_cannot_forge_log_lines() {
     hub.handle(&Request::get("/x\n[power ] forged\x1b[2J"));
     let events = hub.take_new_events();
     assert!(events.iter().all(|e| !e.text.contains(['\n', '\x1b'])));
+}
+
+#[test]
+fn a_post_is_queued_with_the_typed_name() {
+    let mut hub = ready_hub();
+    let r = post(&mut hub, "name=Robin&text=water+at+the+gate", PHONE_A, 100);
+    assert_eq!((r.status, r.location), (303, Some("/messages")));
+    let out = hub.take_outgoing().unwrap();
+    assert_eq!(out.text, "Robin: water at the gate");
+    assert_eq!(out.sent_unix, EARLIEST_UNIX + 100);
+}
+
+#[test]
+fn the_same_phone_is_refused_for_30_seconds() {
+    let mut hub = ready_hub();
+    post(&mut hub, "name=Robin&text=one", PHONE_A, 100);
+    let r = post(&mut hub, "name=Robin&text=two", PHONE_A, 129);
+    assert_eq!(r.status, 429);
+    assert!(r.body.contains("You can post again in 1 s."));
+    assert!(r.body.contains("value=\"two\"") || r.body.contains(">two</textarea>"));
+}
+
+#[test]
+fn a_malformed_post_is_a_400() {
+    let mut hub = ready_hub();
+    assert_eq!(
+        post(&mut hub, "name=Robin&text=%E", PHONE_A, 100).status,
+        400
+    );
+    assert_eq!(post(&mut hub, "name=Robin", PHONE_A, 100).status, 400);
+    assert!(hub.take_outgoing().is_none());
+}
+
+#[test]
+fn posting_waits_for_the_mesh() {
+    let mut hub = hub(false);
+    assert_eq!(
+        post(&mut hub, "name=Robin&text=hi", PHONE_A, 100).status,
+        503
+    );
+}
+
+#[test]
+fn a_repeated_copy_of_our_own_post_is_skipped() {
+    let mut hub = ready_hub();
+    post(&mut hub, "name=Robin&text=hi", PHONE_A, 100);
+    let out = hub.take_outgoing().unwrap();
+    hub.on_post_result(out.id, true);
+    hub.on_channel_message(1, out.sent_unix, b"Hub: Robin: hi");
+    let page = hub.handle(&Request::get("/messages")).body;
+    assert_eq!(page.matches("Robin: hi").count(), 1);
+}
+
+#[test]
+fn the_first_phone_time_sets_the_clock() {
+    let mut hub = ready_hub();
+    let t = EARLIEST_UNIX + 86_400;
+    post(&mut hub, &format!("name=Robin&text=hi&t={t}"), PHONE_A, 100);
+    assert_eq!(hub.take_clock_set(), Some(t));
+    assert_eq!(hub.take_outgoing().unwrap().sent_unix, t);
 }

@@ -40,6 +40,25 @@ impl Store {
     /// Store a message. Returns false for a copy of a stored message: a flooded packet
     /// reaches the hub once per repeater path.
     pub fn add_message(&mut self, message: MessageHeard, hops: u8, uptime_s: u32) -> bool {
+        let added = self.insert(message, hops, uptime_s);
+        if added {
+            // Unread messages that were pushed out of the store can no longer be read.
+            self.unread = (self.unread + 1).min(MAX_MESSAGES as u32);
+        }
+        added
+    }
+
+    /// Store a post the hub sent itself. Its writer has read it, so it is not unread.
+    pub fn add_own_message(&mut self, message: MessageHeard, uptime_s: u32) -> bool {
+        let added = self.insert(message, 0, uptime_s);
+        // With every stored message unread, the one pushed out to make room was unread too.
+        if added && self.unread as usize >= MAX_MESSAGES {
+            self.unread -= 1;
+        }
+        added
+    }
+
+    fn insert(&mut self, message: MessageHeard, hops: u8, uptime_s: u32) -> bool {
         let duplicate = self.messages.iter().any(|m| {
             m.sent_unix == message.sent_unix && m.sender == message.sender && m.text == message.text
         });
@@ -56,8 +75,6 @@ impl Store {
             heard_uptime_s: uptime_s,
             hops,
         });
-        // Unread messages that were pushed out of the store can no longer be read.
-        self.unread = (self.unread + 1).min(MAX_MESSAGES as u32);
         true
     }
 
@@ -150,6 +167,14 @@ mod tests {
         assert!(!store.add_message(text(1), 3, 11));
         assert_eq!(store.message_count(), 1);
         assert_eq!(store.unread(), 1);
+    }
+
+    #[test]
+    fn an_own_message_is_stored_but_not_unread() {
+        let mut store = Store::default();
+        assert!(store.add_own_message(text(1), 10));
+        assert_eq!((store.message_count(), store.unread()), (1, 0));
+        assert!(!store.add_message(text(1), 2, 11), "a repeater's copy");
     }
 
     #[test]

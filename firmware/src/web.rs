@@ -8,7 +8,9 @@ use core::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 
 use embassy_executor::Spawner;
 use embassy_net::tcp::TcpSocket;
-use embassy_net::{IpListenEndpoint, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
+use embassy_net::{
+    IpAddress, IpListenEndpoint, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4,
+};
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_io_async::Write;
 use esp_hal::peripherals::WIFI;
@@ -16,6 +18,7 @@ use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
 use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController};
 use hub_logic::Request;
 use hub_logic::http::{HeadError, MAX_BODY_BYTES, MAX_HEAD_BYTES, parse_head, response_head};
+use hub_logic::send_rules::PhoneKey;
 
 use crate::SharedHub;
 use log::{info, warn};
@@ -198,12 +201,18 @@ async fn answer(
         return Ok(());
     };
     let body = core::str::from_utf8(&buf[head.body_start..total]).unwrap_or("");
+    // The rate limit's key for this phone: its address on the hotspot.
+    let phone = match socket.remote_endpoint().map(|end| end.addr) {
+        Some(IpAddress::Ipv4(addr)) => PhoneKey::Ip(addr.octets()),
+        _ => PhoneKey::Ip([0, 0, 0, 0]),
+    };
     let response = hub.lock().await.as_mut().map(|hub| {
         hub.handle(&Request {
             method: head.method,
             path: head.path,
             body,
             host: head.host,
+            phone,
         })
     });
     let Some(response) = response else {

@@ -16,15 +16,17 @@ pub enum Area {
     Web,
     Screen,
     Power,
+    Mesh,
 }
 
 impl Area {
-    pub const ALL: [Area; 5] = [
+    pub const ALL: [Area; 6] = [
         Area::Radio,
         Area::Store,
         Area::Web,
         Area::Screen,
         Area::Power,
+        Area::Mesh,
     ];
 
     /// The fixed label that starts each line.
@@ -35,6 +37,7 @@ impl Area {
             Area::Web => "web",
             Area::Screen => "screen",
             Area::Power => "power",
+            Area::Mesh => "mesh",
         }
     }
 
@@ -48,6 +51,9 @@ impl Area {
             Area::Web => "The web server answers phones that join the hub's hotspot.",
             Area::Screen => "The small screen shows a few lines of status without a phone.",
             Area::Power => "The power area switches parts of the board on and off to save battery.",
+            Area::Mesh => {
+                "The companion: the MeshCore node that sends posts and hands over messages."
+            }
         }
     }
 }

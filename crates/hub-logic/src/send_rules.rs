@@ -17,6 +17,11 @@ pub const MAX_TEXT_LEN: usize = crate::heard::MAX_TEXT_BYTES;
 /// The longest name a phone may type, in bytes.
 pub const MAX_TYPED_NAME_BYTES: usize = 16;
 
+/// The text budget with the longest typed name, so a form that allows this much never sends
+/// a text the rules refuse for length.
+pub const MIN_TEXT_BUDGET: usize =
+    MAX_TEXT_LEN - (HUB_NODE_NAME.len() + 2) - (MAX_TYPED_NAME_BYTES + 2);
+
 /// The room left for the text, in bytes, after `node_name: ` and `typed_name: `.
 pub fn text_budget(node_name: &str, typed_name: &str) -> usize {
     MAX_TEXT_LEN
@@ -52,6 +57,12 @@ pub enum PostError {
     ControlCharacter,
 }
 
+/// A post's text as it goes on air: trimmed, with each line break as one space, because a
+/// channel message is one line.
+pub fn normalize_text(text: &str) -> String {
+    text.trim().replace("\r\n", " ").replace('\n', " ")
+}
+
 /// Check and tidy a post: both fields trimmed, line breaks in the text turned into spaces.
 pub fn check_post(node_name: &str, typed_name: &str, text: &str) -> Result<Post, PostError> {
     let typed_name = typed_name.trim();
@@ -68,7 +79,7 @@ pub fn check_post(node_name: &str, typed_name: &str, text: &str) -> Result<Post,
         return Err(PostError::ControlCharacter);
     }
 
-    let text = text.trim().replace("\r\n", " ").replace('\n', " ");
+    let text = normalize_text(text);
     if text.is_empty() {
         return Err(PostError::TextEmpty);
     }

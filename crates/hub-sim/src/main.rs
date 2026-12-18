@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use hub_logic::events::Area;
+use hub_logic::send_rules::PhoneKey;
 use hub_logic::{Config, Hub, Method, Request};
 use tiny_http::{Header, Response, Server};
 
@@ -129,6 +130,7 @@ fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
         path,
         body: &body,
         host: None,
+        phone: PhoneKey::Ip([0, 0, 0, 0]),
     });
     print_new(&mut hub);
     drop(hub);
