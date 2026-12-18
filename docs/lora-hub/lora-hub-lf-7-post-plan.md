@@ -75,7 +75,7 @@
 - [x] Task 8: The clock
 - [x] Task 9: The post flow in the hub and the `/post` page
 - [x] Task 10: Companion frames
-- [ ] Task 11: The bridge task and the phone key
+- [x] Task 11: The bridge task and the phone key
 - [ ] Task 12: Posting in the simulator
 - [ ] Task 13: Desk checks, band proof in source, reviews and docs
 - [ ] Task 14: Heltec V4 board proof (needs the owner)

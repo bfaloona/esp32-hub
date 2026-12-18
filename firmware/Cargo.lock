@@ -1518,6 +1518,7 @@ dependencies = [
  "esp-radio",
  "esp-rtos",
  "esp-storage",
+ "heapless 0.9.4",
  "hub-logic",
  "hub-meshcore-rs",
  "log",

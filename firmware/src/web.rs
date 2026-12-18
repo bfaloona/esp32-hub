@@ -4,6 +4,7 @@
 //! Built on the esp-radio access point example at tag `esp-radio-v1.0.0-beta.1`
 //! (esp-rs/esp-hal, `examples/wifi/embassy_access_point`, MIT or Apache-2.0).
 
+use core::cell::RefCell;
 use core::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 
 use embassy_executor::Spawner;
@@ -11,11 +12,14 @@ use embassy_net::tcp::TcpSocket;
 use embassy_net::{
     IpAddress, IpListenEndpoint, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4,
 };
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer, with_timeout};
 use embedded_io_async::Write;
 use esp_hal::peripherals::WIFI;
 use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
 use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController};
+use heapless::LinearMap;
 use hub_logic::Request;
 use hub_logic::http::{HeadError, MAX_BODY_BYTES, MAX_HEAD_BYTES, parse_head, response_head};
 use hub_logic::send_rules::PhoneKey;
@@ -34,6 +38,16 @@ const WEB_TASKS: usize = 2;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 /// The longest the board waits for a phone to take the end of a response.
 const FLUSH_DEADLINE: Duration = Duration::from_secs(5);
+/// Addresses the DHCP server holds at once; the lease list below has the same room.
+const MAX_LEASES: usize = 16;
+
+/// Each phone's address on the hotspot and its Wi-Fi address, from the DHCP server's
+/// acknowledgements. The rate limit keys a phone by its Wi-Fi address, which a new address
+/// does not change.
+pub static LEASES: Mutex<
+    CriticalSectionRawMutex,
+    RefCell<LinearMap<Ipv4Addr, [u8; 6], MAX_LEASES>>,
+> = Mutex::new(RefCell::new(LinearMap::new()));
 
 /// Open the hotspot and start the network, DHCP and web tasks.
 pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static SharedHub) {
@@ -95,7 +109,7 @@ async fn watch_phones(controller: WifiController<'static>) {
 
 #[embassy_executor::task]
 async fn run_dhcp(stack: Stack<'static>) {
-    use edge_dhcp::io::{self, DEFAULT_SERVER_PORT};
+    use edge_dhcp::io::DEFAULT_SERVER_PORT;
     use edge_dhcp::server::{Server, ServerOptions};
     use edge_nal::UdpBind;
     use edge_nal_embassy::{Udp, UdpBuffers};
@@ -108,26 +122,74 @@ async fn run_dhcp(stack: Stack<'static>) {
     options.dns = &[ADDRESS];
     let buffers = UdpBuffers::<1, 1024, 1024, 10>::new();
     let udp = Udp::new(stack, &buffers);
-    let mut socket = udp
+    let socket = udp
         .bind(SocketAddr::V4(SocketAddrV4::new(
             Ipv4Addr::UNSPECIFIED,
             DEFAULT_SERVER_PORT,
         )))
         .await
         .expect("DHCP port binds");
+    // Outside the loop: an error must not forget the leases, or phones would get new
+    // addresses (and the lease list would lose them).
+    let mut server = Server::<_, MAX_LEASES>::new_with_et(ADDRESS);
+    let mut socket = LeaseTap(socket);
     loop {
-        if let Err(e) = io::server::run(
-            &mut Server::<_, 16>::new_with_et(ADDRESS),
-            &options,
-            &mut socket,
-            &mut buf,
-        )
-        .await
+        if let Err(e) =
+            edge_dhcp::io::server::run(&mut server, &options, &mut socket, &mut buf).await
         {
             warn!("[web   ] DHCP error: {e:?}");
         }
         Timer::after(Duration::from_millis(500)).await;
     }
+}
+
+/// The DHCP socket, with each ACK it sends copied to the lease list: the server's own leases
+/// keep the Wi-Fi address private.
+struct LeaseTap<T>(T);
+
+impl<T: embedded_io_async::ErrorType> embedded_io_async::ErrorType for LeaseTap<T> {
+    type Error = T::Error;
+}
+
+impl<T: edge_nal::UdpReceive> edge_nal::UdpReceive for LeaseTap<T> {
+    async fn receive(&mut self, buffer: &mut [u8]) -> Result<(usize, SocketAddr), T::Error> {
+        self.0.receive(buffer).await
+    }
+}
+
+impl<T: edge_nal::UdpSend> edge_nal::UdpSend for LeaseTap<T> {
+    async fn send(&mut self, remote: SocketAddr, data: &[u8]) -> Result<(), T::Error> {
+        use edge_dhcp::{DhcpOption, MessageType, Packet};
+
+        if let Ok(reply) = Packet::decode(data) {
+            let acked = reply
+                .options
+                .iter()
+                .any(|option| matches!(option, DhcpOption::MessageType(MessageType::Ack)));
+            if acked {
+                let mut mac = [0u8; 6];
+                mac.copy_from_slice(&reply.chaddr[..6]);
+                record_lease(reply.yiaddr, mac);
+            }
+        }
+        self.0.send(remote, data).await
+    }
+}
+
+/// One entry per phone. `run` holds the server for as long as it runs, so the list cannot be
+/// checked against the server's live leases: an address freed by a phone that left stays here
+/// until a phone gets it again. A full list drops its first entry, so a new phone always gets in.
+fn record_lease(ip: Ipv4Addr, mac: [u8; 6]) {
+    LEASES.lock(|leases| {
+        let mut leases = leases.borrow_mut();
+        leases.retain(|_, other_mac| *other_mac != mac);
+        let full = leases.len() == leases.capacity() && !leases.contains_key(&ip);
+        let first = leases.keys().next().copied();
+        if let (true, Some(first)) = (full, first) {
+            leases.remove(&first);
+        }
+        let _ = leases.insert(ip, mac);
+    });
 }
 
 /// Answer one request per connection, then close it.
@@ -201,9 +263,12 @@ async fn answer(
         return Ok(());
     };
     let body = core::str::from_utf8(&buf[head.body_start..total]).unwrap_or("");
-    // The rate limit's key for this phone: its address on the hotspot.
+    // The rate limit's key for this phone: its Wi-Fi address, or its address on the hotspot
+    // when it has no lease (a phone set to a fixed address).
     let phone = match socket.remote_endpoint().map(|end| end.addr) {
-        Some(IpAddress::Ipv4(addr)) => PhoneKey::Ip(addr.octets()),
+        Some(IpAddress::Ipv4(addr)) => LEASES
+            .lock(|leases| leases.borrow().get(&addr).copied())
+            .map_or(PhoneKey::Ip(addr.octets()), PhoneKey::Mac),
         _ => PhoneKey::Ip([0, 0, 0, 0]),
     };
     let response = hub.lock().await.as_mut().map(|hub| {

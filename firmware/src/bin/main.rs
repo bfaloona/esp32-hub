@@ -36,7 +36,7 @@ use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use hub_firmware::board::HubBoard;
 use hub_firmware::sx1262::TcxoVoltage;
-use hub_firmware::{SharedHub, dns, mesh, radio, web};
+use hub_firmware::{SharedHub, bridge, dns, mesh, radio, web};
 use hub_logic::events::Area;
 use hub_logic::{Config, Hub};
 use log::info;
@@ -146,6 +146,7 @@ async fn main(spawner: Spawner) -> ! {
         },
     );
     mesh::start(&spawner, pins, board, peripherals.FLASH, trng);
+    spawner.spawn(bridge::run(&HUB).expect("task slot"));
     log_heap();
 
     let started = Instant::now();
