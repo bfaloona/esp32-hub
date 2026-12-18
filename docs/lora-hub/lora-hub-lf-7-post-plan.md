@@ -555,11 +555,11 @@ fn the_first_phone_time_sets_the_clock() {
 
 The owner's Heltec V4, which runs MeshCore as a test sender today, is the hub for this task. The receiver is the owner's other radio with the MeshCore app on the owner's phone over BLE. The phone can join the hub's hotspot and stay on BLE at the same time. The Mac stays on its own network and logs over USB. Use `stty` and `cat` for the log (memory: `espflash monitor` does not connect to this board).
 
-- [ ] **Step 1 (owner): Go for the flash.** Ask in chat. No flash without it.
-- [ ] **Step 2: Back up the Heltec V4.** Run `espflash read-flash --port PORT 0 0x1000000 local/lf-7-proof/heltec-v4-backup-DATE.bin`. Expected: a 16 MB file.
-- [ ] **Step 3 (owner): Antenna.** The owner confirms the LoRa antenna is on the Heltec V4, and on the other radio, which answers and sends. Stop if not.
-- [ ] **Step 4: Flash** the release build with `teaching` and `board-heltec-v4`: `espflash flash --chip esp32s3 --port PORT --partition-table firmware/partitions.csv --erase-parts meshcore,companion --non-interactive FIRMWARE`.
-- [ ] **Step 5: Start lines.** Expected: `[mesh  ] companion ready: Hub on 910525 kHz, SF 7, 62500 Hz, 10 dBm` and the hotspot line. A fail: the "not the US preset" line, or `radio init failed`. On a fail, stop and restore the Heltec V4 from the backup (with the owner's go; MeshCore transmits, so the antenna stays on).
+- [x] **Step 1 (owner): Go for the flash.** Ask in chat. No flash without it.
+- [x] **Step 2: Back up the Heltec V4.** Run `espflash read-flash --port PORT 0 0x1000000 local/lf-7-proof/heltec-v4-backup-DATE.bin`. Expected: a 16 MB file.
+- [x] **Step 3 (owner): Antenna.** The owner confirms the LoRa antenna is on the Heltec V4, and on the other radio, which answers and sends. Stop if not.
+- [x] **Step 4: Flash** the release build with `teaching` and `board-heltec-v4`: `espflash flash --chip esp32s3 --port PORT --partition-table firmware/partitions.csv --erase-parts meshcore,companion --non-interactive FIRMWARE`.
+- [ ] **Step 5: Start lines.** Expected: `[mesh  ] companion ready: Hub on 910525 kHz, SF 7, 62500 Hz, 10 dBm` and the hotspot line. A fail: the "not the US preset" line, or `radio init failed`. On a fail, stop and restore the Heltec V4 from the backup (with the owner's go; MeshCore transmits, so the antenna stays on). **Failed 2026-12-17:** the ready line read `910524 kHz` (SF 7, 62500 Hz and 10 dBm as expected); log `local/lf-7-proof/serial-2026-12-17-lf7-start.log`. Stopped before any post; Steps 6 to 10 not run.
 - [ ] **Step 6 (owner): Receive proof.** The owner sends two messages on the Public channel from the other radio: a short one, and one of at least 150 characters. Only the companion's message path can deliver the long one, because its packet is over the raw push's 173 bytes. Expected in the log, for each: `kept message from ... (from the companion)`.
 - [ ] **Step 7 (owner): Antenna, again.** Confirm before the first post.
 - [ ] **Step 8 (owner): Post.** On the phone: join `esp32-hub`, open `http://192.168.4.1/post`, post as a nickname. Expected: the log shows `[mesh  ] post sent:`; the app shows `Hub` with `Nickname: text` on Public; the owner keeps a screenshot. Give all phone steps in one message.
