@@ -72,7 +72,7 @@
 - [ ] Task 5: Storage, the platform and the companion task
 - [x] Task 6: Post rules: form fields, typed names and the text budget
 - [x] Task 7: The LQ-3 rate limit
-- [ ] Task 8: The clock
+- [x] Task 8: The clock
 - [ ] Task 9: The post flow in the hub and the `/post` page
 - [ ] Task 10: Companion frames
 - [ ] Task 11: The bridge task and the phone key

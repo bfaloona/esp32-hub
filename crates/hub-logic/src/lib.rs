@@ -9,6 +9,7 @@
 extern crate alloc;
 
 pub mod board;
+pub mod clock;
 pub mod events;
 pub mod form;
 pub mod heard;
