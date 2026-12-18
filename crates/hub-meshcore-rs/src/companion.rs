@@ -9,9 +9,10 @@ use alloc::vec::Vec;
 
 use meshcore::companion::{
     CMD_APP_START, CMD_GET_DEVICE_TIME, CMD_SEND_CHANNEL_TXT_MSG, CMD_SET_ADVERT_NAME,
-    CMD_SYNC_NEXT_MESSAGE, PUSH_CODE_LOG_RX_DATA, PUSH_CODE_MSG_WAITING,
-    RESP_CODE_CHANNEL_MSG_RECV, RESP_CODE_CHANNEL_MSG_RECV_V3, RESP_CODE_CURR_TIME, RESP_CODE_ERR,
-    RESP_CODE_NO_MORE_MESSAGES, RESP_CODE_OK, RESP_CODE_SELF_INFO, TXT_TYPE_PLAIN,
+    CMD_SET_AUTOADD_CONFIG, CMD_SET_OTHER_PARAMS, CMD_SYNC_NEXT_MESSAGE, PUSH_CODE_LOG_RX_DATA,
+    PUSH_CODE_MSG_WAITING, RESP_CODE_CHANNEL_MSG_RECV, RESP_CODE_CHANNEL_MSG_RECV_V3,
+    RESP_CODE_CURR_TIME, RESP_CODE_ERR, RESP_CODE_NO_MORE_MESSAGES, RESP_CODE_OK,
+    RESP_CODE_SELF_INFO, TXT_TYPE_PLAIN,
 };
 
 /// The protocol version the hub says it speaks when it starts the session.
@@ -77,6 +78,17 @@ pub fn set_advert_name(name: &str) -> Vec<u8> {
     let mut f = alloc::vec![CMD_SET_ADVERT_NAME];
     f.extend_from_slice(name.as_bytes());
     f
+}
+
+/// Adds contacts only when an app asks (`manual_add_contacts` = 1). The other settings of
+/// this command keep their values: the frame is only 2 bytes.
+pub fn set_manual_add_contacts() -> Vec<u8> {
+    alloc::vec![CMD_SET_OTHER_PARAMS, 1]
+}
+
+/// Auto-adds no node type, even with manual adding off.
+pub fn set_auto_add_none() -> Vec<u8> {
+    alloc::vec![CMD_SET_AUTOADD_CONFIG, 0]
 }
 
 /// Asks for the next queued message; the companion answers with one or with "no more".
@@ -162,6 +174,13 @@ mod tests {
             hub_logic::send_rules::MAX_TEXT_LEN,
             meshcore::companion::MAX_TEXT_LEN
         );
+    }
+
+    #[test]
+    fn contact_frames_turn_auto_add_off() {
+        // CMD_SET_OTHER_PARAMS with manual_add_contacts = 1, and no node type auto-added.
+        assert_eq!(set_manual_add_contacts(), vec![38, 1]);
+        assert_eq!(set_auto_add_none(), vec![58, 0]);
     }
 
     #[test]
