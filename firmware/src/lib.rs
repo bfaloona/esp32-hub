@@ -12,6 +12,7 @@ pub mod dns;
 #[cfg(feature = "board-heltec-v4")]
 pub mod fem;
 pub mod radio;
+#[rustfmt::skip]
 pub mod sx1262;
 pub mod web;
 

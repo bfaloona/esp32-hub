@@ -1,5 +1,5 @@
 //! The LoRa radio: the SX1262 listens on the US MeshCore preset and hands each packet to the
-//! hub. Receive only: the driver in [`crate::sx1262`] has no transmit function.
+//! hub. The driver can transmit; this task never asks it to.
 
 use embassy_time::{Duration, Timer};
 use esp_hal::Blocking;
@@ -11,7 +11,9 @@ use meshcore::radio::RadioParams;
 use hub_logic::meshcore::US_PRESET;
 
 use crate::SharedHub;
-use crate::sx1262::{RxEvent, Sx1262, TcxoVoltage, WaitIrq};
+use meshcore_fw_core::radio::{LoraRadio, RxEvent, WaitIrq};
+
+use crate::sx1262::{Sx1262, TcxoVoltage};
 
 /// The hub's US preset (`hub_logic::meshcore::US_PRESET`) as the driver takes it. The driver
 /// sets the preamble from the spreading factor and always uses the private sync word, so
@@ -66,7 +68,8 @@ pub async fn listen(pins: Pins<'static>, hub: &'static SharedHub) {
         sx = sx.without_rx_patch();
     }
     // MeshCore turns boosted receive gain on for the SX1262.
-    if let Err(e) = sx.init_with_retry(params, true).await {
+    // The transmit power is set but unused: this task only listens.
+    if let Err(e) = sx.init_with_retry(params, 0, true).await {
         error!("[radio ] the SX1262 did not start: {e:?}");
         return;
     }
