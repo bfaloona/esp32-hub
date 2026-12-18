@@ -70,7 +70,7 @@
 - [x] Task 3: Transmit in the driver
 - [x] Task 4: The Heltec V4 front end's transmit switching and the board's transmit power
 - [ ] Task 5: Storage, the platform and the companion task
-- [ ] Task 6: Post rules: form fields, typed names and the text budget
+- [x] Task 6: Post rules: form fields, typed names and the text budget
 - [ ] Task 7: The LQ-3 rate limit
 - [ ] Task 8: The clock
 - [ ] Task 9: The post flow in the hub and the `/post` page

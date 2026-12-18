@@ -10,10 +10,12 @@ extern crate alloc;
 
 pub mod board;
 pub mod events;
+pub mod form;
 pub mod heard;
 pub mod http;
 pub mod meshcore;
 pub mod pages;
+pub mod send_rules;
 pub mod store;
 pub mod text;
 

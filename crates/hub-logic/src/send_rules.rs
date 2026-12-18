@@ -1,0 +1,155 @@
+//! What a phone may post: the typed name, the text budget and (with the rate limit) how often.
+//!
+//! A post goes out as `HubName: TypedName: text` (CF-3, option D1). The companion writes the
+//! `HubName: ` part itself and counts it against [`MAX_TEXT_LEN`], and it cuts a text that is too
+//! long at a byte index with no error. So the hub checks the length first and refuses.
+
+use alloc::format;
+use alloc::string::String;
+
+use crate::text::{Kind, is_unsafe};
+
+/// The hub's node name on the mesh: the owner's choice.
+pub const HUB_NODE_NAME: &str = "Hub";
+/// MeshCore's limit for the name and text of a channel message, in bytes.
+pub const MAX_TEXT_LEN: usize = crate::heard::MAX_TEXT_BYTES;
+/// The longest name a phone may type, in bytes.
+pub const MAX_TYPED_NAME_BYTES: usize = 16;
+
+/// The room left for the text, in bytes, after `node_name: ` and `typed_name: `.
+pub fn text_budget(node_name: &str, typed_name: &str) -> usize {
+    MAX_TEXT_LEN
+        .saturating_sub(node_name.len() + 2)
+        .saturating_sub(typed_name.len() + 2)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Post {
+    pub typed_name: String,
+    pub text: String,
+}
+
+impl Post {
+    /// The text the hub hands to the companion, which adds its own node name in front.
+    pub fn on_air_text(&self) -> String {
+        format!("{}: {}", self.typed_name, self.text)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostError {
+    NameEmpty,
+    NameTooLong,
+    /// A character that splits or hides the sender name in clients (meshcore-decoder rejects a
+    /// sender with `:`, `[` or `]`).
+    NameReserved(char),
+    TextEmpty,
+    TextTooLong {
+        max_bytes: usize,
+    },
+    /// A control, bidirectional or other character that changes how text displays.
+    ControlCharacter,
+}
+
+/// Check and tidy a post: both fields trimmed, line breaks in the text turned into spaces.
+pub fn check_post(node_name: &str, typed_name: &str, text: &str) -> Result<Post, PostError> {
+    let typed_name = typed_name.trim();
+    if typed_name.is_empty() {
+        return Err(PostError::NameEmpty);
+    }
+    if typed_name.len() > MAX_TYPED_NAME_BYTES {
+        return Err(PostError::NameTooLong);
+    }
+    if let Some(c) = typed_name.chars().find(|c| matches!(c, ':' | '[' | ']')) {
+        return Err(PostError::NameReserved(c));
+    }
+    if typed_name.chars().any(|c| is_unsafe(c, Kind::Line)) {
+        return Err(PostError::ControlCharacter);
+    }
+
+    let text = text.trim().replace("\r\n", " ").replace('\n', " ");
+    if text.is_empty() {
+        return Err(PostError::TextEmpty);
+    }
+    if text.chars().any(|c| is_unsafe(c, Kind::Line)) {
+        return Err(PostError::ControlCharacter);
+    }
+    let max_bytes = text_budget(node_name, typed_name);
+    if text.len() > max_bytes {
+        return Err(PostError::TextTooLong { max_bytes });
+    }
+    Ok(Post {
+        typed_name: typed_name.into(),
+        text,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_budget_counts_both_prefixes() {
+        assert_eq!(text_budget("Hub", "Robin"), 160 - 5 - 7);
+        assert_eq!(text_budget("Hub", "0123456789abcdef"), 137);
+    }
+
+    #[test]
+    fn a_post_at_the_budget_passes_and_one_byte_more_is_refused() {
+        let max = text_budget(HUB_NODE_NAME, "Robin");
+        assert!(check_post(HUB_NODE_NAME, "Robin", &"a".repeat(max)).is_ok());
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "Robin", &"a".repeat(max + 1)),
+            Err(PostError::TextTooLong { max_bytes: max })
+        );
+    }
+
+    #[test]
+    fn multibyte_text_over_the_budget_is_refused() {
+        let max = text_budget(HUB_NODE_NAME, "Robin");
+        // 4 bytes per character: one more character crosses the budget.
+        let text = "🌲".repeat(max / 4 + 1);
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "Robin", &text),
+            Err(PostError::TextTooLong { max_bytes: max })
+        );
+    }
+
+    #[test]
+    fn names_are_checked() {
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "  ", "hi"),
+            Err(PostError::NameEmpty)
+        );
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "Rob:in", "hi"),
+            Err(PostError::NameReserved(':'))
+        );
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "[TH]", "hi"),
+            Err(PostError::NameReserved('['))
+        );
+        assert_eq!(
+            check_post(HUB_NODE_NAME, &"r".repeat(17), "hi"),
+            Err(PostError::NameTooLong)
+        );
+    }
+
+    #[test]
+    fn text_is_trimmed_and_line_breaks_become_spaces() {
+        let post = check_post(HUB_NODE_NAME, " Robin ", " water\r\nat the gate ").unwrap();
+        assert_eq!(post.on_air_text(), "Robin: water at the gate");
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "Robin", "   "),
+            Err(PostError::TextEmpty)
+        );
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "Robin", "a\u{7}b"),
+            Err(PostError::ControlCharacter)
+        );
+        assert_eq!(
+            check_post(HUB_NODE_NAME, "Rob\u{202e}in", "hi"),
+            Err(PostError::ControlCharacter)
+        );
+    }
+}

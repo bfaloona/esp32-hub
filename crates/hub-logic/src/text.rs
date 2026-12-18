@@ -25,7 +25,8 @@ pub fn neutralize(text: &str, kind: Kind) -> String {
         .collect()
 }
 
-fn is_unsafe(c: char, kind: Kind) -> bool {
+/// True for a character that can forge a line or change how the text around it displays.
+pub(crate) fn is_unsafe(c: char, kind: Kind) -> bool {
     let code = u32::from(c);
     match c {
         '\t' | '\n' | '\r' => kind == Kind::Line,
