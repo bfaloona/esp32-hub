@@ -34,7 +34,7 @@
 | DEC-2 (meshcore-rs changes) | Any change to a meshcore-rs crate goes on a branch `hub-lf-7` in a local clone of `bfaloona/meshcore-rs`. Desk builds point at that clone with a `[patch]` path in `firmware/Cargo.toml`. A push needs the owner's go; after the push, pin the new rev and remove the `[patch]`. No change is expected. | The fork is the owner's chosen source; a branch keeps a change ready for upstream. |
 | DEC-3 (read feed) | Channel messages come from `CMD_SYNC_NEXT_MESSAGE` after `PUSH_CODE_MSG_WAITING`. The raw push `PUSH_CODE_LOG_RX_DATA` (0x88) still feeds `Hub::on_heard` for the counters, the node list and the debug page. | `write_frame` drops frames over `MAX_FRAME_SIZE` (176 bytes), so the raw push loses packets over 173 bytes. A 160-byte Public message is about 181 bytes on air (CF-3 airtime table). |
 | DEC-4 (storage) | One partition table for both boards, `firmware/partitions.csv`, with `meshcore` and `companion` data regions. The first flash erases both. | With no store, the companion makes a new identity and a new hex node name at each start. Stored settings override `Config.radio`, so an erase also proves the US preset comes from this build. |
-| DEC-5 (node name) | The bridge sets the node name to `HUB_NODE_NAME` (`"esp32-hub"`, the same as the hotspot name) with `CMD_SET_ADVERT_NAME` at each start. The text budget is computed from this constant. | The default name is 8 hex digits of the key. See Q1 (the hub's mesh name). |
+| DEC-5 (node name) | The bridge sets the node name to `HUB_NODE_NAME` (`"Hub"`, the owner's answer to Q1 (the hub's mesh name)) with `CMD_SET_ADVERT_NAME` at each start. The text budget is computed from this constant. | The default name is 8 hex digits of the key. See Q1 (the hub's mesh name). |
 | DEC-6 (posting gate) | Posting stays off until the companion's self-info reply shows the US preset and the board's transmit power. A mismatch logs one line and keeps posting off. The driver refuses any frequency outside 902 to 928 MHz. | MeshCore's default is 869.618 MHz (memory rule: prove the band in source before a flash). |
 | DEC-7 (transmit power) | M2: 22 dBm set on the SX1262 (MeshCore's M2 build). Heltec V4: 10 dBm set on the SX1262, which the front end's amplifier raises to about 22 dBm (meshcore-rs `models/heltec/v4/src/lib.rs:26`). `Board::max_tx_power_dbm` returns the same value, so no setting can raise it. | meshcore-rs's shared Heltec `MAX_TX_POWER_DBM = 22` is the SX1262 limit, not a safe value behind the V4's amplifier. |
 | DEC-8 (own posts) | After the companion answers OK, the hub stores the post with sender `HUB_NODE_NAME`, text `TypedName: text` and the timestamp it sent. | The companion does not hear its own packet. A repeater's copy then matches the store's copy check (sender, text, timestamp) and is skipped. |
@@ -42,14 +42,14 @@
 | DEC-10 (clock) | The hub reads the companion's clock at start. A phone's time sets the clock once per start, and only if it is later than the companion's clock and no later than `LATEST_PHONE_UNIX`. Phones never move the clock after that. | `CMD_SET_DEVICE_TIME` moves the clock forward only, and the companion saves its clock to flash. One phone with a wrong clock can push it ahead by up to 5 years, and the companion saves that to flash: only an erase of the `companion` region undoes it. The `/status` page shows the clock so the owner can see it. |
 | DEC-11 (post page) | The form is its own page, `/post`, linked from `/messages` and the home page. | `/messages` reloads every 5 s and would wipe a half-typed post. |
 
-## Open questions for the owner (none blocks the desk tasks)
+## Questions for the owner (all answered 2026-12-17)
 
-| ID | Question | Default until answered |
+| ID | Question | Answer |
 |---|---|---|
-| Q1 (the hub's mesh name) | Which node name do posts carry, in front of every typed name? | `esp32-hub`. Each byte of the name takes one byte from every post. |
-| Q2 (the script on the post page) | The pages have no JavaScript. The post page needs one inline line that copies the phone's clock into a hidden field. Is that line acceptable? | The line is used. Without it a post still goes out, with the hub's clock. |
-| Q3 (channels, CF-3 Q3) | Which channels may phones post to? | Public only (companion channel index 0). |
-| Q4 (real-name warning, CF-3 Q4) | Should the form warn people not to type their real name? | A one-line hint under the name field: "A nickname is safer than your real name." |
+| Q1 (the hub's mesh name) | Which node name do posts carry, in front of every typed name? | Answered 2026-12-17: `Hub`. |
+| Q2 (the script on the post page) | The pages have no JavaScript. The post page needs one inline line that copies the phone's clock into a hidden field. Is that line acceptable? | Answered 2026-12-17: use it. Without it a post still goes out, with the hub's clock. |
+| Q3 (channels, CF-3 Q3) | Which channels may phones post to? | Answered 2026-12-17: Public only (companion channel index 0). |
+| Q4 (real-name warning, CF-3 Q4) | Should the form warn people not to type their real name? | Answered 2026-12-17: yes, a one-line hint under the name field: "A nickname is safer than your real name." |
 
 ## Review focus
 
@@ -206,7 +206,7 @@ companion, data, undefined, 0x320000, 0x60000,
 **Interfaces:**
 - Produces in `form.rs`: `pub fn field(body: &str, name: &str) -> Result<Option<String>, FormError>` (`+` is a space, `%XX` is a byte, the result must be UTF-8); `pub enum FormError { BadEscape, NotUtf8 }`.
 - Produces in `send_rules.rs`:
-  - `pub const HUB_NODE_NAME: &str = "esp32-hub";`
+  - `pub const HUB_NODE_NAME: &str = "Hub";`
   - `pub const MAX_TEXT_LEN: usize = 160;`
   - `pub const MAX_TYPED_NAME_BYTES: usize = 16;`
   - `pub fn text_budget(node_name: &str, typed_name: &str) -> usize`: `MAX_TEXT_LEN` less `node_name.len() + 2` less `typed_name.len() + 2`, saturating.
@@ -233,8 +233,8 @@ fn form_bad_input_is_an_error() {
 // send_rules.rs
 #[test]
 fn the_budget_counts_both_prefixes() {
-    assert_eq!(text_budget("esp32-hub", "Robin"), 160 - 11 - 7);
-    assert_eq!(text_budget("esp32-hub", "0123456789abcdef"), 131);
+    assert_eq!(text_budget("Hub", "Robin"), 160 - 5 - 7);
+    assert_eq!(text_budget("Hub", "0123456789abcdef"), 137);
 }
 #[test]
 fn a_post_at_the_budget_passes_and_one_byte_more_is_refused() {
@@ -399,7 +399,7 @@ Page copy (reader-facing; Q4 (real-name warning) may change the hint):
 | Place | Copy |
 |---|---|
 | `/post` heading | `Post to the mesh` |
-| `/post` intro | `Your post goes out on the Public channel as "esp32-hub: your name: your message". Anyone in radio range can read it.` (the node name comes from `HUB_NODE_NAME`) |
+| `/post` intro | `Your post goes out on the Public channel as "Hub: your name: your message". Anyone in radio range can read it.` (the node name comes from `HUB_NODE_NAME`) |
 | Name field label and hint | `Your name`; `A nickname is safer than your real name.` |
 | Text field label | `Message` (`maxlength` set to the budget for a 16-byte name) |
 | Button | `Post` |
@@ -451,7 +451,7 @@ fn a_repeated_copy_of_our_own_post_is_skipped() {
     post(&mut hub, "name=Robin&text=hi", PHONE_A, 100);
     let out = hub.take_outgoing().unwrap();
     hub.on_post_result(out.id, true);
-    hub.on_channel_message(1, out.sent_unix, b"esp32-hub: Robin: hi");
+    hub.on_channel_message(1, out.sent_unix, b"Hub: Robin: hi");
     let page = hub.handle(&Request::get("/messages")).body;
     assert_eq!(page.matches("Robin: hi").count(), 1);
 }
@@ -526,10 +526,10 @@ fn the_first_phone_time_sets_the_clock() {
 
 **Interfaces:**
 - Consumes: `Hub::set_mesh_ready`, `on_companion_clock`, `take_outgoing`, `on_post_result`, `take_clock_set`.
-- Produces: the simulator starts with the mesh ready and the clock at the Mac's time. Each second it takes outgoing posts, prints `[mesh  ] would send: esp32-hub: {text}` and reports them sent. Requests carry `PhoneKey::Ip` of the browser's address.
+- Produces: the simulator starts with the mesh ready and the clock at the Mac's time. Each second it takes outgoing posts, prints `[mesh  ] would send: Hub: {text}` and reports them sent. Requests carry `PhoneKey::Ip` of the browser's address.
 
 - [ ] **Step 1: Implement** the above in the simulator's loop.
-- [ ] **Step 2: Check by hand:** run `just sim`, open `/post` in a browser, post twice in 30 s. Expected: the first shows on `/messages` as `esp32-hub` with `Robin: ...`; the second shows the wait message. Save a screenshot to `local/lf-7-proof/sim-post.png`.
+- [ ] **Step 2: Check by hand:** run `just sim`, open `/post` in a browser, post twice in 30 s. Expected: the first shows on `/messages` as `Hub` with `Robin: ...`; the second shows the wait message. Save a screenshot to `local/lf-7-proof/sim-post.png`.
 - [ ] **Step 3: Commit** `feat(lora-hub): simulate posting`.
 
 ### Task 13: Desk checks, band proof in source, reviews and docs
@@ -559,10 +559,10 @@ The owner's Heltec V4, which runs MeshCore as a test sender today, is the hub fo
 - [ ] **Step 2: Back up the Heltec V4.** Run `espflash read-flash --port PORT 0 0x1000000 local/lf-7-proof/heltec-v4-backup-DATE.bin`. Expected: a 16 MB file.
 - [ ] **Step 3 (owner): Antenna.** The owner confirms the LoRa antenna is on the Heltec V4, and on the other radio, which answers and sends. Stop if not.
 - [ ] **Step 4: Flash** the release build with `teaching` and `board-heltec-v4`: `espflash flash --chip esp32s3 --port PORT --partition-table firmware/partitions.csv --erase-parts meshcore,companion --non-interactive FIRMWARE`.
-- [ ] **Step 5: Start lines.** Expected: `[mesh  ] companion ready: esp32-hub on 910525 kHz, SF 7, 62500 Hz, 10 dBm` and the hotspot line. A fail: the "not the US preset" line, or `radio init failed`. On a fail, stop and restore the Heltec V4 from the backup (with the owner's go; MeshCore transmits, so the antenna stays on).
+- [ ] **Step 5: Start lines.** Expected: `[mesh  ] companion ready: Hub on 910525 kHz, SF 7, 62500 Hz, 10 dBm` and the hotspot line. A fail: the "not the US preset" line, or `radio init failed`. On a fail, stop and restore the Heltec V4 from the backup (with the owner's go; MeshCore transmits, so the antenna stays on).
 - [ ] **Step 6 (owner): Receive proof.** The owner sends two messages on the Public channel from the other radio: a short one, and one of at least 150 characters. Only the companion's message path can deliver the long one, because its packet is over the raw push's 173 bytes. Expected in the log, for each: `kept message from ... (from the companion)`.
 - [ ] **Step 7 (owner): Antenna, again.** Confirm before the first post.
-- [ ] **Step 8 (owner): Post.** On the phone: join `esp32-hub`, open `http://192.168.4.1/post`, post as a nickname. Expected: the log shows `[mesh  ] post sent:`; the app shows `esp32-hub` with `Nickname: text` on Public; the owner keeps a screenshot. Give all phone steps in one message.
+- [ ] **Step 8 (owner): Post.** On the phone: join `esp32-hub`, open `http://192.168.4.1/post`, post as a nickname. Expected: the log shows `[mesh  ] post sent:`; the app shows `Hub` with `Nickname: text` on Public; the owner keeps a screenshot. Give all phone steps in one message.
 - [ ] **Step 9 (owner): Rate limit.** Post again within 30 s. Expected: the wait message on the page, and no second `post sent` line.
 - [ ] **Step 10: Record** a "Heltec V4, LF-7" row in `docs/lora-hub/lora-hub-path.md` with the log file names; set LF-7 to 100 for the Heltec V4 in the feature list only if both proofs passed.
 - [ ] **Step 11 (owner): Restore the Heltec V4** to MeshCore from the backup when the owner wants it back as the test sender (a flash: the owner's go first, and the antenna on, because MeshCore transmits). Check with the serial tool in `local/` (`info`).
@@ -573,7 +573,7 @@ Blocked: the M2 does not show on USB (handoff note, 2026-12-16). Start when the 
 
 - [ ] **Step 1 (owner): Go for the flash**, and the antenna on the M2 and on the Heltec V4.
 - [ ] **Step 2: Flash** the release build with `teaching` (no board feature) with the same `--partition-table` and `--erase-parts` options, on the CH340K port (`/dev/cu.wchusbserial*`). The M2 has no battery: keep it on USB power. Log with `espflash monitor`.
-- [ ] **Step 3: Start lines.** Expected: `companion ready: esp32-hub on 910525 kHz, SF 7, 62500 Hz, 22 dBm`. A TCXO fail shows as `radio init failed: Tcxo` repeating.
+- [ ] **Step 3: Start lines.** Expected: `companion ready: Hub on 910525 kHz, SF 7, 62500 Hz, 22 dBm`. A TCXO fail shows as `radio init failed: Tcxo` repeating.
 - [ ] **Step 4 (owner): Receive proof** from the Heltec V4 on Public, a short message and one of at least 150 characters, as in Task 14 Step 6. Expected: `kept message from ... (from the companion)` for each.
 - [ ] **Step 5 (owner): Antenna, again, then post** from the phone as in Task 14 Step 8. Expected: `post sent` in the log and the post in the serial tool's `read` or the app.
 - [ ] **Step 6: Record** the M2 row and update LF-7, LF-8 (send rules) and LF-14 (the M2 board build) in the feature list.
@@ -585,5 +585,6 @@ Blocked: the M2 does not show on USB (handoff note, 2026-12-16). Start when the 
 | 2026-12-17 | created | Claude | Written with the writing-plans skill from the feature list, SCOPE-B and CF-3. |
 | 2026-12-17 | reviewed | Claude | Self-review against the sources and a critical re-read (one test that proved nothing was replaced). Copy-review, register `tech`: 11 of 11 applied; Claude chose the wording for the 6 flagged rows. Report: `.claude/archive/copy-review/2026-12-17_lora-hub-lf-7-post-plan_copy_review/`; reverse with `/copy-review undo` on that folder. |
 | 2026-12-17 | revised | Claude | Advisor review: device name replaced with generic terms; antenna checks for every sending board; a long-message receive proof; `set_companion_messages`; `channel` in `ChannelMessage`; DHCP addresses from requests; size check moved to Task 5; small fixes. |
+| 2026-12-17 | revised | Claude | The owner's answers to Q1 to Q4; the node name is `Hub`, so the budget figures in Task 6 changed. |
 
 Reviewed: 2026-12-17 by Claude (self-review and copy-review). Not yet reviewed by the owner.
