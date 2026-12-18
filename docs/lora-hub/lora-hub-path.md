@@ -140,4 +140,4 @@ The closest existing projects, and how each differs from the hub, are in RT-15 s
 | OWN-1 | Decided 2026-12-14: no move. `firmware/` stays on esp-hal 1.2.2 and builds with the esp toolchain 1.97.0.0, the set that oxymesh runs on the M2. The unchanged firmware started on the M2 with it. | Nothing now. It blocked MP-4, condition 1. |
 | OWN-2 | What to send for the observed transmit: an advert or a test message on the public channel. | No step |
 | OWN-3 | Is a USB power meter in hand? | No step |
-| OWN-5 | Decided 2026-12-16: the LoRa Hub uses meshcore-rs (`cm4ker/meshcore-rs`), not oxymesh. That repository is archived on GitHub (read only since 2026-12-08), so the hub pins one commit and keeps its own copy of the radio driver. | Nothing now. |
+| OWN-5 | Decided 2026-12-16: the LoRa Hub uses meshcore-rs (`cm4ker/meshcore-rs`), not oxymesh. That repository is archived on GitHub (read only since 2026-12-08), so the hub pins one commit and keeps its own copy of the radio driver. Changed 2026-12-17: the source is the owner's fork `bfaloona/meshcore-rs1` (to be renamed `bfaloona/meshcore-rs`), same commit. | Nothing now. |

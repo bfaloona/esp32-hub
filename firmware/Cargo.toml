@@ -25,7 +25,7 @@ board-heltec-v4 = []
 hub-logic = { path = "../crates/hub-logic" }
 hub-meshcore-rs = { path = "../crates/hub-meshcore-rs" }
 # The radio settings type of the driver in src/sx1262.rs. The same commit as hub-meshcore-rs.
-meshcore = { git = "https://github.com/cm4ker/meshcore-rs", rev = "2d79a81da68c9eb8d3942514e62d400af358b275", default-features = false }
+meshcore = { git = "https://github.com/bfaloona/meshcore-rs1", rev = "2d79a81da68c9eb8d3942514e62d400af358b275", default-features = false }
 # The pin and bus traits the driver in src/sx1262.rs is written against; esp-hal implements them.
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"

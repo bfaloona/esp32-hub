@@ -8,7 +8,7 @@ Scope (owner, 2026-12-16, in [`../projects.md`](../projects.md)): a firmware for
 
 - **% complete** is for the Heltec V4 build (`board-heltec-v4`), on this scale: 0 not started; 25 a stub or a design; 50 built and tested on the Mac; 75 runs on the board; 100 proved on the board with a log line and, for a page, the owner's phone.
 - **Effort left** is in sessions (one Claude working session of a few hours). A figure with a source cites it. Every other figure is Claude's estimate [E].
-- **Strengths and weaknesses** cite their source: [M] seen on a board, on 2026-12-17 unless the cell gives another date, [R] read in source, [E] estimate. "meshcore-rs" means the pinned commit `2d79a81` of `cm4ker/meshcore-rs`, and "Heltec pin map" its file `firmware/models/heltec/shared/src/lib.rs`.
+- **Strengths and weaknesses** cite their source: [M] seen on a board, on 2026-12-17 unless the cell gives another date, [R] read in source, [E] estimate. "meshcore-rs" means the pinned commit `2d79a81` of `bfaloona/meshcore-rs1` (a fork of `cm4ker/meshcore-rs`), and "Heltec pin map" its file `firmware/models/heltec/shared/src/lib.rs`.
 
 ## Built
 

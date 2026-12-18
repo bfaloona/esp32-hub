@@ -1,4 +1,4 @@
-//! Copied from meshcore-rs (github.com/cm4ker/meshcore-rs, commit 2d79a81,
+//! Copied from meshcore-rs (github.com/bfaloona/meshcore-rs1, a fork of cm4ker/meshcore-rs, commit 2d79a81,
 //! `firmware/fw-core/src/sx1262.rs` and the types it uses from `firmware/fw-core/src/radio.rs`),
 //! Copyright (c) 2026 cm4ker, under the MIT License in `firmware/LICENSE-meshcore-rs`.
 //!
