@@ -65,8 +65,8 @@
 
 ## Status
 
-- [ ] Task 1: Link meshcore-fw-core and measure the build (spike, with a stop condition)
-- [ ] Task 2: Band checks in hub-logic
+- [x] Task 1: Link meshcore-fw-core and measure the build (spike, with a stop condition)
+- [x] Task 2: Band checks in hub-logic
 - [ ] Task 3: Transmit in the driver
 - [ ] Task 4: The Heltec V4 front end's transmit switching and the board's transmit power
 - [ ] Task 5: Storage, the platform and the companion task

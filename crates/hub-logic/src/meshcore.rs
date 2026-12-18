@@ -45,6 +45,21 @@ pub const US_PRESET: RadioPreset = RadioPreset {
     preamble_symbols: 32,
 };
 
+/// True inside the US 902 to 928 MHz band. The radio driver uses it to refuse other
+/// frequencies, so a wrong stored setting cannot make the hub transmit outside the band.
+pub fn in_us_band(freq_hz: u32) -> bool {
+    (902_000_000..=928_000_000).contains(&freq_hz)
+}
+
+/// True when the companion's radio runs [`US_PRESET`]. The frequency may differ by up to 1 kHz:
+/// the driver turns MHz into the chip's frequency word through an `f32`.
+pub fn matches_us_preset(freq_hz: u32, bw_hz: u32, sf: u8, cr: u8) -> bool {
+    freq_hz.abs_diff(US_PRESET.freq_hz) <= 1_000
+        && bw_hz == US_PRESET.bw_hz
+        && sf == US_PRESET.spreading_factor
+        && cr == US_PRESET.coding_rate
+}
+
 const PRESET_SOURCE: &str = "MeshCore app preset \"USA\", api.meshcore.nz, read 2026-12-12";
 const SYNC_WORD_SOURCE: &str = "MeshCore source, CustomSX1262.h";
 const PREAMBLE_SOURCE: &str = "MeshCore source, RadioLibWrappers.h, companion-v1.19.0";
@@ -309,6 +324,22 @@ mod tests {
     use super::*;
     use crate::heard::{MAX_NAME_BYTES, MAX_TEXT_BYTES, NodeKind};
     use alloc::string::String;
+
+    #[test]
+    fn the_us_band_edges_are_inside() {
+        assert!(in_us_band(902_000_000));
+        assert!(in_us_band(928_000_000));
+        assert!(!in_us_band(901_999_999));
+        assert!(!in_us_band(869_618_000));
+    }
+
+    #[test]
+    fn only_the_us_preset_matches() {
+        assert!(matches_us_preset(910_525_000, 62_500, 7, 5));
+        assert!(matches_us_preset(910_524_964, 62_500, 7, 5));
+        assert!(!matches_us_preset(869_618_000, 62_500, 8, 8));
+        assert!(!matches_us_preset(910_525_000, 250_000, 7, 5));
+    }
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
