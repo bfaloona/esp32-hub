@@ -39,7 +39,7 @@
 | DEC-7 (transmit power) | M2: 22 dBm set on the SX1262 (MeshCore's M2 build). Heltec V4: 10 dBm set on the SX1262, which the front end's amplifier raises to about 22 dBm (meshcore-rs `models/heltec/v4/src/lib.rs:26`). `Board::max_tx_power_dbm` returns the same value, so no setting can raise it. | meshcore-rs's shared Heltec `MAX_TX_POWER_DBM = 22` is the SX1262 limit, not a safe value behind the V4's amplifier. |
 | DEC-8 (own posts) | After the companion answers OK, the hub stores the post with sender `HUB_NODE_NAME`, text `TypedName: text` and the timestamp it sent. | The companion does not hear its own packet. A repeater's copy then matches the store's copy check (sender, text, timestamp) and is skipped. |
 | DEC-9 (phone key) | The DHCP loop keeps the lease table (IP to Wi-Fi address) where the web tasks can read it. A request from an IP with no lease is keyed by its IP. | `io::server::run` owns a `Server` built inside the call, so its `leases` field is out of reach today. A phone with a fixed IP is still limited. |
-| DEC-10 (clock) | The hub reads the companion's clock at start. A phone's time sets the clock once per start, and only if it is later than the companion's clock and no later than `LATEST_PHONE_UNIX`. Phones never move the clock after that. | `CMD_SET_DEVICE_TIME` moves the clock forward only, and the companion saves its clock to flash. One phone with a wrong clock must not push it far ahead for good. |
+| DEC-10 (clock) | The hub reads the companion's clock at start. A phone's time sets the clock once per start, and only if it is later than the companion's clock and no later than `LATEST_PHONE_UNIX`. Phones never move the clock after that. | `CMD_SET_DEVICE_TIME` moves the clock forward only, and the companion saves its clock to flash. One phone with a wrong clock can push it ahead by up to 5 years, and the companion saves that to flash: only an erase of the `companion` region undoes it. The `/status` page shows the clock so the owner can see it. |
 | DEC-11 (post page) | The form is its own page, `/post`, linked from `/messages` and the home page. | `/messages` reloads every 5 s and would wipe a half-typed post. |
 
 ## Open questions for the owner (none blocks the desk tasks)
@@ -85,7 +85,7 @@
 
 ### Task 1: Link meshcore-fw-core and measure the build
 
-A spike: prove the companion crate builds into the hub firmware for both boards on `esp-1.97`, and measure the image.
+A spike: prove the companion crate compiles for both boards on `esp-1.97`. Task 5 measures the image, once code calls the crate.
 
 **Files:**
 - Modify: `firmware/Cargo.toml`
@@ -97,9 +97,8 @@ A spike: prove the companion crate builds into the hub firmware for both boards 
 - [ ] **Step 1: Add the dependencies** to `firmware/Cargo.toml` with a comment on each, in the file's style.
 - [ ] **Step 2: Build both boards.** Run `. ~/export-esp-1.97.sh`, then `cargo +esp-1.97 -Z unstable-options -C firmware build --release` and the same with `--features board-heltec-v4`. Expected: both finish.
 - [ ] **Step 3: Check for duplicate crates.** Run `cargo +esp-1.97 -Z unstable-options -C firmware tree -d --target xtensa-esp32s3-none-elf`. Expected: no second esp-hal, embassy-executor or embassy-time version. A second `meshcore` version is a fail.
-- [ ] **Step 4: Measure.** Record the image size from `espflash save-image --chip esp32s3` for both boards in `local/lf-7-build-spike.md`.
-- [ ] **Step 5: Stop condition.** Stop and report to the owner if the build fails in a meshcore-rs crate (the fix goes on the fork branch, DEC-2 (meshcore-rs changes)), or if either image is over 3 MB (the app region in Task 5's partition table). Otherwise continue.
-- [ ] **Step 6: Commit** `firmware/Cargo.toml` and `firmware/Cargo.lock`: `build(lora-hub): add meshcore-fw-core for the companion loop`.
+- [ ] **Step 4: Stop condition.** Stop and report to the owner if the build fails in a meshcore-rs crate (the fix goes on the fork branch, DEC-2 (meshcore-rs changes)). Nothing calls fw-core yet, so the linker drops it: the size check waits for Task 5. Note what you found in `local/lf-7-build-spike.md`.
+- [ ] **Step 5: Commit** `firmware/Cargo.toml` and `firmware/Cargo.lock`: `build(lora-hub): add meshcore-fw-core for the companion loop`.
 
 ### Task 2: Band checks in hub-logic
 
@@ -129,7 +128,7 @@ fn only_the_us_preset_matches() {
 }
 ```
 
-- [ ] **Step 2: Run** `just test -p hub-logic in_us_band only_the_us_preset`. Expected: FAIL, functions not defined.
+- [ ] **Step 2: Run** `just test -p hub-logic the_us_band only_the_us_preset`. Expected: FAIL, functions not defined.
 - [ ] **Step 3: Implement** both functions next to `US_PRESET`.
 - [ ] **Step 4: Run** the same command. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(lora-hub): add US band checks`.
@@ -173,7 +172,7 @@ fn only_the_us_preset_matches() {
 - Create: `firmware/partitions.csv`
 - Create: `firmware/src/storage.rs` (a copy of meshcore-rs `firmware/common/src/storage.rs` `open`, with the MIT note in the style of `fem.rs`)
 - Create: `firmware/src/mesh.rs`
-- Modify: `firmware/src/bin/main.rs`, `firmware/src/lib.rs`, `firmware/espflash.toml` (create if absent: `[idf] partition_table = "partitions.csv"`)
+- Modify: `firmware/src/bin/main.rs`, `firmware/src/lib.rs`, `firmware/espflash.toml` (create: `[idf_format_args]` with `partition_table = "partitions.csv"`, the format of meshcore-rs `firmware/models/heltec/v4/espflash.toml`)
 
 **Interfaces:**
 - Consumes: `HubBoard`, `TX_POWER_DBM` (Task 4); `Sx1262` with `LoraRadio` (Task 3); `radio::{Pins, us_params}`.
@@ -194,7 +193,7 @@ companion, data, undefined, 0x320000, 0x60000,
 - [ ] **Step 2: Write** `mesh.rs` with `HubPlatform` and `start`. The radio's `init` and its band guard now run inside `companion::run`.
 - [ ] **Step 3: Rewire** `main.rs`: build `HubBoard` (on the Heltec V4 it takes the `Fem`), read 32 bytes for `trng` while the `TrngSource` runs, call `mesh::start` in place of spawning `radio::listen`. Change the start line to `Hub core board firmware: companion (mesh), hotspot and pages; no screen or battery yet`.
 - [ ] **Step 4: Heap.** Keep the two heaps (72 KiB reclaimed, 64 KiB). If the build or a start in Task 14 shows the heap too small, raise the second heap first; PSRAM is the next option (8 MB on the M2, BRD-3 (the M2 has 8 MB of PSRAM) in `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`).
-- [ ] **Step 5: Build and lint both boards.** Expected: clean. Record the new image sizes in `local/lf-7-build-spike.md`; each must fit 0x300000.
+- [ ] **Step 5: Build, lint and measure both boards.** Expected: clean. In `local/lf-7-build-spike.md`, record the image size (`espflash save-image --chip esp32s3`) and the `.data` and `.bss` sizes (`~/.rustup/toolchains/esp-1.97/xtensa-esp-elf/esp-16.1.0_20260609/xtensa-esp-elf/bin/xtensa-esp32s3-elf-size -A` on the ELF; the companion task's future is static RAM). Stop and report to the owner if either image is over 0x300000 (3 MB, the app region) or the build fails in a meshcore-rs crate.
 - [ ] **Step 6: Commit** `feat(lora-hub): run the meshcore-rs companion as the mesh side`.
 
 ### Task 6: Post rules: form fields, typed names and the text budget
@@ -390,9 +389,10 @@ fn implausible_phone_times_are_ignored() {
   - `pub fn take_clock_set(&mut self) -> Option<u32>`: a phone time accepted by `offer_phone_time`, for the bridge to send.
   - `pub fn take_outgoing(&mut self) -> Option<Outgoing>` with `pub struct Outgoing { pub id: u32, pub text: String, pub sent_unix: u32 }`; `text` is `Post::on_air_text()`.
   - `pub fn on_post_result(&mut self, id: u32, ok: bool)`: on `ok`, store the post as DEC-8 (own posts) says, not counted as unread; log an event either way.
-  - `pub fn on_channel_message(&mut self, hops: u8, sent_unix: u32, plain_text: &[u8])`: `MessageHeard::from_plain` into the store, with the same event line as `on_heard`'s kept message.
+  - `pub fn on_channel_message(&mut self, hops: u8, sent_unix: u32, plain_text: &[u8])`: `MessageHeard::from_plain` into the store. Its event line is `kept message from {sender} (from the companion)`.
+  - `pub fn set_companion_messages(&mut self, on: bool)`: when on, `on_heard` still counts packets and records nodes but stores no channel text, so on the board every stored message came through `on_channel_message`. The bridge turns it on; the simulator leaves it off.
 - Produces: `Area::Mesh`, label `mesh`, explained as "The companion: the MeshCore node that sends posts and hands over messages."
-- Routes: `GET /post` (no reload) shows the form. `POST /post` reads `name`, `text` and `t` (the phone's unix time; optional). The order: form decode (400) → `check_post` (400) → mesh ready (503) → `RateLimit::check` with `phone` and `uptime_s` (429) → `offer_phone_time` when `t` is present → queue `Outgoing` with `sent_unix` from the clock (503 when the clock is unknown) → 303 to `/messages`. A refusal page keeps the typed name and text in the form. The outgoing queue holds at most 10 posts.
+- Routes: `GET /post` (no reload) shows the form. `POST /post` reads `name`, `text` and `t` (the phone's unix time; optional). The order: form decode (400) → `check_post` (400) → mesh ready (503) → `RateLimit::check` with `phone` and `uptime_s` (429) → `offer_phone_time` when `t` is present → queue `Outgoing` with `sent_unix` from the clock (503 when the clock is unknown) → 303 to `/messages`. A refusal page keeps the typed name and text in the form. The outgoing queue holds at most 10 posts; a post that finds it full gets the "Mesh not ready" page with status 503.
 
 Page copy (reader-facing; Q4 (real-name warning) may change the hint):
 
@@ -456,6 +456,17 @@ fn a_repeated_copy_of_our_own_post_is_skipped() {
     assert_eq!(page.matches("Robin: hi").count(), 1);
 }
 #[test]
+fn with_companion_messages_on_heard_stores_no_channel_text() {
+    let mut hub = ready_hub();
+    hub.set_companion_messages(true);
+    let packet = hub_logic::meshcore::encode_group_text(
+        &hub_logic::meshcore::PUBLIC_CHANNEL_KEY, EARLIEST_UNIX, "Robin", "hi", &[],
+    ); // `encode_group_text` is test-only: put this test in `lib.rs`'s `#[cfg(test)]` module
+    let (hops, heard) = hub_logic::meshcore::heard(&packet);
+    hub.on_heard(packet.len(), hops, heard);
+    assert!(!hub.handle(&Request::get("/messages")).body.contains("Robin"));
+}
+#[test]
 fn the_first_phone_time_sets_the_clock() {
     let mut hub = ready_hub();
     let t = EARLIEST_UNIX + 86_400;
@@ -479,9 +490,9 @@ fn the_first_phone_time_sets_the_clock() {
 **Interfaces:**
 - Consumes: constants from `meshcore::companion` (`CMD_APP_START`, `CMD_SEND_CHANNEL_TXT_MSG`, `CMD_GET_DEVICE_TIME`, `CMD_SET_DEVICE_TIME`, `CMD_SET_ADVERT_NAME`, `CMD_SYNC_NEXT_MESSAGE`, the `RESP_CODE_*` and `PUSH_CODE_*` codes, `MAX_TEXT_LEN`). Use the crate's constants, never copied numbers.
 - Produces, each returning `Vec<u8>`: `app_start()`, `send_channel_text(channel: u8, sent_unix: u32, text: &str)` (`[3, TXT_TYPE_PLAIN, channel, ts LE ×4, text]`), `get_device_time()`, `set_device_time(unix: u32)`, `set_advert_name(name: &str)`, `sync_next_message()`.
-- Produces: `pub fn parse(frame: &[u8]) -> FromCompanion` with `pub enum FromCompanion { Ok, Err(u8), SelfInfo(SelfInfo), CurrentTime(u32), ChannelMessage { hops: u8, sent_unix: u32, text: Vec<u8> }, NoMoreMessages, MessageWaiting, RawPacket { snr_x4: i8, rssi: i8, bytes: Vec<u8> }, Other(u8) }` and `pub struct SelfInfo { pub tx_power_dbm: i8, pub max_tx_power_dbm: i8, pub freq_hz: u32, pub bw_hz: u32, pub sf: u8, pub cr: u8, pub name: String }`. Byte layouts: self-info at `crates/meshcore/src/companion/cmd.rs:95` and after; channel messages, both `RESP_CODE_CHANNEL_MSG_RECV` and `_V3`, at `crates/meshcore/src/companion.rs:2050-2065` (all at `2d79a81`). A frame too short for its code is `Other(code)`, never a panic.
+- Produces: `pub fn parse(frame: &[u8]) -> FromCompanion` with `pub enum FromCompanion { Ok, Err(u8), SelfInfo(SelfInfo), CurrentTime(u32), ChannelMessage { channel: u8, hops: u8, sent_unix: u32, text: Vec<u8> }, NoMoreMessages, MessageWaiting, RawPacket { snr_x4: i8, rssi: i8, bytes: Vec<u8> }, Other(u8) }` and `pub struct SelfInfo { pub tx_power_dbm: i8, pub max_tx_power_dbm: i8, pub freq_hz: u32, pub bw_hz: u32, pub sf: u8, pub cr: u8, pub name: String }`. Byte layouts: self-info at `crates/meshcore/src/companion/cmd.rs:95` and after; channel messages, both `RESP_CODE_CHANNEL_MSG_RECV` and `_V3`, at `crates/meshcore/src/companion.rs:2050-2065` (all at `2d79a81`). A frame too short for its code is `Other(code)`, never a panic.
 
-- [ ] **Step 1: Write the failing tests**: `hub_text_limit_matches_meshcore` (`hub_logic::send_rules::MAX_TEXT_LEN == meshcore::companion::MAX_TEXT_LEN`); `channel_text_frame_layout` (`send_channel_text(0, 0x0102_0304, "Robin: hi")` equals `[3, 0, 0, 4, 3, 2, 1]` followed by the text bytes); `parses_both_channel_message_versions` (one frame of each code built from the layout above, same `hops`, `sent_unix` and `text`); `parses_self_info_radio_fields` (a frame with 910 525 kHz, 62.5 kHz, SF 7, CR 5, 10 dBm); `parses_raw_packet_push`; `short_frames_are_other` (every code with a 1-byte frame).
+- [ ] **Step 1: Write the failing tests**: `hub_text_limit_matches_meshcore` (`hub_logic::send_rules::MAX_TEXT_LEN == meshcore::companion::MAX_TEXT_LEN`); `channel_text_frame_layout` (`send_channel_text(0, 0x0102_0304, "Robin: hi")` equals `[3, 0, 0, 4, 3, 2, 1]` followed by the text bytes); `parses_both_channel_message_versions` (one frame of each code built from the layout above, same `channel`, `hops`, `sent_unix` and `text`); `parses_self_info_radio_fields` (a frame with 910 525 kHz, 62.5 kHz, SF 7, CR 5, 10 dBm); `parses_raw_packet_push`; `short_frames_are_other` (every code with a 1-byte frame).
 - [ ] **Step 2: Run** `just test -p hub-meshcore-rs companion`. Expected: FAIL.
 - [ ] **Step 3: Implement** `companion.rs`.
 - [ ] **Step 4: Run** the same command, then `just no-std`. Expected: PASS; the crate still builds without std.
@@ -497,11 +508,11 @@ fn the_first_phone_time_sets_the_clock() {
 - Consumes: Task 10's frames and `parse`; Task 9's `Hub` methods; `meshcore_fw_core::frames::{FRAMES_IN, TCP_OUT, TCP_CONNECTED, Link}`; `hub_logic::meshcore::matches_us_preset`; `TX_POWER_DBM`.
 - Produces: `#[embassy_executor::task] pub async fn run(hub: &'static SharedHub)`.
 - Bridge rules:
-  - Set `TCP_CONNECTED` to true first. Send one command at a time as `(Link::Tcp, frame)` into `FRAMES_IN`, then wait up to 5 s for its reply (`Ok`, `Err`, `SelfInfo` or `CurrentTime`). Handle pushes that arrive in between.
+  - Set `TCP_CONNECTED` to true and call `hub.set_companion_messages(true)` first. Send one command at a time as `(Link::Tcp, frame)` into `FRAMES_IN`, then wait up to 5 s for its reply (`Ok`, `Err`, `SelfInfo` or `CurrentTime`). Handle pushes that arrive in between.
   - Start: `app_start()`. Check the `SelfInfo` with `matches_us_preset` and `tx_power_dbm == TX_POWER_DBM`. On a match, log `[mesh  ] companion ready: {name} on {freq_khz} kHz, SF {sf}, {bw_hz} Hz, {tx_power_dbm} dBm`. On a mismatch, log `[mesh  ] the companion's radio is not the US preset ({freq_khz} kHz, SF {sf}, {bw_hz} Hz); posting stays off`, and stop posting for this start. If the name is not `HUB_NODE_NAME`, send `set_advert_name`. Then `get_device_time()` → `hub.on_companion_clock`. Then `hub.set_mesh_ready(true)`.
   - Loop, about once a second and on each push: `RawPacket` → `hub_meshcore_rs::heard` → `hub.on_heard`. `MessageWaiting` → `sync_next_message()` until `NoMoreMessages`, each `ChannelMessage` on channel 0 → `hub.on_channel_message`. `take_clock_set` → `set_device_time`. `take_outgoing` → `send_channel_text(0, sent_unix, text)` → `hub.on_post_result(id, reply == Ok)`; log `[mesh  ] post sent: {n} bytes` or `[mesh  ] post failed: {reply:?}`.
   - Hold the hub lock only for one call, as the radio task did.
-- `web.rs` changes: replace `io::server::run` with a loop of its own over `Server::handle_request` (copy the receive and reply steps of `edge_dhcp::io::server::run` 0.8.1). Keep the `Server` outside the loop so leases live across errors. After each handled packet, copy `server.leases` (IP to Wi-Fi address) into `pub static LEASES: Mutex<CriticalSectionRawMutex, RefCell<heapless::LinearMap<Ipv4Addr, [u8; 6], 16>>>`. In `answer`, read the remote IP with `socket.remote_endpoint()` and set `Request.phone` to `PhoneKey::Mac` from `LEASES`, or `PhoneKey::Ip` when there is no lease (DEC-9 (phone key)).
+- `web.rs` changes: replace `io::server::run` with a loop of its own over `Server::handle_request` (copy the receive and reply steps of `edge_dhcp::io::server::run` 0.8.1). Keep the `Server` outside the loop so leases live across errors. `Lease` keeps its address private (`edge-dhcp` 0.8.1 `server.rs:7-10`), so take it from the request: when the reply is an ACK, record the reply's `yiaddr` with the first 6 bytes of the request's `chaddr` in `pub static LEASES: Mutex<CriticalSectionRawMutex, RefCell<heapless::LinearMap<Ipv4Addr, [u8; 6], 16>>>`. Add `heapless = "0.9"` to `firmware/Cargo.toml` (the version meshcore-rs's `common` crate uses). In `answer`, read the remote IP with `socket.remote_endpoint()` and set `Request.phone` to `PhoneKey::Mac` from `LEASES`, or `PhoneKey::Ip` when there is no lease (DEC-9 (phone key)).
 
 - [ ] **Step 1: Write** `bridge.rs` and spawn it from `main.rs` after `mesh::start`.
 - [ ] **Step 2: Change** the DHCP loop and `answer` in `web.rs`.
@@ -542,29 +553,29 @@ fn the_first_phone_time_sets_the_clock() {
 
 ### Task 14: Heltec V4 board proof (needs the owner)
 
-The Heltec V4 (Bubs) is the hub for this task. The receiver is the owner's other radio with the MeshCore app on his phone over BLE. His phone can join the hub's hotspot and stay on BLE at the same time. The Mac stays on its own network and logs over USB. Use `stty` and `cat` for the log (memory: `espflash monitor` does not connect to this board).
+The owner's Heltec V4, which runs MeshCore as a test sender today, is the hub for this task. The receiver is the owner's other radio with the MeshCore app on the owner's phone over BLE. The phone can join the hub's hotspot and stay on BLE at the same time. The Mac stays on its own network and logs over USB. Use `stty` and `cat` for the log (memory: `espflash monitor` does not connect to this board).
 
 - [ ] **Step 1 (owner): Go for the flash.** Ask in chat. No flash without it.
-- [ ] **Step 2: Back up Bubs.** Run `espflash read-flash --port PORT 0 0x1000000 local/lf-7-proof/bubs-backup-DATE.bin`. Expected: a 16 MB file.
-- [ ] **Step 3 (owner): Antenna.** The owner confirms the LoRa antenna is on Bubs. Stop if not.
+- [ ] **Step 2: Back up the Heltec V4.** Run `espflash read-flash --port PORT 0 0x1000000 local/lf-7-proof/heltec-v4-backup-DATE.bin`. Expected: a 16 MB file.
+- [ ] **Step 3 (owner): Antenna.** The owner confirms the LoRa antenna is on the Heltec V4, and on the other radio, which answers and sends. Stop if not.
 - [ ] **Step 4: Flash** the release build with `teaching` and `board-heltec-v4`: `espflash flash --chip esp32s3 --port PORT --partition-table firmware/partitions.csv --erase-parts meshcore,companion --non-interactive FIRMWARE`.
-- [ ] **Step 5: Start lines.** Expected: `[mesh  ] companion ready: esp32-hub on 910525 kHz, SF 7, 62500 Hz, 10 dBm` and the hotspot line. A fail: the "not the US preset" line, or `radio init failed`. On a fail, stop and restore Bubs from the backup (with the owner's go).
-- [ ] **Step 6 (owner): Receive proof.** The owner sends on the Public channel from the other radio. Expected in the log: `kept message from`.
+- [ ] **Step 5: Start lines.** Expected: `[mesh  ] companion ready: esp32-hub on 910525 kHz, SF 7, 62500 Hz, 10 dBm` and the hotspot line. A fail: the "not the US preset" line, or `radio init failed`. On a fail, stop and restore the Heltec V4 from the backup (with the owner's go; MeshCore transmits, so the antenna stays on).
+- [ ] **Step 6 (owner): Receive proof.** The owner sends two messages on the Public channel from the other radio: a short one, and one of at least 150 characters. Only the companion's message path can deliver the long one, because its packet is over the raw push's 173 bytes. Expected in the log, for each: `kept message from ... (from the companion)`.
 - [ ] **Step 7 (owner): Antenna, again.** Confirm before the first post.
 - [ ] **Step 8 (owner): Post.** On the phone: join `esp32-hub`, open `http://192.168.4.1/post`, post as a nickname. Expected: the log shows `[mesh  ] post sent:`; the app shows `esp32-hub` with `Nickname: text` on Public; the owner keeps a screenshot. Give all phone steps in one message.
 - [ ] **Step 9 (owner): Rate limit.** Post again within 30 s. Expected: the wait message on the page, and no second `post sent` line.
 - [ ] **Step 10: Record** a "Heltec V4, LF-7" row in `docs/lora-hub/lora-hub-path.md` with the log file names; set LF-7 to 100 for the Heltec V4 in the feature list only if both proofs passed.
-- [ ] **Step 11 (owner): Restore Bubs** to MeshCore from the backup when the owner wants it back as the test sender (a flash: the owner's go first). Check with `bubs-cli info`.
+- [ ] **Step 11 (owner): Restore the Heltec V4** to MeshCore from the backup when the owner wants it back as the test sender (a flash: the owner's go first, and the antenna on, because MeshCore transmits). Check with the serial tool in `local/` (`info`).
 
 ### Task 15: M2 board proof (needs the owner; blocked on the M2's USB port)
 
-Blocked: the M2 does not show on USB (handoff note, 2026-12-16). Start when the owner reports the port fixed. The receiver is Bubs, back on MeshCore (Task 14 Step 11), read with `bubs-cli read` or the phone app.
+Blocked: the M2 does not show on USB (handoff note, 2026-12-16). Start when the owner reports the port fixed. The receiver and sender is the Heltec V4, back on MeshCore (Task 14 Step 11), driven by the serial tool in `local/` (`send`, `read`) or the phone app.
 
-- [ ] **Step 1 (owner): Go for the flash**, and the antenna on the M2.
+- [ ] **Step 1 (owner): Go for the flash**, and the antenna on the M2 and on the Heltec V4.
 - [ ] **Step 2: Flash** the release build with `teaching` (no board feature) with the same `--partition-table` and `--erase-parts` options, on the CH340K port (`/dev/cu.wchusbserial*`). The M2 has no battery: keep it on USB power. Log with `espflash monitor`.
 - [ ] **Step 3: Start lines.** Expected: `companion ready: esp32-hub on 910525 kHz, SF 7, 62500 Hz, 22 dBm`. A TCXO fail shows as `radio init failed: Tcxo` repeating.
-- [ ] **Step 4 (owner): Receive proof** from Bubs on Public (`bubs-cli send`). Expected: `kept message from`.
-- [ ] **Step 5 (owner): Antenna, again, then post** from the phone as in Task 14 Step 8. Expected: `post sent` in the log and the post in `bubs-cli read` or the app.
+- [ ] **Step 4 (owner): Receive proof** from the Heltec V4 on Public, a short message and one of at least 150 characters, as in Task 14 Step 6. Expected: `kept message from ... (from the companion)` for each.
+- [ ] **Step 5 (owner): Antenna, again, then post** from the phone as in Task 14 Step 8. Expected: `post sent` in the log and the post in the serial tool's `read` or the app.
 - [ ] **Step 6: Record** the M2 row and update LF-7, LF-8 (send rules) and LF-14 (the M2 board build) in the feature list.
 
 ## Edit history
@@ -573,5 +584,6 @@ Blocked: the M2 does not show on USB (handoff note, 2026-12-16). Start when the 
 |---|---|---|---|
 | 2026-12-17 | created | Claude | Written with the writing-plans skill from the feature list, SCOPE-B and CF-3. |
 | 2026-12-17 | reviewed | Claude | Self-review against the sources and a critical re-read (one test that proved nothing was replaced). Copy-review, register `tech`: 11 of 11 applied; Claude chose the wording for the 6 flagged rows. Report: `.claude/archive/copy-review/2026-12-17_lora-hub-lf-7-post-plan_copy_review/`; reverse with `/copy-review undo` on that folder. |
+| 2026-12-17 | revised | Claude | Advisor review: device name replaced with generic terms; antenna checks for every sending board; a long-message receive proof; `set_companion_messages`; `channel` in `ChannelMessage`; DHCP addresses from requests; size check moved to Task 5; small fixes. |
 
 Reviewed: 2026-12-17 by Claude (self-review and copy-review). Not yet reviewed by the owner.
