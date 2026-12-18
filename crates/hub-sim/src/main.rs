@@ -5,12 +5,13 @@ mod node;
 mod traffic;
 
 use std::io::Read;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hub_logic::events::Area;
-use hub_logic::send_rules::PhoneKey;
+use hub_logic::send_rules::{HUB_NODE_NAME, PhoneKey};
 use hub_logic::{Config, Hub, Method, Request};
 use tiny_http::{Header, Response, Server};
 
@@ -54,8 +55,14 @@ fn main() {
         teaching: !options.quiet,
     })));
 
-    // A fixed fake value. The pages label it as simulated.
-    lock(&hub).set_battery_percent(Some(87));
+    {
+        let mut hub = lock(&hub);
+        // A fixed fake value. The pages label it as simulated.
+        hub.set_battery_percent(Some(87));
+        // There is no companion to check or to read a clock from: the Mac's clock stands in.
+        hub.set_mesh_ready(true);
+        hub.on_companion_clock(mac_unix_time());
+    }
 
     // Port 0 asks the system for a free port, so the port in use comes from the server.
     let port = server
@@ -86,6 +93,7 @@ fn main() {
                 hub.on_packet(&packet);
             }
             print_new(&mut hub);
+            send_posts(&mut hub);
         }
     });
 
@@ -130,7 +138,7 @@ fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
         path,
         body: &body,
         host: None,
-        phone: PhoneKey::Ip([0, 0, 0, 0]),
+        phone: phone_key(request.remote_addr()),
     });
     print_new(&mut hub);
     drop(hub);
@@ -144,6 +152,32 @@ fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
         response = response.with_header(header("Location", location));
     }
     let _ = request.respond(response);
+}
+
+/// The rate limit counts posts per phone, so each browser address is its own phone.
+fn phone_key(address: Option<&SocketAddr>) -> PhoneKey {
+    // The server listens on an IPv4 address only.
+    match address {
+        Some(SocketAddr::V4(address)) => PhoneKey::Ip(address.ip().octets()),
+        _ => PhoneKey::Ip([0, 0, 0, 0]),
+    }
+}
+
+fn mac_unix_time() -> u32 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs() as u32)
+}
+
+/// Stand in for the companion: show each post as the mesh would see it and report it sent.
+fn send_posts(hub: &mut Hub) {
+    // The hub has already moved its own clock; on the board this goes to the companion.
+    let _ = hub.take_clock_set();
+    while let Some(post) = hub.take_outgoing() {
+        println!("[mesh  ] would send: {HUB_NODE_NAME}: {}", post.text);
+        hub.on_post_result(post.id, true);
+        print_new(hub);
+    }
 }
 
 /// A thread can panic while it holds the lock, for example when stdout is closed and
