@@ -19,15 +19,17 @@ struct Region<'a> {
     base: u32,
 }
 
+/// The `_nor` calls program the flash as it is. esp-storage's plain `write` erases and
+/// rewrites the whole sector, which would put every slot in it at risk on each save.
 impl Flash for Region<'_> {
     type Error = FlashStorageError;
 
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), FlashStorageError> {
-        self.store.flash().read(self.base + offset, buf)
+        self.store.flash().read_nor(self.base + offset, buf)
     }
 
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashStorageError> {
-        self.store.flash().write(self.base + offset, data)
+        self.store.flash().write_nor(self.base + offset, data)
     }
 
     fn erase_sector(&mut self, offset: u32) -> Result<(), FlashStorageError> {
