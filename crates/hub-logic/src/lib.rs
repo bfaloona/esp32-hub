@@ -15,6 +15,7 @@ pub mod form;
 pub mod heard;
 pub mod http;
 pub mod meshcore;
+pub mod message_log;
 pub mod pages;
 pub mod send_rules;
 pub mod store;
