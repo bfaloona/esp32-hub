@@ -60,10 +60,10 @@ Decision: write a fixed-slot log in `hub-logic` (about 200 lines with tests).
 
 ## Status
 
-- [ ] Task 1: The message log in hub-logic
-- [ ] Task 2: Restore and the save queue in the store and the hub
-- [ ] Task 3: Firmware: the partition and the wiring
-- [ ] Task 4: CI, reviews and docs
+- [x] Task 1: The message log in hub-logic
+- [x] Task 2: Restore and the save queue in the store and the hub
+- [x] Task 3: Firmware: the partition and the wiring
+- [x] Task 4: CI, reviews and docs
 - [ ] Task 5: Heltec V4 board proof (needs the owner)
 - [ ] Task 6: M2 board proof (blocked: the M2 does not show on USB)
 
