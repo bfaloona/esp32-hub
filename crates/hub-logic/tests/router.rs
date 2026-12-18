@@ -175,6 +175,5 @@ fn the_first_phone_time_sets_the_clock() {
     let mut hub = ready_hub();
     let t = EARLIEST_UNIX + 86_400;
     post(&mut hub, &format!("name=Robin&text=hi&t={t}"), PHONE_A, 100);
-    assert_eq!(hub.take_clock_set(), Some(t));
     assert_eq!(hub.take_outgoing().unwrap().sent_unix, t);
 }

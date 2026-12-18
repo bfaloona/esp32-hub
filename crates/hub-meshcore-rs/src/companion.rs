@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 
 use meshcore::companion::{
     CMD_APP_START, CMD_GET_DEVICE_TIME, CMD_SEND_CHANNEL_TXT_MSG, CMD_SET_ADVERT_NAME,
-    CMD_SET_DEVICE_TIME, CMD_SYNC_NEXT_MESSAGE, PUSH_CODE_LOG_RX_DATA, PUSH_CODE_MSG_WAITING,
+    CMD_SYNC_NEXT_MESSAGE, PUSH_CODE_LOG_RX_DATA, PUSH_CODE_MSG_WAITING,
     RESP_CODE_CHANNEL_MSG_RECV, RESP_CODE_CHANNEL_MSG_RECV_V3, RESP_CODE_CURR_TIME, RESP_CODE_ERR,
     RESP_CODE_NO_MORE_MESSAGES, RESP_CODE_OK, RESP_CODE_SELF_INFO, TXT_TYPE_PLAIN,
 };
@@ -73,13 +73,6 @@ pub fn get_device_time() -> Vec<u8> {
     alloc::vec![CMD_GET_DEVICE_TIME]
 }
 
-/// The companion refuses a time earlier than its own clock.
-pub fn set_device_time(unix: u32) -> Vec<u8> {
-    let mut f = alloc::vec![CMD_SET_DEVICE_TIME];
-    f.extend_from_slice(&unix.to_le_bytes());
-    f
-}
-
 pub fn set_advert_name(name: &str) -> Vec<u8> {
     let mut f = alloc::vec![CMD_SET_ADVERT_NAME];
     f.extend_from_slice(name.as_bytes());
@@ -121,10 +114,10 @@ pub fn parse(frame: &[u8]) -> FromCompanion {
 }
 
 /// Self-info after the code: advert type, tx power, max tx power, public key, latitude (4),
-/// longitude (4), four settings bytes, frequency in Hz (4), bandwidth in Hz (4), SF, CR, name.
+/// longitude (4), four settings bytes, frequency in kHz (4), bandwidth in Hz (4), SF, CR, name.
 fn self_info(body: &[u8]) -> Option<SelfInfo> {
     const RADIO: usize = 3 + meshcore::PUB_KEY_SIZE + 4 + 4 + 4;
-    let freq_hz = le_u32(body, RADIO)?;
+    let freq_hz = le_u32(body, RADIO)?.checked_mul(1000)?;
     let bw_hz = le_u32(body, RADIO + 4)?;
     let (&[sf, cr], name) = body.get(RADIO + 8..)?.split_first_chunk::<2>()?;
     Some(SelfInfo {
@@ -203,7 +196,8 @@ mod tests {
         let mut f = vec![RESP_CODE_SELF_INFO, 1, 10, 22];
         f.extend_from_slice(&[0xAB; meshcore::PUB_KEY_SIZE]);
         f.extend_from_slice(&[0; 8 + 4]);
-        f.extend_from_slice(&910_525_000u32.to_le_bytes());
+        // As meshcore-rs `companion/cmd.rs` CMD_APP_START writes them: kHz, then Hz.
+        f.extend_from_slice(&910_525u32.to_le_bytes());
         f.extend_from_slice(&62_500u32.to_le_bytes());
         f.extend_from_slice(&[7, 5]);
         f.extend_from_slice(b"Robin");

@@ -163,7 +163,7 @@ fn phone_key(address: Option<&SocketAddr>) -> PhoneKey {
     }
 }
 
-fn mac_unix_time() -> u32 {
+pub(crate) fn mac_unix_time() -> u32 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as u32)
@@ -171,8 +171,6 @@ fn mac_unix_time() -> u32 {
 
 /// Stand in for the companion: show each post as the mesh would see it and report it sent.
 fn send_posts(hub: &mut Hub) {
-    // The hub has already moved its own clock; on the board this goes to the companion.
-    let _ = hub.take_clock_set();
     while let Some(post) = hub.take_outgoing() {
         println!("[mesh  ] would send: {HUB_NODE_NAME}: {}", post.text);
         hub.on_post_result(post.id, true);

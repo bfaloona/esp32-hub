@@ -24,16 +24,20 @@ impl WallClock {
         self.base = Some((unix, uptime_s));
     }
 
-    /// The time to send with `CMD_SET_DEVICE_TIME`, or `None`. Accepted once per start, only
-    /// after the companion's time is known, and only forward to at most [`LATEST_PHONE_UNIX`].
-    pub fn offer_phone_time(&mut self, unix: u32, uptime_s: u32) -> Option<u32> {
-        let now = self.now(uptime_s)?;
+    /// Move the clock to a phone's time; true if taken. Accepted once per start,
+    /// only after the companion's time is known, and only forward to at most
+    /// [`LATEST_PHONE_UNIX`]. It stays in the hub and never goes to the companion, which
+    /// saves its clock to flash: a wrong phone time then ends at the next start.
+    pub fn offer_phone_time(&mut self, unix: u32, uptime_s: u32) -> bool {
+        let Some(now) = self.now(uptime_s) else {
+            return false;
+        };
         if self.phone_set || unix <= now || unix > LATEST_PHONE_UNIX {
-            return None;
+            return false;
         }
         self.phone_set = true;
         self.base = Some((unix, uptime_s));
-        Some(unix)
+        true
     }
 }
 
@@ -54,22 +58,19 @@ mod tests {
         let mut clock = WallClock::default();
         clock.set_from_companion(EARLIEST_UNIX, 0);
         let real = EARLIEST_UNIX + 86_400;
-        assert_eq!(clock.offer_phone_time(real, 0), Some(real));
+        assert!(clock.offer_phone_time(real, 0));
         assert_eq!(clock.now(10), Some(real + 10));
-        assert_eq!(clock.offer_phone_time(real + 3_600, 20), None);
+        assert!(!clock.offer_phone_time(real + 3_600, 20));
     }
 
     #[test]
     fn implausible_phone_times_are_ignored() {
         let mut clock = WallClock::default();
         // companion time not read yet
-        assert_eq!(clock.offer_phone_time(EARLIEST_UNIX + 10, 0), None);
+        assert!(!clock.offer_phone_time(EARLIEST_UNIX + 10, 0));
         clock.set_from_companion(EARLIEST_UNIX + 100, 0);
-        assert_eq!(clock.offer_phone_time(EARLIEST_UNIX + 50, 0), None); // backward
-        assert_eq!(clock.offer_phone_time(LATEST_PHONE_UNIX + 1, 0), None); // far future
-        assert_eq!(
-            clock.offer_phone_time(LATEST_PHONE_UNIX, 0),
-            Some(LATEST_PHONE_UNIX)
-        );
+        assert!(!clock.offer_phone_time(EARLIEST_UNIX + 50, 0)); // backward
+        assert!(!clock.offer_phone_time(LATEST_PHONE_UNIX + 1, 0)); // far future
+        assert!(clock.offer_phone_time(LATEST_PHONE_UNIX, 0));
     }
 }

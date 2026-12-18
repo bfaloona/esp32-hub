@@ -48,12 +48,6 @@ pub async fn run(hub: &'static SharedHub) {
         if !can_post {
             continue;
         }
-        if let Some(unix) = with_hub(hub, |h| h.take_clock_set()).await.flatten() {
-            match bridge.command(companion::set_device_time(unix)).await {
-                Some(FromCompanion::Ok) => {}
-                reply => warn!("[mesh  ] the companion kept its clock: {}", Shown(&reply)),
-            }
-        }
         while let Some(out) = with_hub(hub, |h| h.take_outgoing()).await.flatten() {
             let reply = bridge
                 .command(companion::send_channel_text(0, out.sent_unix, &out.text))
@@ -101,6 +95,11 @@ impl Bridge {
             info!(
                 "[mesh  ] companion ready: {} on {freq_khz} kHz, SF {}, {} Hz, {} dBm",
                 info.name, info.sf, info.bw_hz, info.tx_power_dbm
+            );
+        } else if matches_us_preset(info.freq_hz, info.bw_hz, info.sf, info.cr) {
+            warn!(
+                "[mesh  ] the companion's transmit power is {} dBm, not {TX_POWER_DBM}; posting stays off",
+                info.tx_power_dbm
             );
         } else {
             warn!(

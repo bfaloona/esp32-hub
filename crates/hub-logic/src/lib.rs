@@ -78,8 +78,6 @@ pub struct Hub {
     /// False until the companion's radio is known to be the US preset at the board's power.
     mesh_ready: bool,
     clock: WallClock,
-    /// A phone's time the companion should take, once.
-    clock_set: Option<u32>,
     rate_limit: RateLimit,
     outgoing: VecDeque<Outgoing>,
     /// Posts handed to the companion and not answered yet, kept to store them on success.
@@ -102,7 +100,6 @@ impl Hub {
             last_logged_path: String::new(),
             mesh_ready: false,
             clock: WallClock::default(),
-            clock_set: None,
             rate_limit: RateLimit::default(),
             outgoing: VecDeque::new(),
             sending: VecDeque::new(),
@@ -179,11 +176,6 @@ impl Hub {
         self.clock.set_from_companion(unix, self.uptime_s);
     }
 
-    /// A phone's time that moved the clock forward, for the companion to take.
-    pub fn take_clock_set(&mut self) -> Option<u32> {
-        self.clock_set.take()
-    }
-
     /// Queue a checked post for the companion, or say why not. `phone_time` is the phone's
     /// clock from the form, if it sent one.
     pub(crate) fn queue_post(
@@ -202,8 +194,9 @@ impl Hub {
         self.rate_limit
             .check(phone, self.uptime_s)
             .map_err(QueueRefusal::Limited)?;
-        if let Some(unix) = phone_time.and_then(|t| self.clock.offer_phone_time(t, self.uptime_s)) {
-            self.clock_set = Some(unix);
+        if let Some(unix) = phone_time
+            && self.clock.offer_phone_time(unix, self.uptime_s)
+        {
             self.log(Area::Mesh, format!("a phone set the clock to {unix}"));
         }
         let Some(sent_unix) = self.clock.now(self.uptime_s) else {

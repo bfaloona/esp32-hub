@@ -1,8 +1,6 @@
 //! Fake mesh traffic. A scripted set of packets, built as real MeshCore bytes, so the hub
 //! parses them the same way it will parse packets from the radio. All names are invented.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use hub_logic::meshcore::{PUBLIC_CHANNEL_KEY, encode_advert, encode_group_text};
 
 /// Seconds between scripted packets.
@@ -102,9 +100,7 @@ impl Traffic {
     }
 
     fn step(&mut self) -> Option<Vec<u8>> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as u32);
+        let now = crate::mac_unix_time();
         // The script repeats for as long as the simulator runs.
         let step = &SCRIPT[self.next % SCRIPT.len()];
         self.next += 1;

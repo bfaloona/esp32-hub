@@ -43,6 +43,10 @@ impl Platform for HubPlatform {
         Rng::new().random()
     }
 
+    /// The default mutes the log once the companion starts, because its own boards carry
+    /// frames on USB. Here USB carries only the log, and the hub's event lines go there.
+    fn quiet_usb_log(&mut self) {}
+
     fn start_links(&mut self, _: &Spawner, _: &CompanionPrefs, _: BleSetup) -> Links {
         Links {
             ble: false,
