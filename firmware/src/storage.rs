@@ -20,15 +20,13 @@ pub type Opened<'d> = (Store<FlashStorage<'d>>, Option<(u32, u32)>);
 pub fn open(mut flash: FlashStorage<'_>) -> Option<Opened<'_>> {
     let mut buf = [0u8; partitions::PARTITION_TABLE_MAX_LEN];
     let table = partitions::read_partition_table(&mut flash, &mut buf).ok()?;
-    let entry = table.iter().find(|p| p.label_as_str() == PARTITION_LABEL)?;
-    let data = (entry.offset(), entry.len());
-    let comp = table
-        .iter()
-        .find(|p| p.label_as_str() == COMPANION_LABEL)
-        .map(|p| (p.offset(), p.len()));
-    let hub = table
-        .iter()
-        .find(|p| p.label_as_str() == HUB_LABEL)
-        .map(|p| (p.offset(), p.len()));
+    let region = |label: &str| {
+        table
+            .iter()
+            .find(|p| p.label_as_str() == label)
+            .map(|p| (p.offset(), p.len()))
+    };
+    let data = region(PARTITION_LABEL)?;
+    let (comp, hub) = (region(COMPANION_LABEL), region(HUB_LABEL));
     Some((Store::with_regions(flash, data, comp), hub))
 }

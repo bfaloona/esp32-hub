@@ -90,21 +90,24 @@ pub fn start(
     if !pins.rx_patch {
         radio = radio.without_rx_patch();
     }
-    let (store, hub_region) = match storage::open(FlashStorage::new(flash)) {
-        Some((store, hub_region)) => (Some(Rc::new(RefCell::new(store))), hub_region),
+    let (store, kept) = match storage::open(FlashStorage::new(flash)) {
+        Some((store, hub_region)) => {
+            let store = Rc::new(RefCell::new(store));
+            let kept = match hub_region {
+                Some(region) => Kept::open(store.clone(), region),
+                None => {
+                    warn!(
+                        "[store ] no hub partition: flash the partition table (espflash.toml); \
+                         messages stay in memory only"
+                    );
+                    (None, Vec::new())
+                }
+            };
+            (Some(store), kept)
+        }
         None => {
             warn!("[radio ] no meshcore partition: flash the partition table (espflash.toml)");
-            (None, None)
-        }
-    };
-    let kept = match (&store, hub_region) {
-        (Some(store), Some(region)) => Kept::open(store.clone(), region),
-        _ => {
-            warn!(
-                "[store ] no hub partition: flash the partition table (espflash.toml); \
-                 messages stay in memory only"
-            );
-            (None, Vec::new())
+            (None, (None, Vec::new()))
         }
     };
     spawner.spawn(companion_task(*spawner, radio, store, trng, board).expect("task slot"));

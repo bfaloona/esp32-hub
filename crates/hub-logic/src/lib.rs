@@ -247,9 +247,8 @@ impl Hub {
         // repeater's copy matches and is skipped.
         let plain = format!("{HUB_NODE_NAME}: {}", post.text);
         let message = MessageHeard::from_plain(post.sent_unix, plain.as_bytes());
-        let saved = to_saved(&message, 0);
         if self.store.add_own_message(message, self.uptime_s) {
-            self.queue_save(saved);
+            self.queue_newest_for_saving();
         }
         let stored = self.store.message_count();
         self.log(
@@ -269,7 +268,6 @@ impl Hub {
     /// Store a channel message and log whether it was new or a copy.
     fn store_message(&mut self, message: MessageHeard, hops: u8, from_companion: bool) {
         let sender = clip(&message.sender, 24);
-        let saved = to_saved(&message, hops);
         if !self.store.add_message(message, hops, self.uptime_s) {
             self.log(
                 Area::Store,
@@ -279,7 +277,7 @@ impl Hub {
             );
             return;
         }
-        self.queue_save(saved);
+        self.queue_newest_for_saving();
         let detail = if from_companion {
             "from the companion".into()
         } else {
@@ -309,12 +307,17 @@ impl Hub {
         self.unsaved.drain(..).collect()
     }
 
-    /// The simulator never takes the queue, so it keeps only what the store holds.
-    fn queue_save(&mut self, message: SavedMessage) {
+    /// Queue the message the store just kept. The simulator never takes the queue, so it
+    /// keeps only what the store holds.
+    fn queue_newest_for_saving(&mut self) {
+        let Some(newest) = self.store.messages().next() else {
+            return;
+        };
+        let saved = SavedMessage::from(newest);
         if self.unsaved.len() == store::MAX_MESSAGES {
             self.unsaved.pop_front();
         }
-        self.unsaved.push_back(message);
+        self.unsaved.push_back(saved);
     }
 
     /// With this on, heard packets still count and name nodes, but their channel text is
@@ -408,15 +411,6 @@ impl Hub {
 }
 
 /// Shorten text from the mesh for a log line.
-fn to_saved(message: &MessageHeard, hops: u8) -> SavedMessage {
-    SavedMessage {
-        sender: message.sender.clone(),
-        text: message.text.clone(),
-        sent_unix: message.sent_unix,
-        hops,
-    }
-}
-
 fn clip(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }

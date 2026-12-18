@@ -8,7 +8,6 @@ use core::sync::atomic::Ordering;
 use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
 use hub_logic::Hub;
 use hub_logic::meshcore::matches_us_preset;
-use hub_logic::message_log::SavedMessage;
 use hub_logic::send_rules::HUB_NODE_NAME;
 use hub_meshcore_rs::companion::{self, FromCompanion, SelfInfo};
 use log::{info, warn};
@@ -38,7 +37,6 @@ pub async fn run(hub: &'static SharedHub, kept: Option<Kept>) {
         // The companion keeps messages that arrived before the bridge started.
         messages_waiting: true,
         kept,
-        unsaved: Vec::new(),
     };
     let can_post = bridge.start().await;
 
@@ -78,22 +76,25 @@ async fn with_hub<T>(hub: &SharedHub, f: impl FnOnce(&mut Hub) -> T) -> Option<T
 struct Bridge {
     hub: &'static SharedHub,
     messages_waiting: bool,
-    /// `None` without a usable `hub` flash region: messages then stay in memory only.
+    /// `None` without a usable `hub` flash region, or after a failed save: messages then
+    /// stay in memory only.
     kept: Option<Kept>,
-    /// Kept messages that found the store busy, saved on the next pass.
-    unsaved: Vec<SavedMessage>,
 }
 
 impl Bridge {
     /// Save the messages the hub kept since the last call to flash.
     async fn save(&mut self) {
-        let Some(kept) = self.kept.as_mut() else {
+        if self.kept.is_none() {
             return;
-        };
-        if let Some(new) = with_hub(self.hub, |h| h.take_unsaved()).await {
-            self.unsaved.extend(new);
         }
-        self.unsaved = kept.save_all(core::mem::take(&mut self.unsaved));
+        let unsaved = with_hub(self.hub, |h| h.take_unsaved())
+            .await
+            .unwrap_or_default();
+        if let Some(kept) = self.kept.as_mut()
+            && kept.save_all(&unsaved).is_err()
+        {
+            self.kept = None;
+        }
     }
 
     /// Open the session and check the companion's radio. Returns whether posting may start.

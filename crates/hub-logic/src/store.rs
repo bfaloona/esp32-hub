@@ -24,6 +24,17 @@ pub struct Message {
     pub hops: u8,
 }
 
+impl From<&Message> for SavedMessage {
+    fn from(message: &Message) -> Self {
+        SavedMessage {
+            sender: message.sender.clone(),
+            text: message.text.clone(),
+            sent_unix: message.sent_unix,
+            hops: message.hops,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Node {
     pub public_key: [u8; 32],
