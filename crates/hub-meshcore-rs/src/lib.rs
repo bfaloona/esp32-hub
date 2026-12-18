@@ -10,6 +10,10 @@
 
 #![no_std]
 
+extern crate alloc;
+
+pub mod companion;
+
 use hub_logic::heard::{DropReason, Heard, MessageHeard, NodeHeard};
 use hub_logic::meshcore::PUBLIC_CHANNEL_KEY;
 use meshcore::advert::AdvertData;
