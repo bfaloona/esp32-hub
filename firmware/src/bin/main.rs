@@ -4,7 +4,8 @@
 //! This file holds hardware code only. Everything the hub decides is in `hub-logic`, the
 //! same crate the Mac simulator runs.
 //!
-//! State: the board listens on the radio, opens its own hotspot and serves the hub's pages.
+//! State: the meshcore-rs companion runs the radio, the board opens its own hotspot and
+//! serves the hub's pages.
 //! The screen and the battery are still stubs.
 
 #![no_std]
@@ -33,8 +34,9 @@ use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
+use hub_firmware::board::HubBoard;
 use hub_firmware::sx1262::TcxoVoltage;
-use hub_firmware::{SharedHub, dns, radio, web};
+use hub_firmware::{SharedHub, dns, mesh, radio, web};
 use hub_logic::events::Area;
 use hub_logic::{Config, Hub};
 use log::info;
@@ -69,19 +71,22 @@ async fn main(spawner: Spawner) -> ! {
     });
     *HUB.lock().await = Some(hub);
 
-    info!(
-        "Hub core board firmware: radio (receive only), hotspot and pages; no screen or battery yet"
-    );
+    info!("Hub core board firmware: companion (mesh), hotspot and pages; no screen or battery yet");
     for area in Area::ALL {
         info!("  {:<7} {}", area.label(), area.explain());
     }
 
     // The RNG gives true random numbers only while an entropy source runs. Wi-Fi is not up
     // yet, so the ADC source runs while the seed is read, then gives ADC1 back.
-    let seed = {
+    let (seed, trng) = {
         let _entropy = TrngSource::new(peripherals.RNG.reborrow(), peripherals.ADC1.reborrow());
         let rng = Rng::new();
-        u64::from(rng.random()) << 32 | u64::from(rng.random())
+        let mut trng = [0u8; 32];
+        rng.read(&mut trng);
+        (
+            u64::from(rng.random()) << 32 | u64::from(rng.random()),
+            trng,
+        )
     };
     web::start(&spawner, peripherals.WIFI, seed, &HUB);
 
@@ -90,7 +95,7 @@ async fn main(spawner: Spawner) -> ! {
     // GPIO48 low: MeshCore's M2 target makes it an output and never writes it, and the
     // board's use of the pin is not known (POC-1b, PROB-2).
     #[cfg(not(feature = "board-heltec-v4"))]
-    let (pins, _hold) = (
+    let (pins, board, _hold) = (
         radio::Pins {
             spi: radio_spi(
                 peripherals.SPI2,
@@ -106,12 +111,13 @@ async fn main(spawner: Spawner) -> ! {
             tcxo: TcxoVoltage::V3_3,
             rx_patch: false,
         },
+        HubBoard,
         Output::new(peripherals.GPIO48, Level::Low, out),
     );
-    // The Heltec V4 (meshcore-rs `models/heltec/shared/src/companion.rs`). `_hold` is the
+    // The Heltec V4 (meshcore-rs `models/heltec/shared/src/companion.rs`). The board holds the
     // front end, which must be powered before the radio listens.
     #[cfg(feature = "board-heltec-v4")]
-    let (pins, _hold) = (
+    let (pins, board) = (
         radio::Pins {
             spi: radio_spi(
                 peripherals.SPI2,
@@ -129,15 +135,17 @@ async fn main(spawner: Spawner) -> ! {
             tcxo: TcxoVoltage::V1_8,
             rx_patch: true,
         },
-        hub_firmware::fem::Fem::receive(
-            peripherals.GPIO7.into(),
-            peripherals.GPIO2.into(),
-            peripherals.GPIO46.into(),
-            peripherals.GPIO5.into(),
-        )
-        .await,
+        HubBoard {
+            fem: hub_firmware::fem::Fem::receive(
+                peripherals.GPIO7.into(),
+                peripherals.GPIO2.into(),
+                peripherals.GPIO46.into(),
+                peripherals.GPIO5.into(),
+            )
+            .await,
+        },
     );
-    spawner.spawn(radio::listen(pins, &HUB).expect("task slot"));
+    mesh::start(&spawner, pins, board, peripherals.FLASH, trng);
     log_heap();
 
     let started = Instant::now();

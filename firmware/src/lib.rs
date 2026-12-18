@@ -12,11 +12,13 @@ pub mod board;
 pub mod dns;
 #[cfg(feature = "board-heltec-v4")]
 pub mod fem;
+pub mod mesh;
 pub mod radio;
 #[rustfmt::skip]
 pub mod sx1262;
+pub mod storage;
 pub mod web;
 
-/// The hub, shared by the main loop, the radio task and the web tasks. Each holds the lock
+/// The hub, shared by the main loop and the web tasks. Each holds the lock
 /// only for one call into the hub. The lock is async: interrupts stay on while a page renders.
 pub type SharedHub = Mutex<CriticalSectionRawMutex, Option<Hub>>;
