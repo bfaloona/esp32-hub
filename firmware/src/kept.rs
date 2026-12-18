@@ -12,11 +12,11 @@ use hub_logic::message_log::{
 use log::{info, warn};
 use meshcore_fw_core::storage::{SharedStore, Store};
 
-/// The log's part of the `hub` region, from `base`. The log never reaches the region's last
-/// sector: LF-9 (hotspot password) keeps its settings there.
-struct Region<'a> {
-    store: &'a mut Store<FlashStorage<'static>>,
-    base: u32,
+/// A part of the `hub` region, from `base`: the message log, or the last sector, where
+/// LF-9 (hotspot password) keeps its setting. The log never reaches that sector.
+pub(crate) struct Region<'a> {
+    pub(crate) store: &'a mut Store<FlashStorage<'static>>,
+    pub(crate) base: u32,
 }
 
 /// The `_nor` calls program the flash as it is. esp-storage's plain `write` erases and

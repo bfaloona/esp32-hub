@@ -40,8 +40,9 @@ use esp_hal::timer::timg::TimerGroup;
 use hub_firmware::board::HubBoard;
 use hub_firmware::screen::{Controller, Screen};
 use hub_firmware::sx1262::TcxoVoltage;
-use hub_firmware::{SharedHub, bridge, dns, mesh, radio, web};
+use hub_firmware::{SharedHub, bridge, dns, mesh, radio, settings, web};
 use hub_logic::events::Area;
+use hub_logic::hotspot;
 use hub_logic::{Config, Hub};
 use log::info;
 
@@ -82,17 +83,24 @@ async fn main(spawner: Spawner) -> ! {
 
     // The RNG gives true random numbers only while an entropy source runs. Wi-Fi is not up
     // yet, so the ADC source runs while the seed is read, then gives ADC1 back.
-    let (seed, trng) = {
+    let (seed, trng, fresh_password) = {
         let _entropy = TrngSource::new(peripherals.RNG.reborrow(), peripherals.ADC1.reborrow());
         let rng = Rng::new();
         let mut trng = [0u8; 32];
         rng.read(&mut trng);
+        let mut password_bytes = [0u8; 16];
+        rng.read(&mut password_bytes);
         (
             u64::from(rng.random()) << 32 | u64::from(rng.random()),
             trng,
+            hotspot::generate(password_bytes),
         )
     };
-    web::start(&spawner, peripherals.WIFI, seed, &HUB);
+    // The flash opens before the hotspot: the password, if the build has one, is kept there.
+    let opened = mesh::open_store(peripherals.FLASH);
+    let password = cfg!(feature = "hotspot-password")
+        .then(|| settings::hotspot_password(opened.as_ref(), fresh_password));
+    web::start(&spawner, peripherals.WIFI, seed, password.as_ref(), &HUB);
 
     let out = OutputConfig::default();
     // The ThinkNode M2 (research/lora-hub/POC-1b-m2-pins-and-radio-preset.md). `_hold` keeps
@@ -149,7 +157,7 @@ async fn main(spawner: Spawner) -> ! {
             .await,
         },
     );
-    let (kept, saved) = mesh::start(&spawner, pins, board, peripherals.FLASH, trng);
+    let (kept, saved) = mesh::start(&spawner, pins, board, opened, trng);
     // Before the bridge starts, so no message from the mesh comes ahead of the restored ones.
     if let Some(hub) = HUB.lock().await.as_mut() {
         hub.restore_messages(saved);
@@ -232,8 +240,13 @@ async fn main(spawner: Spawner) -> ! {
         for event in events {
             info!("[{:<6}] {}", event.area.label(), event.text);
         }
-        // After the lock is released: a frame takes about 25 ms on the bus.
+        // After the lock is released: a frame takes about 25 ms on the bus. The password goes
+        // to the screen here, never into the hub, whose lines reach the event log.
         if let Some(screen) = screen.as_mut() {
+            let lines = match &password {
+                Some(password) => hotspot::screen_with_password(lines, password),
+                None => lines,
+            };
             screen.show(lines).await;
         }
         if uptime_s >= next_heap_log {

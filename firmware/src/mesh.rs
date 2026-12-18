@@ -60,6 +60,20 @@ impl Platform for HubPlatform {
     fn usb_write(&mut self, _frame: &[u8]) {}
 }
 
+/// The companion's store and the `hub` region (offset, length), opened before the hotspot so
+/// that LF-9 (hotspot password) can read its setting first.
+pub type OpenStore = (SharedStore<FlashStorage<'static>>, Option<(u32, u32)>);
+
+/// Open the flash store. `None` without a `meshcore` partition: the mesh then runs without
+/// flash, as before.
+pub fn open_store(flash: FLASH<'static>) -> Option<OpenStore> {
+    let opened = storage::open(FlashStorage::new(flash));
+    if opened.is_none() {
+        warn!("[radio ] no meshcore partition: flash the partition table (espflash.toml)");
+    }
+    opened.map(|(store, hub_region)| (Rc::new(RefCell::new(store)), hub_region))
+}
+
 /// Start the companion. The radio starts inside it, so its band guard runs there too.
 /// Gives the message log and the messages kept before this start, read before the companion
 /// runs.
@@ -67,7 +81,7 @@ pub fn start(
     spawner: &Spawner,
     pins: Pins<'static>,
     board: HubBoard,
-    flash: FLASH<'static>,
+    opened: Option<OpenStore>,
     trng: [u8; 32],
 ) -> (Option<Kept>, Vec<SavedMessage>) {
     let params = us_params();
@@ -90,9 +104,8 @@ pub fn start(
     if !pins.rx_patch {
         radio = radio.without_rx_patch();
     }
-    let (store, kept) = match storage::open(FlashStorage::new(flash)) {
+    let (store, kept) = match opened {
         Some((store, hub_region)) => {
-            let store = Rc::new(RefCell::new(store));
             let kept = match hub_region {
                 Some(region) => Kept::open(store.clone(), region),
                 None => {
@@ -105,10 +118,7 @@ pub fn start(
             };
             (Some(store), kept)
         }
-        None => {
-            warn!("[radio ] no meshcore partition: flash the partition table (espflash.toml)");
-            (None, (None, Vec::new()))
-        }
+        None => (None, (None, Vec::new())),
     };
     spawner.spawn(companion_task(*spawner, radio, store, trng, board).expect("task slot"));
     kept

@@ -20,6 +20,9 @@ path = "./src/bin/main.rs"
 teaching = []
 # Build for a Heltec V4 (pins, 1.8 V TCXO, front-end module) in place of the ThinkNode M2.
 board-heltec-v4 = []
+# A WPA2 password on the hotspot, made at first start, kept in flash and shown on the screen
+# and the serial log (LF-9). Off: the network is open.
+hotspot-password = []
 
 [dependencies]
 hub-logic = { path = "../crates/hub-logic" }

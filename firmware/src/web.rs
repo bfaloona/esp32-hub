@@ -1,4 +1,4 @@
-//! The hotspot: an open Wi-Fi network of the board's own, addresses for phones (DHCP), and
+//! The hotspot: a Wi-Fi network of the board's own (open, or WPA2 with LF-9's password), addresses for phones (DHCP), and
 //! the hub's pages over HTTP on port 80.
 //!
 //! Built on the esp-radio access point example at tag `esp-radio-v1.0.0-beta.1`
@@ -18,9 +18,12 @@ use embassy_time::{Duration, Timer, with_timeout};
 use embedded_io_async::Write;
 use esp_hal::peripherals::WIFI;
 use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
-use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController};
+use esp_radio::wifi::{
+    AuthenticationMethodConfig, Config, ControllerConfig, Interface, WifiController,
+};
 use heapless::LinearMap;
 use hub_logic::Request;
+use hub_logic::hotspot::HotspotPassword;
 use hub_logic::http::{HeadError, MAX_BODY_BYTES, MAX_HEAD_BYTES, parse_head, response_head};
 use hub_logic::send_rules::PhoneKey;
 
@@ -28,7 +31,8 @@ use crate::SharedHub;
 use log::{info, warn};
 use static_cell::StaticCell;
 
-/// The network name. Open, no password (PD-8 in docs/two-board-hub/two-board-hub-roadmap.md keeps that the default).
+/// The network name. Open unless the build has the `hotspot-password` feature (LF-9); PD-8
+/// (hotspot password) in docs/two-board-hub/two-board-hub-roadmap.md keeps open the default.
 const SSID: &str = "esp32-hub";
 /// The hub's address on its own network: web server, DHCP server and DNS server.
 pub(crate) const ADDRESS: Ipv4Addr = hub_logic::pages::HOTSPOT_ADDRESS;
@@ -49,17 +53,41 @@ pub static LEASES: Mutex<
     RefCell<LinearMap<Ipv4Addr, [u8; 6], MAX_LEASES>>,
 > = Mutex::new(RefCell::new(LinearMap::new()));
 
-/// Open the hotspot and start the network, DHCP and web tasks.
-pub fn start(spawner: &Spawner, wifi: WIFI<'static>, seed: u64, hub: &'static SharedHub) {
+/// Open the hotspot, with WPA2 Personal when there is a password, and start the network,
+/// DHCP and web tasks.
+pub fn start(
+    spawner: &Spawner,
+    wifi: WIFI<'static>,
+    seed: u64,
+    password: Option<&HotspotPassword>,
+    hub: &'static SharedHub,
+) {
+    let authentication = match password {
+        Some(password) => AuthenticationMethodConfig::Wpa2Personal(
+            password.reveal().try_into().expect("13 characters fit"),
+        ),
+        None => AuthenticationMethodConfig::Open,
+    };
     let config = Config::AccessPoint(
-        AccessPointConfig::default().with_ssid(SSID.try_into().expect("SSID fits")),
+        AccessPointConfig::default()
+            .with_ssid(SSID.try_into().expect("SSID fits"))
+            .with_authentication(authentication),
     );
     let controller = WifiController::new(
         wifi,
         ControllerConfig::default().with_initial_config(config),
     )
     .expect("Wi-Fi starts");
-    info!("[web   ] hotspot \"{SSID}\" open; pages at http://{ADDRESS}/");
+    let security = if password.is_some() {
+        "with a password (WPA2)"
+    } else {
+        "open"
+    };
+    info!("[web   ] hotspot \"{SSID}\" {security}; pages at http://{ADDRESS}/");
+    if let Some(password) = password {
+        // The one place the password is written out, besides the screen.
+        info!("[web   ] hotspot password: {}", password.reveal());
+    }
 
     let net = embassy_net::Config::ipv4_static(StaticConfigV4 {
         address: Ipv4Cidr::new(ADDRESS, 24),

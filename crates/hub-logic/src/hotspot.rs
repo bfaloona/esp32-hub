@@ -177,7 +177,10 @@ mod tests {
         }
 
         fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Failed> {
-            assert!(offset % 4 == 0 && data.len() % 4 == 0, "4-byte words");
+            assert!(
+                offset.is_multiple_of(4) && data.len().is_multiple_of(4),
+                "4-byte words"
+            );
             self.writes += 1;
             for (i, &byte) in data.iter().enumerate() {
                 let byte = if self.writes_garbled { 0x00 } else { byte };
