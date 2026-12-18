@@ -1,11 +1,13 @@
 //! The message store: the latest public channel messages and the nodes heard.
-//! Everything is in memory. A restart clears it.
+//! The store is in memory. The firmware also saves each kept message to flash
+//! ([`crate::message_log`]) and restores them at start; nodes are not saved.
 
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::heard::{MessageHeard, NodeHeard, NodeKind};
+use crate::message_log::SavedMessage;
 
 pub const MAX_MESSAGES: usize = 50;
 pub const MAX_NODES: usize = 32;
@@ -16,8 +18,9 @@ pub struct Message {
     pub text: String,
     /// Unix time from the sender's clock. Not verified.
     pub sent_unix: u32,
-    /// The hub's uptime when it heard the message.
-    pub heard_uptime_s: u32,
+    /// The hub's uptime when it heard the message; `None` for a message restored from
+    /// flash, heard before this start.
+    pub heard_uptime_s: Option<u32>,
     pub hops: u8,
 }
 
@@ -58,7 +61,29 @@ impl Store {
         added
     }
 
+    /// Put back a message saved before a restart. It is not unread: nobody can tell
+    /// whether it was read before.
+    pub fn restore(&mut self, saved: SavedMessage) -> bool {
+        self.push(Message {
+            sender: saved.sender,
+            text: saved.text,
+            sent_unix: saved.sent_unix,
+            heard_uptime_s: None,
+            hops: saved.hops,
+        })
+    }
+
     fn insert(&mut self, message: MessageHeard, hops: u8, uptime_s: u32) -> bool {
+        self.push(Message {
+            sender: message.sender,
+            text: message.text,
+            sent_unix: message.sent_unix,
+            heard_uptime_s: Some(uptime_s),
+            hops,
+        })
+    }
+
+    fn push(&mut self, message: Message) -> bool {
         let duplicate = self.messages.iter().any(|m| {
             m.sent_unix == message.sent_unix && m.sender == message.sender && m.text == message.text
         });
@@ -68,13 +93,7 @@ impl Store {
         if self.messages.len() == MAX_MESSAGES {
             self.messages.pop_front();
         }
-        self.messages.push_back(Message {
-            sender: message.sender,
-            text: message.text,
-            sent_unix: message.sent_unix,
-            heard_uptime_s: uptime_s,
-            hops,
-        });
+        self.messages.push_back(message);
         true
     }
 
@@ -197,6 +216,43 @@ mod tests {
         let mut store = overfull_store();
         store.mark_read();
         assert_eq!(store.unread(), 0);
+    }
+
+    fn saved(n: u32) -> SavedMessage {
+        SavedMessage {
+            sender: "Wren".into(),
+            text: format!("message {n}"),
+            sent_unix: n,
+            hops: 1,
+        }
+    }
+
+    #[test]
+    fn a_restored_message_is_not_unread() {
+        let mut store = Store::default();
+        assert!(store.restore(saved(1)));
+        assert_eq!((store.message_count(), store.unread()), (1, 0));
+        assert_eq!(store.messages().next().unwrap().heard_uptime_s, None);
+    }
+
+    #[test]
+    fn a_copy_of_a_restored_message_is_skipped() {
+        let mut store = Store::default();
+        store.restore(saved(1));
+        assert!(!store.add_message(text(1), 2, 30));
+        assert_eq!(store.message_count(), 1);
+    }
+
+    #[test]
+    fn message_51_pushes_out_message_1_after_a_restore() {
+        let mut store = Store::default();
+        for n in 1..=MAX_MESSAGES as u32 {
+            store.restore(saved(n));
+        }
+        assert!(store.add_message(text(100), 0, 5));
+        assert_eq!(store.message_count(), MAX_MESSAGES);
+        assert_eq!(store.messages().last().unwrap().text, "message 2");
+        assert_eq!(store.messages().next().unwrap().text, "message 100");
     }
 
     #[test]

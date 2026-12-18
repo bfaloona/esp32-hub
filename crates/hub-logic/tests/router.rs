@@ -1,6 +1,7 @@
 //! Asks the router for every page and checks the status code and a known heading.
 
 use hub_logic::clock::EARLIEST_UNIX;
+use hub_logic::message_log::SavedMessage;
 use hub_logic::send_rules::PhoneKey;
 use hub_logic::{Config, Hub, Method, Request, Response};
 use rstest::rstest;
@@ -176,4 +177,82 @@ fn the_first_phone_time_sets_the_clock() {
     let t = EARLIEST_UNIX + 86_400;
     post(&mut hub, &format!("name=Robin&text=hi&t={t}"), PHONE_A, 100);
     assert_eq!(hub.take_outgoing().unwrap().sent_unix, t);
+}
+
+fn saved(sender: &str, text: &str, sent_unix: u32) -> SavedMessage {
+    SavedMessage {
+        sender: sender.into(),
+        text: text.into(),
+        sent_unix,
+        hops: 2,
+    }
+}
+
+fn event_texts(hub: &mut Hub) -> Vec<String> {
+    hub.take_new_events().into_iter().map(|e| e.text).collect()
+}
+
+#[test]
+fn restore_logs_one_line_and_queues_nothing() {
+    let mut hub = ready_hub();
+    event_texts(&mut hub);
+    hub.restore_messages(vec![
+        saved("Robin", "first", EARLIEST_UNIX),
+        saved("TrailHub", "second", EARLIEST_UNIX + 1),
+    ]);
+    let events = event_texts(&mut hub);
+    let store_lines: Vec<_> = events.iter().filter(|e| e.contains("message")).collect();
+    assert_eq!(store_lines, ["restored 2 messages from flash"]);
+    assert!(hub.take_unsaved().is_empty());
+}
+
+#[test]
+fn a_kept_message_is_queued_once() {
+    let mut hub = ready_hub();
+    hub.on_channel_message(1, EARLIEST_UNIX, b"Robin: hello");
+    hub.on_channel_message(3, EARLIEST_UNIX, b"Robin: hello");
+    assert_eq!(
+        hub.take_unsaved(),
+        [SavedMessage {
+            sender: "Robin".into(),
+            text: "hello".into(),
+            sent_unix: EARLIEST_UNIX,
+            hops: 1,
+        }]
+    );
+    assert!(hub.take_unsaved().is_empty());
+}
+
+#[test]
+fn an_own_post_is_queued() {
+    let mut hub = ready_hub();
+    post(&mut hub, "name=Robin&text=hi", PHONE_A, 100);
+    let out = hub.take_outgoing().unwrap();
+    hub.on_post_result(out.id, true);
+    let unsaved = hub.take_unsaved();
+    assert_eq!(unsaved.len(), 1);
+    assert_eq!(
+        (unsaved[0].sender.as_str(), unsaved[0].text.as_str()),
+        ("Hub", "Robin: hi")
+    );
+}
+
+#[test]
+fn a_copy_of_a_restored_message_is_not_kept_again() {
+    let mut hub = ready_hub();
+    hub.restore_messages(vec![saved("Robin", "hello", EARLIEST_UNIX)]);
+    hub.on_channel_message(2, EARLIEST_UNIX, b"Robin: hello");
+    assert!(hub.take_unsaved().is_empty());
+    let page = hub.handle(&Request::get("/messages")).body;
+    assert_eq!(page.matches("hello").count(), 1);
+}
+
+#[test]
+fn a_restored_message_shows_heard_before_the_restart() {
+    let mut hub = ready_hub();
+    hub.tick(600);
+    hub.restore_messages(vec![saved("Robin", "hello", EARLIEST_UNIX)]);
+    let page = hub.handle(&Request::get("/messages")).body;
+    assert!(page.contains("heard before the restart"), "{page}");
+    assert!(!page.contains(" ago"), "{page}");
 }

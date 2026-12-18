@@ -30,6 +30,7 @@ use board::{Board, Part};
 use clock::WallClock;
 use events::{Area, Event, EventLog};
 use heard::{Heard, MessageHeard};
+use message_log::SavedMessage;
 pub use pages::{Method, Request, Response};
 use send_rules::{HUB_NODE_NAME, PhoneKey, Post, RateLimit, Refusal};
 use store::Store;
@@ -86,6 +87,8 @@ pub struct Hub {
     next_post_id: u32,
     /// True when channel messages come from the companion, so heard packets carry none.
     companion_messages: bool,
+    /// Kept messages not yet handed to the firmware for saving to flash.
+    unsaved: VecDeque<SavedMessage>,
 }
 
 impl Hub {
@@ -106,6 +109,7 @@ impl Hub {
             sending: VecDeque::new(),
             next_post_id: 0,
             companion_messages: false,
+            unsaved: VecDeque::new(),
         }
     }
 
@@ -243,7 +247,10 @@ impl Hub {
         // repeater's copy matches and is skipped.
         let plain = format!("{HUB_NODE_NAME}: {}", post.text);
         let message = MessageHeard::from_plain(post.sent_unix, plain.as_bytes());
-        self.store.add_own_message(message, self.uptime_s);
+        let saved = to_saved(&message, 0);
+        if self.store.add_own_message(message, self.uptime_s) {
+            self.queue_save(saved);
+        }
         let stored = self.store.message_count();
         self.log(
             Area::Store,
@@ -262,6 +269,7 @@ impl Hub {
     /// Store a channel message and log whether it was new or a copy.
     fn store_message(&mut self, message: MessageHeard, hops: u8, from_companion: bool) {
         let sender = clip(&message.sender, 24);
+        let saved = to_saved(&message, hops);
         if !self.store.add_message(message, hops, self.uptime_s) {
             self.log(
                 Area::Store,
@@ -271,6 +279,7 @@ impl Hub {
             );
             return;
         }
+        self.queue_save(saved);
         let detail = if from_companion {
             "from the companion".into()
         } else {
@@ -282,6 +291,30 @@ impl Hub {
             Area::Store,
             format!("kept message from {sender} ({detail})"),
         );
+    }
+
+    /// Put back the messages saved to flash before this start, oldest first. They are not
+    /// unread and are not saved again.
+    pub fn restore_messages(&mut self, saved: Vec<SavedMessage>) {
+        let count = saved.len();
+        for message in saved {
+            self.store.restore(message);
+        }
+        self.log(Area::Store, format!("restored {count} messages from flash"));
+        self.log_screen_change();
+    }
+
+    /// Messages kept since the last call, oldest first, for the firmware to save to flash.
+    pub fn take_unsaved(&mut self) -> Vec<SavedMessage> {
+        self.unsaved.drain(..).collect()
+    }
+
+    /// The simulator never takes the queue, so it keeps only what the store holds.
+    fn queue_save(&mut self, message: SavedMessage) {
+        if self.unsaved.len() == store::MAX_MESSAGES {
+            self.unsaved.pop_front();
+        }
+        self.unsaved.push_back(message);
     }
 
     /// With this on, heard packets still count and name nodes, but their channel text is
@@ -375,6 +408,15 @@ impl Hub {
 }
 
 /// Shorten text from the mesh for a log line.
+fn to_saved(message: &MessageHeard, hops: u8) -> SavedMessage {
+    SavedMessage {
+        sender: message.sender.clone(),
+        text: message.text.clone(),
+        sent_unix: message.sent_unix,
+        hops,
+    }
+}
+
 fn clip(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }

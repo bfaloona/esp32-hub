@@ -249,6 +249,15 @@ fn ago(now_s: u32, then_s: u32) -> String {
     }
 }
 
+/// How long ago a message was heard. A message restored from flash has no honest age:
+/// uptime restarted, and the sender's clock is not verified.
+fn heard_ago(now_s: u32, heard_s: Option<u32>) -> String {
+    match heard_s {
+        Some(then_s) => ago(now_s, then_s),
+        None => "heard before the restart".to_string(),
+    }
+}
+
 fn duration(seconds: u32) -> String {
     match seconds {
         0..=59 => format!("{seconds} s"),
@@ -429,7 +438,7 @@ fn messages(hub: &mut Hub) -> String {
             let _ = writeln!(
                 out,
                 "</p><span>{} · {}</span></li>",
-                ago(hub.uptime_s, message.heard_uptime_s),
+                heard_ago(hub.uptime_s, message.heard_uptime_s),
                 hops(message.hops),
             );
         }
@@ -629,7 +638,7 @@ fn battery_text(hub: &Hub) -> String {
 
 fn last_message_text(hub: &Hub) -> String {
     match hub.store.messages().next() {
-        Some(message) => ago(hub.uptime_s, message.heard_uptime_s),
+        Some(message) => heard_ago(hub.uptime_s, message.heard_uptime_s),
         None => "none yet".to_string(),
     }
 }
