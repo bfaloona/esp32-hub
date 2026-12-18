@@ -19,7 +19,8 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The core board firmware runs meshcore-rs's companion loop as its mesh side. It transmits only on 902 to 928 MHz: the radio driver refuses any other frequency.
 - The core board firmware has its own partition table (`firmware/partitions.csv`) with flash regions for the companion's settings and contacts.
 - The core board firmware keeps the messages it shows in flash, so `/messages` still lists them after a restart or a power loss. A message from before the restart shows "heard before the restart" in place of its age. Not yet tried on a board.
-- The core board's small screen shows the hub's mode, message count, node count and battery level. The Heltec V4 build reads its battery; the M2 build shows `Batt --`. Seen on the Heltec V4 in its log only; nobody has looked at the screen yet.
+- The core board's small screen shows the hub's mode, message count, node count and battery level. The Heltec V4 build reads its battery; the M2 build shows `Batt --`. Seen on the Heltec V4.
+- A core board firmware built with `--features hotspot-password` puts a password on the `esp32-hub` hotspot (WPA2). The board makes the password at its first start, keeps it in flash, and shows it on its screen and its serial log. Erasing its flash sector makes a new one. Without the feature the hotspot stays open.
 
 ### Changed
 
@@ -36,6 +37,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 
 ### Fixed
 
+- The core board firmware no longer runs out of memory when it hears new nodes. The mesh companion added each one to a contact list the hub never reads, and growing that list needed one block of memory larger than any the board had free.
 - Names, message text and log lines from the mesh no longer carry control characters, direction overrides or isolates. The hub shows U+FFFD in their place. Before, a name could show the rest of its line backward on `/debug`, or break out of the markup around it.
 - `scripts/release.sh` stops on any argument other than `--check`. Before, a mistyped `--check` made a real release.
 - The hub keeps at most 32 bytes of a name and 160 bytes of message text from the radio. Before, a stranger on the mesh could fill more memory than the firmware has.
