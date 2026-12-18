@@ -127,9 +127,15 @@ impl Hub {
         self.battery_percent = percent;
     }
 
-    /// Take a battery reading from the board, and log it when its level changed.
+    /// Take a battery reading from the board, and log it when its level changed. A one-point
+    /// move keeps the old level: ADC noise is about 1% on the curve, and each change of level
+    /// costs a power and a screen event.
     pub fn set_battery(&mut self, reading: &battery::Reading) {
-        if self.battery_logged && self.battery_percent == reading.percent {
+        let same = match (self.battery_percent, reading.percent) {
+            (Some(old), Some(new)) => old.abs_diff(new) < 2,
+            (old, new) => old == new,
+        };
+        if self.battery_logged && same {
             return;
         }
         self.battery_logged = true;
@@ -495,6 +501,28 @@ mod tests {
         assert_eq!(power.len(), 1);
         assert_eq!(power[0].text, "battery 3800 mV (min 3800, max 3800), 60%");
         assert!(hub.screen_lines()[3].starts_with("Batt 60%"));
+    }
+
+    #[test]
+    fn a_one_point_wobble_keeps_the_level_and_logs_nothing() {
+        let mut hub = test_hub();
+        hub.set_battery(&battery::Reading::from_samples(&[3800; 8]));
+        hub.take_new_events();
+        // 3809 mV is 61%, one point above the 60% of 3800 mV.
+        hub.set_battery(&battery::Reading::from_samples(&[3809; 8]));
+        assert!(hub.take_new_events().iter().all(|e| e.area != Area::Power));
+        assert!(hub.screen_lines()[3].starts_with("Batt 60%"));
+    }
+
+    #[test]
+    fn a_two_point_change_is_logged() {
+        let mut hub = test_hub();
+        hub.set_battery(&battery::Reading::from_samples(&[3800; 8]));
+        hub.take_new_events();
+        // 3818 mV is 62%.
+        hub.set_battery(&battery::Reading::from_samples(&[3818; 8]));
+        assert!(hub.take_new_events().iter().any(|e| e.area == Area::Power));
+        assert!(hub.screen_lines()[3].starts_with("Batt 62%"));
     }
 
     #[test]
