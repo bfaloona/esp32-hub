@@ -43,7 +43,7 @@ flowchart TB
     phones["Phones, in a browser"]
 
     subgraph core["Core board"]
-        lora["SX1262 LoRa radio<br/>BUILT: receive only"]
+        lora["SX1262 LoRa radio<br/>BUILT: receive and send<br/>(send not yet run on a board)"]
         s3["ESP32-S3 processor<br/>(Elecrow ThinkNode M2)<br/>runs the firmware<br/>BUILT: runs on the M2"]
         wifi["Wi-Fi hotspot<br/>BUILT: open network"]
         oled["1.3 inch OLED<br/>STUB"]:::stub
@@ -54,7 +54,7 @@ flowchart TB
         p4["7 inch touchscreen, ESP32-P4<br/>apps, large content<br/>POC-2: test firmware exists"]:::planned
     end
 
-    mesh -- "LoRa, receive only" --> lora
+    mesh <-- "LoRa" --> lora
     lora --> s3
     batt --> s3
     s3 --> oled
@@ -69,7 +69,7 @@ flowchart TB
 | Part | State | Note |
 |---|---|---|
 | Processor | BUILT | The firmware runs on the ESP32-S3 of the ThinkNode M2. |
-| LoRa radio | BUILT | `firmware/src/radio.rs`, with the SX1262 driver from meshcore-rs in `firmware/src/sx1262.rs`. The hub only receives; the driver has no transmit function. This driver has not run on the M2 yet; the driver before it, from oxymesh, did. |
+| LoRa radio | BUILT | `firmware/src/mesh.rs` runs meshcore-rs's companion as the mesh side, on the SX1262 driver from meshcore-rs in `firmware/src/sx1262.rs`. The driver sends and receives, and refuses any frequency outside 902 to 928 MHz. Sending is built and tested on the Mac, not yet on a board. This driver has not run on the M2 yet; the driver before it, from oxymesh, did. |
 | Wi-Fi hotspot | BUILT, with a captive portal | `firmware/src/web.rs`: an open network, DHCP that names the hub as the DNS server, and the pages on port 80. `firmware/src/dns.rs` answers every name with 192.168.4.1. The phones' check addresses and any other host name get a redirect to the start page, `/` (`crates/hub-logic/src/pages.rs`). |
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
@@ -106,7 +106,7 @@ flowchart TB
 
     subgraph fw["firmware"]
         mainloop["main loop<br/>BUILT"]
-        radio["radio::listen<br/>BUILT"]
+        radio["bridge::run<br/>(companion frames)<br/>BUILT"]
         web["web::serve<br/>BUILT"]
         screen["draw_screen<br/>STUB"]:::stub
         battery["battery_percent<br/>STUB"]:::stub
@@ -131,7 +131,7 @@ flowchart TB
 
 | Input or output | `Hub` method | Simulator | Firmware |
 |---|---|---|---|
-| A LoRa packet arrives | `on_packet(bytes)`, or `on_heard(size, hops, heard)` after another parser | Scripted fake packets on a timer (`traffic.rs`), or live packets from a stock node | `radio::listen`, read by `hub_meshcore_rs::heard`, then `on_heard` |
+| A LoRa packet arrives | `on_packet(bytes)`, or `on_heard(size, hops, heard)` after another parser | Scripted fake packets on a timer (`traffic.rs`), or live packets from a stock node | the companion's raw packet push in `bridge::run`, read by `hub_meshcore_rs::heard`, then `on_heard` |
 | Time passes | `tick(uptime_s)` | The Mac clock, one time each second | Embassy timer, one time each second |
 | A phone asks for a page | `handle(request)` returns a response | `tiny_http` server on localhost | `web::serve`, with `hub_logic::http::parse_head` |
 | The battery level | `set_battery_percent(percent)` | A fixed fake value, 87 | `battery_percent` (STUB) |
@@ -171,7 +171,7 @@ The simulator runs this path with fake packets, or with live packets from a stoc
 ```mermaid
 sequenceDiagram
     participant N as MeshCore node
-    participant R as Radio input<br/>(traffic in the simulator,<br/>radio::listen on the board)
+    participant R as Radio input<br/>(traffic in the simulator,<br/>the companion on the board)
     participant H as Hub
     participant M as meshcore
     participant S as store
