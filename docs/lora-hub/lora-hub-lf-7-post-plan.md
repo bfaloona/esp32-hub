@@ -77,7 +77,7 @@
 - [x] Task 10: Companion frames
 - [x] Task 11: The bridge task and the phone key
 - [x] Task 12: Posting in the simulator
-- [ ] Task 13: Desk checks, band proof in source, reviews and docs
+- [x] Task 13: Desk checks, band proof in source, reviews and docs
 - [ ] Task 14: Heltec V4 board proof (needs the owner)
 - [ ] Task 15: M2 board proof (needs the owner; blocked on the M2's USB port)
 

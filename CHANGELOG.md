@@ -13,8 +13,11 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The simulator accepts `--node HOST` and shows live packets from a stock MeshCore Wi-Fi companion node in place of the fake traffic.
 - `just ci` checks that the fuzz target builds. It needs nightly Rust, and skips the check without it.
 - A test that runs for 60 seconds fails, and a CI run stops after 30 minutes.
-- The core board firmware runs on the ThinkNode M2: it listens on the radio (receive only), opens an open hotspot named `esp32-hub`, and serves the hub's pages at http://192.168.4.1/.
+- The core board firmware runs on the ThinkNode M2: with the earlier oxymesh radio driver it listened on the radio, opens an open hotspot named `esp32-hub`, and serves the hub's pages at http://192.168.4.1/.
 - `crates/hub-meshcore-rs` reads packets on the board with the `meshcore` crate of [meshcore-rs](https://github.com/bfaloona/meshcore-rs). Its tests hold it to the same results as the hub's own parser.
+- A phone can post to the mesh from `/post`. The post goes out on the Public channel as `Hub: name: message`. Each phone may post once every 30 seconds, and the hub ten times in 10 minutes. The simulator prints each post it would send. Not yet tried on a board.
+- The core board firmware runs meshcore-rs's companion loop as its mesh side. It transmits only on 902 to 928 MHz: the radio driver refuses any other frequency.
+- The core board firmware has its own partition table (`firmware/partitions.csv`) with flash regions for the companion's settings and contacts.
 
 ### Changed
 
