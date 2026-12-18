@@ -84,12 +84,10 @@ impl DrawTarget for Frame {
         I: IntoIterator<Item = Pixel<BinaryColor>>,
     {
         for Pixel(point, color) in pixels {
-            let (Ok(x), Ok(y)) = (usize::try_from(point.x), usize::try_from(point.y)) else {
-                continue;
-            };
-            if x >= WIDTH || y >= PAGES * 8 {
+            if !self.bounding_box().contains(point) {
                 continue;
             }
+            let (x, y) = (point.x as usize, point.y as usize);
             let byte = &mut self.0[y / 8 * WIDTH + x];
             let bit = 1 << (y % 8);
             if color.is_on() {
@@ -138,18 +136,18 @@ impl Screen {
 
     /// Show the lines, one per 16 pixel rows. An empty list turns the panel off.
     /// Does nothing when the lines are already shown.
-    pub async fn show(&mut self, lines: &[String]) {
-        if self.shown.as_deref() == Some(lines) {
+    pub async fn show(&mut self, lines: Vec<String>) {
+        if self.shown.as_ref() == Some(&lines) {
             return;
         }
         let result = if lines.is_empty() {
             self.commands(&[DISPLAY_OFF]).await
         } else {
-            self.draw(lines).await
+            self.draw(&lines).await
         };
         match result {
             Ok(()) => {
-                self.shown = Some(lines.to_vec());
+                self.shown = Some(lines);
                 self.failing = false;
             }
             Err(error) => {

@@ -74,6 +74,8 @@ pub struct Hub {
     board: Board,
     /// `None` until something measures the battery.
     battery_percent: Option<u8>,
+    /// A reading from the board was logged, so later ones log only a change of level.
+    battery_logged: bool,
     /// The small-screen lines as last logged, to log only changes.
     logged_screen: Vec<String>,
     /// The last page path that was logged, so a page that reloads itself logs one line.
@@ -101,6 +103,7 @@ impl Hub {
             store: Store::default(),
             board: Board::default(),
             battery_percent: None,
+            battery_logged: false,
             logged_screen: Vec::new(),
             last_logged_path: String::new(),
             mesh_ready: false,
@@ -122,6 +125,28 @@ impl Hub {
 
     pub fn set_battery_percent(&mut self, percent: Option<u8>) {
         self.battery_percent = percent;
+    }
+
+    /// Take a battery reading from the board, and log it when its level changed.
+    pub fn set_battery(&mut self, reading: &battery::Reading) {
+        if self.battery_logged && self.battery_percent == reading.percent {
+            return;
+        }
+        self.battery_logged = true;
+        self.battery_percent = reading.percent;
+        let battery::Reading {
+            mean_mv,
+            min_mv,
+            max_mv,
+            percent,
+        } = *reading;
+        let text = match percent {
+            Some(percent) => {
+                format!("battery {mean_mv} mV (min {min_mv}, max {max_mv}), {percent}%")
+            }
+            None => format!("no battery: {mean_mv} mV (min {min_mv}, max {max_mv})"),
+        };
+        self.log(Area::Power, text);
     }
 
     pub fn board(&self) -> &Board {
@@ -457,6 +482,32 @@ mod tests {
             &[],
         ));
         hub
+    }
+
+    #[test]
+    fn a_battery_change_is_logged_once_with_its_millivolts() {
+        let mut hub = test_hub();
+        let reading = battery::Reading::from_samples(&[3800; 8]);
+        hub.set_battery(&reading);
+        hub.set_battery(&reading);
+        let events = hub.take_new_events();
+        let power: Vec<_> = events.iter().filter(|e| e.area == Area::Power).collect();
+        assert_eq!(power.len(), 1);
+        assert_eq!(power[0].text, "battery 3800 mV (min 3800, max 3800), 60%");
+        assert!(hub.screen_lines()[3].starts_with("Batt 60%"));
+    }
+
+    #[test]
+    fn no_battery_is_logged_with_its_millivolts() {
+        let mut hub = test_hub();
+        hub.set_battery(&battery::Reading::from_samples(&[1000, 2800]));
+        let events = hub.take_new_events();
+        assert!(
+            events
+                .iter()
+                .any(|e| e.text == "no battery: 1900 mV (min 1000, max 2800)")
+        );
+        assert_eq!(hub.screen_lines()[3], "Batt --");
     }
 
     #[test]

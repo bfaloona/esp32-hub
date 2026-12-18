@@ -19,6 +19,8 @@
 
 extern crate alloc;
 
+use alloc::vec::Vec;
+
 use core::sync::atomic::Ordering;
 
 use embassy_executor::Spawner;
@@ -47,10 +49,6 @@ use log::info;
 esp_bootloader_esp_idf::esp_app_desc!();
 
 static HUB: SharedHub = SharedHub::new(None);
-
-/// A cell changes slowly; this keeps the screen current with about 1 ms of ADC work a minute.
-#[cfg(feature = "board-heltec-v4")]
-const BATTERY_READ_S: u32 = 30;
 
 #[allow(
     clippy::large_stack_frames,
@@ -198,37 +196,35 @@ async fn main(spawner: Spawner) -> ! {
     let mut screen = Screen::start(i2c.into_async(), controller).await;
     // ADC1 is free again: the seed above gave it back.
     #[cfg(feature = "board-heltec-v4")]
-    let mut battery = hub_firmware::battery::Battery::new(
-        peripherals.ADC1,
-        peripherals.GPIO1,
-        peripherals.GPIO37,
+    spawner.spawn(
+        hub_firmware::battery::run(
+            &HUB,
+            hub_firmware::battery::Battery::new(
+                peripherals.ADC1,
+                peripherals.GPIO1,
+                peripherals.GPIO37,
+            ),
+        )
+        .expect("task slot"),
     );
     log_heap();
 
     let started = Instant::now();
     let mut next_heap_log = 60;
-    #[cfg(feature = "board-heltec-v4")]
-    let mut next_battery_read = 0;
-    #[cfg(feature = "board-heltec-v4")]
-    let mut battery_percent = None;
-    // The M2 does not read its battery (src/battery.rs).
-    #[cfg(not(feature = "board-heltec-v4"))]
-    let battery_percent = None;
     loop {
         let uptime_s = started.elapsed().as_secs() as u32;
-        #[cfg(feature = "board-heltec-v4")]
-        if uptime_s >= next_battery_read {
-            battery_percent = battery.read_level().await;
-            next_battery_read = uptime_s + BATTERY_READ_S;
-        }
         let (lines, events) = HUB
             .lock()
             .await
             .as_mut()
             .map(|hub| {
-                hub.set_battery_percent(battery_percent);
                 hub.tick(uptime_s);
-                (hub.screen_lines(), hub.take_new_events())
+                let lines = if screen.is_some() {
+                    hub.screen_lines()
+                } else {
+                    Vec::new()
+                };
+                (lines, hub.take_new_events())
             })
             .unwrap_or_default();
 
@@ -238,7 +234,7 @@ async fn main(spawner: Spawner) -> ! {
         }
         // After the lock is released: a frame takes about 25 ms on the bus.
         if let Some(screen) = screen.as_mut() {
-            screen.show(&lines).await;
+            screen.show(lines).await;
         }
         if uptime_s >= next_heap_log {
             log_heap();
