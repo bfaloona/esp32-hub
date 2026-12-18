@@ -211,12 +211,11 @@ fn decode_payload(slot: &[u8; SLOT]) -> Option<SavedMessage> {
 }
 
 /// CRC-32 (IEEE 802.3, the zip and Ethernet checksum).
-#[cfg(test)]
-fn crc32(data: &[u8]) -> u32 {
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     crc32_parts(data, &[])
 }
 
-pub(crate) fn crc32_parts(first: &[u8], second: &[u8]) -> u32 {
+fn crc32_parts(first: &[u8], second: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &byte in first.iter().chain(second) {
         crc ^= u32::from(byte);

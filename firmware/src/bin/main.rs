@@ -40,7 +40,7 @@ use esp_hal::timer::timg::TimerGroup;
 use hub_firmware::board::HubBoard;
 use hub_firmware::screen::{Controller, Screen};
 use hub_firmware::sx1262::TcxoVoltage;
-use hub_firmware::{SharedHub, bridge, dns, mesh, radio, settings, web};
+use hub_firmware::{SharedHub, bridge, dns, kept, mesh, radio, storage, web};
 use hub_logic::events::Area;
 use hub_logic::hotspot;
 use hub_logic::{Config, Hub};
@@ -97,9 +97,9 @@ async fn main(spawner: Spawner) -> ! {
         )
     };
     // The flash opens before the hotspot: the password, if the build has one, is kept there.
-    let opened = mesh::open_store(peripherals.FLASH);
+    let opened = storage::open_shared(peripherals.FLASH);
     let password = cfg!(feature = "hotspot-password")
-        .then(|| settings::hotspot_password(opened.as_ref(), fresh_password));
+        .then(|| kept::hotspot_password(opened.as_ref(), fresh_password));
     web::start(&spawner, peripherals.WIFI, seed, password.as_ref(), &HUB);
 
     let out = OutputConfig::default();

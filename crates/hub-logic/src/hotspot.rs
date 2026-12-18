@@ -7,17 +7,18 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::message_log::{Flash, crc32_parts};
+use crate::message_log::{Flash, WRITE_BYTES, crc32};
 
 /// The symbols of a password: lowercase letters and digits without c, i, l, o, 0 and 1,
 /// which look alike on the screen's 6x10 font or on a phone keyboard.
-pub const ALPHABET: &[u8; 30] = b"abdefghjkmnpqrstuvwxyz23456789";
+const ALPHABET: &[u8; 30] = b"abdefghjkmnpqrstuvwxyz23456789";
 /// 13 symbols of 30 hold 63.8 bits.
 const LENGTH: usize = 13;
 const MAGIC: &[u8; 4] = b"HPW1";
 /// The magic, the password, 3 zero bytes and a CRC-32 of the 20 bytes before it: whole
 /// 4-byte words, as the ESP32-S3 flash writes them.
-pub const RECORD_BYTES: usize = 24;
+const RECORD_BYTES: usize = 24;
+const _: () = assert!(RECORD_BYTES.is_multiple_of(WRITE_BYTES as usize));
 const CRC_AT: usize = RECORD_BYTES - 4;
 
 /// The hotspot password. `Debug` hides it; `reveal` is the one way to read it.
@@ -69,21 +70,22 @@ pub fn load<F: Flash>(flash: &mut F, fresh: HotspotPassword) -> (HotspotPassword
     if flash.read(0, &mut record).is_err() {
         return (fresh, Origin::ThisStartOnly("the flash could not be read"));
     }
-    if record.iter().all(|&byte| byte == 0xFF) {
-        return keep(flash, fresh, Origin::Made);
+    if let Some(kept) = decode(&record) {
+        return (kept, Origin::Kept);
     }
-    match decode(&record) {
-        Some(kept) => (kept, Origin::Kept),
-        None => {
-            if flash.erase_sector(0).is_err() {
-                return (
-                    fresh,
-                    Origin::ThisStartOnly("the flash could not be erased"),
-                );
-            }
-            keep(flash, fresh, Origin::Replaced)
-        }
+    let blank = record.iter().all(|&byte| byte == 0xFF);
+    if !blank && flash.erase_sector(0).is_err() {
+        return (
+            fresh,
+            Origin::ThisStartOnly("the flash could not be erased"),
+        );
     }
+    let origin = if blank {
+        Origin::Made
+    } else {
+        Origin::Replaced
+    };
+    keep(flash, fresh, origin)
 }
 
 /// Write `fresh` to a blank sector and read it back.
@@ -112,7 +114,7 @@ fn encode(password: &HotspotPassword) -> [u8; RECORD_BYTES] {
     let mut record = [0u8; RECORD_BYTES];
     record[..4].copy_from_slice(MAGIC);
     record[4..4 + LENGTH].copy_from_slice(&password.0);
-    let crc = crc32_parts(&record[..CRC_AT], &[]);
+    let crc = crc32(&record[..CRC_AT]);
     record[CRC_AT..].copy_from_slice(&crc.to_le_bytes());
     record
 }
@@ -121,7 +123,7 @@ fn decode(record: &[u8; RECORD_BYTES]) -> Option<HotspotPassword> {
     let crc = u32::from_le_bytes(record[CRC_AT..].try_into().ok()?);
     let symbols: [u8; LENGTH] = record[4..4 + LENGTH].try_into().ok()?;
     let valid = &record[..4] == MAGIC
-        && crc32_parts(&record[..CRC_AT], &[]) == crc
+        && crc32(&record[..CRC_AT]) == crc
         && symbols.iter().all(|symbol| ALPHABET.contains(symbol));
     valid.then_some(HotspotPassword(symbols))
 }
@@ -178,7 +180,8 @@ mod tests {
 
         fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Failed> {
             assert!(
-                offset.is_multiple_of(4) && data.len().is_multiple_of(4),
+                offset.is_multiple_of(WRITE_BYTES)
+                    && data.len().is_multiple_of(WRITE_BYTES as usize),
                 "4-byte words"
             );
             self.writes += 1;
@@ -216,7 +219,6 @@ mod tests {
                 password.reveal()
             );
         }
-        assert_eq!(ALPHABET.len(), 30);
         for look_alike in b"cilo01IO" {
             assert!(!ALPHABET.contains(look_alike));
         }

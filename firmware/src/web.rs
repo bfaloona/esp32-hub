@@ -62,11 +62,14 @@ pub fn start(
     password: Option<&HotspotPassword>,
     hub: &'static SharedHub,
 ) {
-    let authentication = match password {
-        Some(password) => AuthenticationMethodConfig::Wpa2Personal(
-            password.reveal().try_into().expect("13 characters fit"),
+    let (authentication, security) = match password {
+        Some(password) => (
+            AuthenticationMethodConfig::Wpa2Personal(
+                password.reveal().try_into().expect("13 characters fit"),
+            ),
+            "with a password (WPA2)",
         ),
-        None => AuthenticationMethodConfig::Open,
+        None => (AuthenticationMethodConfig::Open, "open"),
     };
     let config = Config::AccessPoint(
         AccessPointConfig::default()
@@ -78,11 +81,6 @@ pub fn start(
         ControllerConfig::default().with_initial_config(config),
     )
     .expect("Wi-Fi starts");
-    let security = if password.is_some() {
-        "with a password (WPA2)"
-    } else {
-        "open"
-    };
     info!("[web   ] hotspot \"{SSID}\" {security}; pages at http://{ADDRESS}/");
     if let Some(password) = password {
         // The one place the password is written out, besides the screen.
