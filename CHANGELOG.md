@@ -19,6 +19,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The core board firmware runs meshcore-rs's companion loop as its mesh side. It transmits only on 902 to 928 MHz: the radio driver refuses any other frequency.
 - The core board firmware has its own partition table (`firmware/partitions.csv`) with flash regions for the companion's settings and contacts.
 - The core board firmware keeps the messages it shows in flash, so `/messages` still lists them after a restart or a power loss. A message from before the restart shows "heard before the restart" in place of its age. Not yet tried on a board.
+- The core board's small screen shows the hub's mode, message count, node count and battery level. The Heltec V4 build reads its battery; the M2 build shows `Batt --`. Not yet tried on a board.
 
 ### Changed
 
