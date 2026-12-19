@@ -17,8 +17,8 @@ No research topic has studied survival content itself: which subjects, which sou
 |---|---|---|
 | `research/topics.md`, RT-5 row | The core features CF-1 to CF-7. It records that the content source is open. | No RT-5 research file existed before this one. |
 | `research/RT-7-apps-and-content-from-sd.md` | Storage formats, the SD card, ZIM on a chip, the serial link speed, options OPT-1 to OPT-7. | Content subjects, sources, licenses, accuracy. |
-| `docs/two-board-hub/two-board-hub-architecture.md` | "Offline content format and source (RT-5): TBD (Brandon to fill)". | |
-| `docs/two-board-hub/two-board-hub-user-manual.md` | The pages are placeholders. "The content of each page" and "How the owner changes the pages" are TBD. | |
+| `docs/lora-hub/two-board-hub/two-board-hub-architecture.md` | "Offline content format and source (RT-5): TBD (Brandon to fill)". | |
+| `docs/lora-hub/two-board-hub/two-board-hub-user-manual.md` | The pages are placeholders. "The content of each page" and "How the owner changes the pages" are TBD. | |
 
 ### 1.2 Prior art already found
 
@@ -49,9 +49,9 @@ Measured for this review (S-2): the 118 xiaovault guides total 200,106 bytes of 
 |---|---|
 | CF-4: survival info is static text pages stored on the core board. | `research/topics.md` |
 | The pages keep placeholder text until the SD card on the display board (RT-7) can hold larger content. | `research/topics.md`, RT-5 row |
-| Pages are plain HTML with one small stylesheet and no JavaScript. | POC-1 design, `docs/two-board-hub/two-board-hub-architecture.md` |
+| Pages are plain HTML with one small stylesheet and no JavaScript. | POC-1 design, `docs/lora-hub/two-board-hub/two-board-hub-architecture.md` |
 | The core board hosts the hotspot, so phones reach the pages in core mode. | `research/topics.md`, RT-1 |
-| The code has no transmit path today. A post from a phone (CF-3) is decided to go out on the mesh later as `HubName: TypedName: text`. | `docs/two-board-hub/two-board-hub-architecture.md`, `research/topics.md` CF-3 |
+| The code has no transmit path today. A post from a phone (CF-3) is decided to go out on the mesh later as `HubName: TypedName: text`. | `docs/lora-hub/two-board-hub/two-board-hub-architecture.md`, `research/topics.md` CF-3 |
 
 ## 2. Approaches
 
@@ -284,4 +284,4 @@ All accessed 2026-12-13. This review opened each page in the table. Facts that c
 | S-9 | https://www.cdc.gov/other/agencymaterials.html | CDC public domain statement, conditions and exceptions |
 | S-10 | https://github.com/everyday3d/esp32-cyd-survival-wiki (README) | The sibling project: FM 21-76, the Thai edition, "Save to My Phone", the notice |
 
-Project files used: `research/topics.md`, `research/RT-7-apps-and-content-from-sd.md`, `research/two-board-hub/RT-9-battery-options.md`, `docs/two-board-hub/two-board-hub-architecture.md`, `docs/two-board-hub/two-board-hub-user-manual.md`, `docs/development.md`, `crates/hub-logic/src/pages.rs`, `crates/hub-logic/src/meshcore.rs`, `crates/hub-logic/content/`.
+Project files used: `research/topics.md`, `research/RT-7-apps-and-content-from-sd.md`, `research/lora-hub/two-board-hub/RT-9-battery-options.md`, `docs/lora-hub/two-board-hub/two-board-hub-architecture.md`, `docs/lora-hub/two-board-hub/two-board-hub-user-manual.md`, `docs/development.md`, `crates/hub-logic/src/pages.rs`, `crates/hub-logic/src/meshcore.rs`, `crates/hub-logic/content/`.

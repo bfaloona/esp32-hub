@@ -32,7 +32,7 @@ use log::{info, warn};
 use static_cell::StaticCell;
 
 /// The network name. Open unless the build has the `hotspot-password` feature (LF-9); PD-8
-/// (hotspot password) in docs/two-board-hub/two-board-hub-roadmap.md keeps open the default.
+/// (hotspot password) in docs/lora-hub/two-board-hub/two-board-hub-roadmap.md keeps open the default.
 const SSID: &str = "esp32-hub";
 /// The hub's address on its own network: web server, DHCP server and DNS server.
 pub(crate) const ADDRESS: Ipv4Addr = hub_logic::pages::HOTSPOT_ADDRESS;

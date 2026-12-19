@@ -10,7 +10,7 @@ The hub is a proof of concept. Its code runs in a simulator on a Mac and has not
 
 ## Before you change code
 
-Read the [development guide](docs/development.md). It covers setup, the checks, the tests and how to add a page or a packet type. The [architecture document](docs/two-board-hub/two-board-hub-architecture.md) shows how the parts connect.
+Read the [development guide](docs/development.md). It covers setup, the checks, the tests and how to add a page or a packet type. The [architecture document](docs/lora-hub/two-board-hub/two-board-hub-architecture.md) shows how the parts connect.
 
 ## What a change needs
 

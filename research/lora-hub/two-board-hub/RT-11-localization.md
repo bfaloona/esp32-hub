@@ -1,7 +1,7 @@
 # RT-11: Internationalization and localization
 Status: topic defined 2026-12-13, research open.
 
-The research report goes in `research/two-board-hub/RT-11-localization-recommendations.md`.
+The research report goes in `research/lora-hub/two-board-hub/RT-11-localization-recommendations.md`.
 
 Two terms:
 
@@ -12,7 +12,7 @@ Two terms:
 
 ID prefixes: F-n findings, STD-n standards, RQ-n research questions, GRP-n question groups, L10N-n decisions, S-n sources.
 
-Code line numbers are from commit `a39c1d8`. Lines in `docs/two-board-hub/two-board-hub-architecture.md` and `research/` files are from the working copy on 2026-12-13. Example names (`TrailHub`, `Robin`) are invented. Dates are Pacific.
+Code line numbers are from commit `a39c1d8`. Lines in `docs/lora-hub/two-board-hub/two-board-hub-architecture.md` and `research/` files are from the working copy on 2026-12-13. Example names (`TrailHub`, `Robin`) are invented. Dates are Pacific.
 
 ## 1. Question and scope
 
@@ -72,7 +72,7 @@ Out of scope: speech, sign language video, machine translation on the device, an
 | F-16 | Numbers fix the English decimal point ("4.6 mA") and group separator ("10,000 mAh"). | `crates/hub-logic/src/pages.rs:197-199`, `:202-212`, `:636` |
 | F-17 | Some sentences are built from parts, and some labels are changed with `to_lowercase()`. Rust documents that this conversion is "independent of context and language" (S-17). Sentences built from parts do not survive translation, because word order and word forms change. | `crates/hub-logic/src/pages.rs:558`, `:641-648`, `:664`, `:673` |
 | F-18 | The page size budgets assume English: 2,048 bytes for the frame, 128 bytes of markup for each item, 1 KB for the status summary, 4 KB for the fixed part of the debug page. Translated UI text in a 2-byte or 3-byte script, or in a language with longer words, changes these numbers. A test and the fuzz target hold every mesh-text page to 24 KB. | `crates/hub-logic/src/pages.rs:116-126`, `:439-440`, `:514`, `:786-788`; `fuzz/fuzz_targets` |
-| F-19 | The hub has no clock. Pages show times as durations from uptime. Each message stores the sender's Unix time (`sent_unix`), which is not verified and not shown. Thus no date, time of day or time zone format is in the code today. | `docs/two-board-hub/two-board-hub-architecture.md:196`, `docs/two-board-hub/two-board-hub-user-manual.md:83`, `crates/hub-logic/src/store.rs:17-18` |
+| F-19 | The hub has no clock. Pages show times as durations from uptime. Each message stores the sender's Unix time (`sent_unix`), which is not verified and not shown. Thus no date, time of day or time zone format is in the code today. | `docs/lora-hub/two-board-hub/two-board-hub-architecture.md:196`, `docs/lora-hub/two-board-hub/two-board-hub-user-manual.md:83`, `crates/hub-logic/src/store.rs:17-18` |
 | F-20 | The stylesheet uses a physical direction in one rule (`text-align:left` and padding on one side for table cells). In a right-to-left page this rule stays left-aligned. | `crates/hub-logic/src/style.css:27` |
 
 ### 2.4 Language choice
@@ -88,9 +88,9 @@ Out of scope: speech, sign language video, machine translation on the device, an
 | ID | Finding | Where |
 |---|---|---|
 | F-24 | Three survival pages are compiled into the binary, in one language, as placeholders of 184 to 205 bytes each. The address has no language part (`/info/water`). | `crates/hub-logic/src/pages.rs:18-25`, `:77`; `crates/hub-logic/content/` |
-| F-25 | The file format is a title line, a summary line, then paragraphs. It has no field for language or direction. RT-5 finding FND-4 says the same about language fields. | `crates/hub-logic/src/pages.rs:16-17`, `:397-405`; `research/two-board-hub/RT-5-survival-content-integration.md` (FND-4) |
+| F-25 | The file format is a title line, a summary line, then paragraphs. It has no field for language or direction. RT-5 finding FND-4 says the same about language fields. | `crates/hub-logic/src/pages.rs:16-17`, `:397-405`; `research/lora-hub/two-board-hub/RT-5-survival-content-integration.md` (FND-4) |
 | F-26 | Real survival content waits for the display board's SD card (RT-7). The content source is open (RT-5). No source in this repo names the languages the hub must serve. | `research/topics.md:23` |
-| F-26a | RT-5 lists the open decisions for survival content. Three of them touch this topic: where content lives (SC-1), which sources supply it (SC-3), and the content format (SC-7), whose proposed front matter has a language field that "depends on RT-11". RT-5 also notes one precedent with a translated edition (a Thai edition by a community translator). This topic does not reopen those decisions. It adds the language questions to them. | `research/two-board-hub/RT-5-survival-content-integration.md` (SC-1, SC-3, SC-7, section 5, its source S-10) |
+| F-26a | RT-5 lists the open decisions for survival content. Three of them touch this topic: where content lives (SC-1), which sources supply it (SC-3), and the content format (SC-7), whose proposed front matter has a language field that "depends on RT-11". RT-5 also notes one precedent with a translated edition (a Thai edition by a community translator). This topic does not reopen those decisions. It adds the language questions to them. | `research/lora-hub/two-board-hub/RT-5-survival-content-integration.md` (SC-1, SC-3, SC-7, section 5, its source S-10) |
 
 ### 2.6 The OLED on the core board
 
@@ -99,7 +99,7 @@ Out of scope: speech, sign language video, machine translation on the device, an
 | F-27 | The OLED draw function is a stub. No font and no text renderer is chosen. The driver chip is an SH1106 at 128 x 64, and `oled_async` is the candidate driver crate. | `firmware/src/bin/main.rs:108-110`; `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md:81`, `:177` |
 | F-28 | The screen text is 4 English lines of ASCII. The code comment promises "21 characters at most", but the test counts bytes (`line.len()`). The two are equal only for ASCII. | `crates/hub-logic/src/lib.rs:84-103`, `:236-237`, `:273` |
 | F-29 | No mesh text (names or messages) reaches the OLED today. The decided button menu (RT-10) adds more fixed strings to this screen. | `crates/hub-logic/src/lib.rs:94-103`; `research/topics.md:27` |
-| F-30 | The core board has 4 MB of flash and 8 MB of PSRAM. The firmware heap is 73,744 bytes. RT-5 measured the stub firmware (dev profile) at 221,717 bytes of code and 4,820 bytes of data, with no Wi-Fi or radio code in it. A release build is about 127 KB as an image (COR-2). The size of the finished image is not measured (RT-5 gap GAP-4), and the repo sets no partition table. So the room for fonts and translated strings on the core board is not known. | `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md:167`; `firmware/src/bin/main.rs:45`; `research/two-board-hub/RT-5-survival-content-integration.md` (section 1.3, GAP-4) |
+| F-30 | The core board has 4 MB of flash and 8 MB of PSRAM. The firmware heap is 73,744 bytes. RT-5 measured the stub firmware (dev profile) at 221,717 bytes of code and 4,820 bytes of data, with no Wi-Fi or radio code in it. A release build is about 127 KB as an image (COR-2). The size of the finished image is not measured (RT-5 gap GAP-4), and the repo sets no partition table. So the room for fonts and translated strings on the core board is not known. | `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md:167`; `firmware/src/bin/main.rs:45`; `research/lora-hub/two-board-hub/RT-5-survival-content-integration.md` (section 1.3, GAP-4) |
 
 ### 2.7 The display board
 
@@ -226,7 +226,7 @@ Rules for every answer:
 - Give options with costs. Do not decide. The decisions in section 5 are the owner's.
 - Do not name target languages as a fact. No source in this repo sets them (F-26, L10N-1).
 - Use invented names in examples.
-- Write only the report file, `research/two-board-hub/RT-11-localization-recommendations.md`. Do not edit code or other files in the repo. Run tests, builds and screenshots on a copy in a scratch folder, and put the commands and results in the report.
+- Write only the report file, `research/lora-hub/two-board-hub/RT-11-localization-recommendations.md`. Do not edit code or other files in the repo. Run tests, builds and screenshots on a copy in a scratch folder, and put the commands and results in the report.
 
 ### GRP-1: Mesh text in and out
 
@@ -270,7 +270,7 @@ Inputs: F-13 to F-19, F-21 to F-23, F-30; `crates/hub-logic/src/pages.rs`; secti
 
 ### GRP-4: Survival content and the people who read it
 
-Inputs: F-24 to F-26a; `research/two-board-hub/RT-5-survival-content-integration.md` (decisions SC-1, SC-3, SC-5, SC-7); `research/RT-7-apps-and-content-from-sd.md`; STD-27 to STD-30. Out of scope: UI string catalogs.
+Inputs: F-24 to F-26a; `research/lora-hub/two-board-hub/RT-5-survival-content-integration.md` (decisions SC-1, SC-3, SC-5, SC-7); `research/RT-7-apps-and-content-from-sd.md`; STD-27 to STD-30. Out of scope: UI string catalogs.
 
 | ID | Question | A good answer has |
 |---|---|---|

@@ -21,7 +21,7 @@ Work on the main project unless a task names another one. [docs/projects.md](doc
 | `p4-hub/`, `docs/p4-hub/p4-hub-tracker.md`, the project's files at the top of `research/` | The P4 hub firmware | Main |
 | `crates/hub-link` | The link protocol, used by the P4 hub firmware and by the LoRa Hub | Main, shared |
 | `firmware/`, `crates/hub-logic`, `crates/hub-sim`, `crates/hub-meshcore-rs`, `fuzz/`, `scripts/sim.sh`, `docs/lora-hub/`, `research/lora-hub/` | The LoRa Hub | Kept, not the focus |
-| `docs/two-board-hub/`, `research/two-board-hub/` | The two-board offline survival hub | Kept, not the focus |
+| `docs/lora-hub/two-board-hub/`, `research/lora-hub/two-board-hub/` | The two-board offline survival hub | Kept, not the focus |
 | `docs/projects.md`, `docs/development.md`, `research/topics.md` | All three projects | Shared |
 
 ## The two other projects
@@ -31,7 +31,7 @@ The repo began as a hub with two boards and a LoRa radio. Two projects from that
 | Project | What it is | Where |
 |---|---|---|
 | LoRa Hub (`lora-hub`) | Firmware for the Elecrow ThinkNode M2 (ESP32-S3, SX1262 LoRa radio, small OLED). It listens on the MeshCore radio network, opens a hotspot, and serves pages to phones. | `firmware/`, `crates/`; [LoRa Hub tracker](docs/lora-hub/lora-hub-tracker.md) |
-| Two-board offline survival hub (`two-board-hub`) | The product that joins both boards: the core board always on, the display board as its large screen. | [Roadmap](docs/two-board-hub/two-board-hub-roadmap.md), [architecture](docs/two-board-hub/two-board-hub-architecture.md), [user manual](docs/two-board-hub/two-board-hub-user-manual.md), `research/` |
+| Two-board offline survival hub (`two-board-hub`) | The product that joins both boards: the core board always on, the display board as its large screen. | [Roadmap](docs/lora-hub/two-board-hub/two-board-hub-roadmap.md), [architecture](docs/lora-hub/two-board-hub/two-board-hub-architecture.md), [user manual](docs/lora-hub/two-board-hub/two-board-hub-user-manual.md), `research/` |
 
 The rest of this section, the simulator below and most rows of the two tables describe those two projects.
 
@@ -39,7 +39,7 @@ A small Wi-Fi hub that works with no internet. Phones join the hub's hotspot and
 
 This is a proof of concept. The pages run in a simulator on a Mac and on the core board. On the board, the firmware listens on the radio, opens its own hotspot, and shows public channel messages it heard to a phone; the screen and the battery reading are not built yet.
 
-The mesh side follows the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. A client type is a mesh role (companion, repeater, bridge), so a Rust port of MeshCore is allowed. The packet parser in `crates/hub-logic` is older than that direction: it stays for the simulator and the tests, and its use on the device is on hold. The work on the core board follows four steps: see the [LoRa Hub path](docs/lora-hub/lora-hub-tracker.md). The number of boards and the language of the hub's own code are not decided: see the [scope analysis](docs/two-board-hub/two-board-hub-scope-analysis.md).
+The mesh side follows the owner's direction of 2026-12-13: the hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top. A client type is a mesh role (companion, repeater, bridge), so a Rust port of MeshCore is allowed. The packet parser in `crates/hub-logic` is older than that direction: it stays for the simulator and the tests, and its use on the device is on hold. The work on the core board follows four steps: see the [LoRa Hub path](docs/lora-hub/lora-hub-tracker.md). The number of boards and the language of the hub's own code are not decided: see the [scope analysis](docs/lora-hub/two-board-hub/two-board-hub-scope-analysis.md).
 
 ## Run the core board simulator
 
@@ -83,14 +83,14 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | [Projects](docs/projects.md) | What the repo holds, the P4 hub firmware's plan, and the two other projects |
 | [P4 hub tracker](docs/p4-hub/p4-hub-tracker.md) | The P4 hub firmware: status, next steps and decisions, in four stages with no dates |
 | [P4 hub firmware](p4-hub/README.md) | Its structure and call rules, how to add an app or a board, and how to build, flash, test and simulate it |
-| [User manual](docs/two-board-hub/two-board-hub-user-manual.md) | A person with a phone who uses the two-board hub |
-| [Architecture](docs/two-board-hub/two-board-hub-architecture.md) | The two-board hub: diagrams of the boards, the crates and the path from a radio packet to a page |
+| [User manual](docs/lora-hub/two-board-hub/two-board-hub-user-manual.md) | A person with a phone who uses the two-board hub |
+| [Architecture](docs/lora-hub/two-board-hub/two-board-hub-architecture.md) | The two-board hub: diagrams of the boards, the crates and the path from a radio packet to a page |
 | [Development guide](docs/development.md) | Setup, checks, tests, and how to add a page or a packet type |
 | [POC-1 design](docs/lora-hub/2026-12-12-poc-1-core-board-design.md) | The design decisions for the first proof of concept |
 | [Research topics](research/topics.md) | The terms, the open questions and the core features |
-| [Two-board hub roadmap](docs/two-board-hub/two-board-hub-roadmap.md) | The two-board hub: the phases, the next steps and the decisions that wait on the owner |
+| [Two-board hub roadmap](docs/lora-hub/two-board-hub/two-board-hub-roadmap.md) | The two-board hub: the phases, the next steps and the decisions that wait on the owner |
 | [LoRa Hub tracker](docs/lora-hub/lora-hub-tracker.md) | The LoRa Hub: features and their state on each board, next steps, decisions and the board proof log |
-| [Scope analysis](docs/two-board-hub/two-board-hub-scope-analysis.md) | The repo docs against the owner's intent, a check of the POC starting constraints, and an order for the open decisions |
+| [Scope analysis](docs/lora-hub/two-board-hub/two-board-hub-scope-analysis.md) | The repo docs against the owner's intent, a check of the POC starting constraints, and an order for the open decisions |
 
 ## Project files
 

@@ -1,7 +1,7 @@
 # RT-11: Localization research, recommendations
 Status: research done 2026-12-13 (Pacific). No decision is made. Decisions L10N-1 to L10N-12 wait for the owner.
 
-This report combines four group reports on the research questions in `research/two-board-hub/RT-11-localization.md` (the topic file).
+This report combines four group reports on the research questions in `research/lora-hub/two-board-hub/RT-11-localization.md` (the topic file).
 
 ## How to read this report
 
@@ -9,9 +9,9 @@ This report combines four group reports on the research questions in `research/t
 |---|---|
 | GRP1 to GRP4 | The four group reports: GRP1 mesh text in and out (RQ-1 to RQ-7), GRP2 drawing text on three screens (RQ-8 to RQ-12), GRP3 UI strings, language choice and formats (RQ-13 to RQ-19), GRP4 survival content (RQ-20 to RQ-25). They are working files in the git-ignored `local/` folder (`local/rt11-grp1-findings.md` to `local/rt11-grp4-findings.md`). This report carries the evidence that matters from them: numbers, test results, and sources. |
 | Citations | "GRP1 RQ-3" is a question answer in a group report. "GRP2 T-1" is a test in that group's report. Test IDs, gap IDs and option IDs repeat across groups, so each carries its group. |
-| Source IDs | Always qualified: "topic S-2" (topic file section 6), "GRP1 S-101" (S-101 to S-121), "GRP2 S-50" (S-50 to S-64), "GRP3 G-4" (G-1 to G-14), "GRP4 S-2" (GRP4's own S-1 to S-36, which collide with the topic IDs), "RT-5 S-9" (`research/two-board-hub/RT-5-survival-content-integration.md`). Section 7 lists them all. |
+| Source IDs | Always qualified: "topic S-2" (topic file section 6), "GRP1 S-101" (S-101 to S-121), "GRP2 S-50" (S-50 to S-64), "GRP3 G-4" (G-1 to G-14), "GRP4 S-2" (GRP4's own S-1 to S-36, which collide with the topic IDs), "RT-5 S-9" (`research/lora-hub/two-board-hub/RT-5-survival-content-integration.md`). Section 7 lists them all. |
 | IDs new in this file | TR-n top recommendations, CON-n conflicts, COR-n corrections, HW-n POC-1b measurements, OG-n open gaps. Options for a decision take the decision ID and a letter (L10N-2-a). |
-| Other decision IDs | SC-n: RT-5. MC-n: `research/lora-hub/RT-12-meshcore-deployment-models.md`. PD-n and PH-n: `docs/two-board-hub/two-board-hub-roadmap.md`. DEC-4 is the display board stack and toolkit (PD-2). |
+| Other decision IDs | SC-n: RT-5. MC-n: `research/lora-hub/RT-12-meshcore-deployment-models.md`. PD-n and PH-n: `docs/lora-hub/two-board-hub/two-board-hub-roadmap.md`. DEC-4 is the display board stack and toolkit (PD-2). |
 | Examples | Names (`TrailHub`, `Robin`, `Ann`) are invented. Language names describe what a source publishes or what a test used. No source in the repo sets the hub's languages (topic F-26). Translations in the samples are unreviewed drafts by a research agent, for length only. |
 | Repo lines | From commit `a39c1d8` or the working copy on 2026-12-13. |
 
@@ -40,7 +40,7 @@ The groups measured four different baselines. Each is a stub build with no Wi-Fi
 
 | Who | Build | Figure |
 |---|---|---|
-| RT-5 (`research/two-board-hub/RT-5-survival-content-integration.md:44`) | Dev profile | 221,717 bytes code, 4,820 bytes data |
+| RT-5 (`research/lora-hub/two-board-hub/RT-5-survival-content-integration.md:44`) | Dev profile | 221,717 bytes code, 4,820 bytes data |
 | GRP1 T-3 | Release, fat LTO, with an empty probe | 108,253 bytes `text` + 4,420 bytes `data` |
 | GRP2 font builds | Release, fat LTO, OLED draw code with no font | 97,437 bytes `.text` + `.rodata` |
 | GRP3 T-2 | Release, fat LTO | Image 126,896 bytes (`espflash save-image`); sections `.text` 61,289, `.rodata` 35,720, `.data` 4,420, `.rwtext` 9,700 |
@@ -509,13 +509,13 @@ COR-1 to COR-8 applied 2026-12-13 as notes in the cited files (COR-8 checked at 
 
 | ID | File:line | What it says | Correction | From |
 |---|---|---|---|---|
-| COR-1 | `research/two-board-hub/RT-11-localization.md:58` (F-7) | "(The callers were not read.)" | Read now: the companion send command passes app bytes to `sendGroupMessage` with no length or UTF-8 check (topic S-21 `examples/companion_radio/MyMesh.cpp` L1167-L1189). | GRP1 |
-| COR-2 | `research/two-board-hub/RT-11-localization.md:102` (F-30) | 221,717 bytes of code, with no profile named | RT-5 measured the dev profile (`research/two-board-hub/RT-5-survival-content-integration.md:44`). A release build with fat LTO is about 127 KB as an image (GRP3 T-2). | GRP3 |
-| COR-3 | `research/two-board-hub/RT-11-localization.md:155` (STD-15) and `:335` (S-16) | URL parser section not read; "likely counts code units" | Parser section 5.1 read; decode steps in GRP1 RQ-4. `maxlength` counts code units (Infra 4.7, GRP1 S-112; Chrome test GRP1 T-4). | GRP1 |
-| COR-4 | `research/two-board-hub/RT-11-localization.md:175` (STD-25) | "The pages read name no Rust implementation" | `mf2-runtime` 3.0.0 exists and builds for both `no_std` targets (GRP3 T-1, T-5). | GRP3 |
-| COR-5 | `research/two-board-hub/RT-11-localization.md:190`, `:192`, `:194` (section 3.5) | `unicode-segmentation`, `unicode-normalization`, `unicode-security` "Not listed" as no-std | Each builds for `xtensa-esp32s3-none-elf` with `default-features = false` (GRP1 T-3). The label is still accurate as a crates.io label. | GRP1 |
-| COR-6 | `research/two-board-hub/RT-11-localization.md:195` to `:198` (section 3.5) | `fluent-bundle`, `fluent-syntax`, `fluent-langneg`, `rust-i18n`, `gettext` "Not listed" | Each fails a `no_std` build, and no feature removes `std` (GRP3 T-1). | GRP3 |
-| COR-7 | `research/two-board-hub/RT-11-localization.md:216` | CSS logical properties not checked | Read (GRP2 S-50, S-51). Captive portal RFCs 8908 and 8910 are still not read (OG-5). | GRP2 |
+| COR-1 | `research/lora-hub/two-board-hub/RT-11-localization.md:58` (F-7) | "(The callers were not read.)" | Read now: the companion send command passes app bytes to `sendGroupMessage` with no length or UTF-8 check (topic S-21 `examples/companion_radio/MyMesh.cpp` L1167-L1189). | GRP1 |
+| COR-2 | `research/lora-hub/two-board-hub/RT-11-localization.md:102` (F-30) | 221,717 bytes of code, with no profile named | RT-5 measured the dev profile (`research/lora-hub/two-board-hub/RT-5-survival-content-integration.md:44`). A release build with fat LTO is about 127 KB as an image (GRP3 T-2). | GRP3 |
+| COR-3 | `research/lora-hub/two-board-hub/RT-11-localization.md:155` (STD-15) and `:335` (S-16) | URL parser section not read; "likely counts code units" | Parser section 5.1 read; decode steps in GRP1 RQ-4. `maxlength` counts code units (Infra 4.7, GRP1 S-112; Chrome test GRP1 T-4). | GRP1 |
+| COR-4 | `research/lora-hub/two-board-hub/RT-11-localization.md:175` (STD-25) | "The pages read name no Rust implementation" | `mf2-runtime` 3.0.0 exists and builds for both `no_std` targets (GRP3 T-1, T-5). | GRP3 |
+| COR-5 | `research/lora-hub/two-board-hub/RT-11-localization.md:190`, `:192`, `:194` (section 3.5) | `unicode-segmentation`, `unicode-normalization`, `unicode-security` "Not listed" as no-std | Each builds for `xtensa-esp32s3-none-elf` with `default-features = false` (GRP1 T-3). The label is still accurate as a crates.io label. | GRP1 |
+| COR-6 | `research/lora-hub/two-board-hub/RT-11-localization.md:195` to `:198` (section 3.5) | `fluent-bundle`, `fluent-syntax`, `fluent-langneg`, `rust-i18n`, `gettext` "Not listed" | Each fails a `no_std` build, and no feature removes `std` (GRP3 T-1). | GRP3 |
+| COR-7 | `research/lora-hub/two-board-hub/RT-11-localization.md:216` | CSS logical properties not checked | Read (GRP2 S-50, S-51). Captive portal RFCs 8908 and 8910 are still not read (OG-5). | GRP2 |
 | COR-8 | `research/RT-6-gui-toolkit.md:63` | `lv_binding_rust`: LVGL version "Not stated" | Pins LVGL 8.3.7; LVGL 9 work is draft PR 206 (GRP2 S-61, read by helper agent; check before you edit). | GRP2 |
 | COR-9 | `crates/hub-logic/src/lib.rs:84` | Comment: "21 characters at most" | The test at `:273` counts bytes; the screen needs display cells (topic F-28, GRP3 RQ-19). A code change, not a doc fix. | GRP3 |
 
@@ -570,7 +570,7 @@ Needs only a phone, a computer or a build:
 
 ## 7. Sources
 
-All read on 2026-12-13 unless the note says otherwise. "Search summary only" means the page was not opened. "Read by subagent" or "read by the helper agent" means a delegated reader read it and the group did not check it again. RT-5 sources (RT-5 S-5 to S-10) are in section 6 of `research/two-board-hub/RT-5-survival-content-integration.md`. Sources cited here through a topic STD-n row (for example STD-13, STD-16, STD-17, STD-27) are in section 6 of the topic file.
+All read on 2026-12-13 unless the note says otherwise. "Search summary only" means the page was not opened. "Read by subagent" or "read by the helper agent" means a delegated reader read it and the group did not check it again. RT-5 sources (RT-5 S-5 to S-10) are in section 6 of `research/lora-hub/two-board-hub/RT-5-survival-content-integration.md`. Sources cited here through a topic STD-n row (for example STD-13, STD-16, STD-17, STD-27) are in section 6 of the topic file.
 
 | Group | ID | Source | URL | Note |
 |---|---|---|---|---|

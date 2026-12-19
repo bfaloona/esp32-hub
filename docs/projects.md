@@ -26,12 +26,12 @@ These decisions replace the 2026-12-15 rule that no other repo is created now.
 The owner asked on 2026-12-16 for rules that keep the three projects from being mixed up. Until the split, the repo stays one repo.
 
 - **Priority.** The owner set on 2026-12-18 that PRJ-1 (the P4 hub firmware) and PRJ-2 (the LoRa Hub) are equal. Neither is the default: a session works on the project the owner names. PRJ-3 (the two-board hub) gets work only when the owner asks for it by name.
-- **Folders.** The root folder `firmware/` belongs to PRJ-2 (the LoRa Hub), not to PRJ-1 (the P4 hub firmware). The firmware of PRJ-1 is `p4-hub/firmware`. In `docs/` and `research/`, the files of PRJ-2 are in a `lora-hub/` folder and the files of PRJ-3 in a `two-board-hub/` folder; the files of PRJ-1 and the shared files stay at the top. A new file for a project goes into that project's folder from the start, and a document name carries its project (`two-board-hub-roadmap.md`, not `roadmap.md`). The table in [`../README.md`](../README.md), "Where things are", maps each folder to its project.
+- **Folders.** The root folder `firmware/` belongs to PRJ-2 (the LoRa Hub), not to PRJ-1 (the P4 hub firmware). The firmware of PRJ-1 is `p4-hub/firmware`. In `docs/` and `research/`, the files of PRJ-2 are in a `lora-hub/` folder, and the files of PRJ-3 are in `lora-hub/two-board-hub/`, because the two-board hub idea moves with the LoRa Hub (owner, 2026-12-18); the files of PRJ-1 and the shared files stay at the top. A new file for a project goes into that project's folder from the start, and a document name carries its project (`two-board-hub-roadmap.md`, not `roadmap.md`). The table in [`../README.md`](../README.md), "Where things are", maps each folder to its project.
 - **Where decisions go (owner, 2026-12-18).** A decision about one project goes into that project's tracker ([`p4-hub/p4-hub-tracker.md`](p4-hub/p4-hub-tracker.md) or [`lora-hub/lora-hub-tracker.md`](lora-hub/lora-hub-tracker.md)) in the same piece of work as the task prompt or session note that records it. A decision about priority or the repos goes into this file. Where an older document differs from these files, these files are right.
 - **Branches.** New work starts from `main`. A branch is named for its project and topic: `p4-hub/reader-view`, `lora-hub/battery-reading`, `docs/roadmap`. Do not put work for one project on a branch named for another. The branch `poc/core-esp-hal` holds work of both kinds from before this rule.
 - **Research numbers.** A new research file takes the next free RT number in [`../research/topics.md`](../research/topics.md), and its row there is added in the same commit, so two sessions do not pick the same number. RT-21 to RT-26 are reserved for stage 2 of the P4 hub tracker; new research for PRJ-2 starts at RT-27.
 - **A document from before 2026-12-15** that says "the hub" means PRJ-3 (the two-board hub).
-- **The survival source program** (RT-16, research on survival content and its sources) will get a repo of its own at some point (owner, 2026-12-16). No date is set. Until then its file is in `research/two-board-hub/`, and it is not part of PRJ-1 (the P4 hub firmware). At the split it goes to `lora-hub` with PRJ-3.
+- **The survival source program** (RT-16, research on survival content and its sources) will get a repo of its own at some point (owner, 2026-12-16). No date is set. Until then its file is in `research/lora-hub/two-board-hub/`, and it is not part of PRJ-1 (the P4 hub firmware). At the split it goes to `lora-hub` with PRJ-3.
 
 ## The projects
 
@@ -39,7 +39,7 @@ The owner asked on 2026-12-16 for rules that keep the three projects from being 
 |---|---|---|---|
 | PRJ-1: P4 hub firmware (first named "display board base firmware") | Elecrow CrowPanel Advanced 7" (ESP32-P4) | `p4-hub/`, `crates/hub-link` | The main project. Board bring-up, a demo app, power states. The base, the demo, the board module and the platform layer are separate (2026-12-15); see [`../p4-hub/README.md`](../p4-hub/README.md). |
 | PRJ-2: LoRa Hub (`lora-hub`) | Elecrow ThinkNode M2 (ESP32-S3, LoRa) | `firmware/`, `crates/`, `docs/lora-hub/`, `research/lora-hub/` | Kept for a later move. Listens on the MeshCore radio, opens a hotspot, serves pages to phones. See [`lora-hub-tracker.md`](lora-hub/lora-hub-tracker.md). |
-| PRJ-3: two-board offline survival hub with mesh (`two-board-hub`) | Both | `docs/two-board-hub/`, `research/two-board-hub/` | Kept for a later move. The product in [`two-board-hub-roadmap.md`](two-board-hub/two-board-hub-roadmap.md) and [`two-board-hub-architecture.md`](two-board-hub/two-board-hub-architecture.md): PRJ-2 always on, PRJ-1 as its large screen, joined by a serial link and a load switch. |
+| PRJ-3: two-board offline survival hub with mesh (`two-board-hub`) | Both | `docs/lora-hub/two-board-hub/`, `research/lora-hub/two-board-hub/` | Kept for a later move. The product in [`two-board-hub-roadmap.md`](lora-hub/two-board-hub/two-board-hub-roadmap.md) and [`two-board-hub-architecture.md`](lora-hub/two-board-hub/two-board-hub-architecture.md): PRJ-2 always on, PRJ-1 as its large screen, joined by a serial link and a load switch. |
 
 How they relate:
 
@@ -136,7 +136,7 @@ A search on 2026-12-15 found no project that combines Rust on ESP-IDF, LVGL and 
 - When PRJ-2 (the LoRa Hub) and PRJ-3 (the two-board hub) move out: TBD, Brandon to fill.
 - Names: decided 2026-12-15. The folder is `p4-hub/` and the crates are `p4-hub` (the board build), `p4-hub-base`, `p4-hub-demo` and `p4-hub-sim`. The word "demo" stays for the first app.
 - Roadmap decisions that touch PRJ-1: PD-10 (app model), PD-13 (serial protocol between the boards, content part), PD-9 (clock source).
-- [`two-board-hub-roadmap.md`](two-board-hub/two-board-hub-roadmap.md) has no phase for PRJ-1 (the P4 hub firmware). Its phase PH-2 (display board) describes the display board inside PRJ-3. PRJ-1 has its own plan since 2026-12-16, now its tracker: [`p4-hub-tracker.md`](p4-hub/p4-hub-tracker.md).
+- [`two-board-hub-roadmap.md`](lora-hub/two-board-hub/two-board-hub-roadmap.md) has no phase for PRJ-1 (the P4 hub firmware). Its phase PH-2 (display board) describes the display board inside PRJ-3. PRJ-1 has its own plan since 2026-12-16, now its tracker: [`p4-hub-tracker.md`](p4-hub/p4-hub-tracker.md).
 
 ## PRJ-2: LoRa Hub
 
@@ -146,4 +146,4 @@ See [`../README.md`](../README.md), [`lora-hub-tracker.md`](lora-hub/lora-hub-tr
 
 ## PRJ-3: two-board offline survival hub with mesh
 
-See [`two-board-hub-roadmap.md`](two-board-hub/two-board-hub-roadmap.md), [`two-board-hub-architecture.md`](two-board-hub/two-board-hub-architecture.md) and [`two-board-hub-scope-analysis.md`](two-board-hub/two-board-hub-scope-analysis.md). Not changed by this document. The scope analysis asked for the platform intent in a tracked file (its item ND-3); this document is that file for PRJ-1.
+See [`two-board-hub-roadmap.md`](lora-hub/two-board-hub/two-board-hub-roadmap.md), [`two-board-hub-architecture.md`](lora-hub/two-board-hub/two-board-hub-architecture.md) and [`two-board-hub-scope-analysis.md`](lora-hub/two-board-hub/two-board-hub-scope-analysis.md). Not changed by this document. The scope analysis asked for the platform intent in a tracked file (its item ND-3); this document is that file for PRJ-1.

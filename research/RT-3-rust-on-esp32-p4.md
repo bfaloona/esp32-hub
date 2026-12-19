@@ -238,7 +238,7 @@ CON-4 (board version) result: the board is V1.x with a v1.3 chip, as the schemat
 
 - RISK-1 happened: esp-hal does not run on this chip. The fallback (std path with C components) is the path for this board.
 - First proof steps 1 and 2: done, except the silkscreen. Steps 3 and 4 do not apply. Step 5: done with Elecrow's Lesson09 (LVGL), not Lesson07.
-- A board with a v3.x chip (likely V2.0) would have brought the esp-hal path back. Decision PD-1, keep or exchange the display board (`docs/two-board-hub/two-board-hub-roadmap.md`), was decided 2026-12-15: keep.
+- A board with a v3.x chip (likely V2.0) would have brought the esp-hal path back. Decision PD-1, keep or exchange the display board (`docs/lora-hub/two-board-hub/two-board-hub-roadmap.md`), was decided 2026-12-15: keep.
 
 ### What ran on the board
 

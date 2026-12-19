@@ -2,7 +2,7 @@
 
 This guide covers the three Cargo projects (the repo root, `firmware/` and `fuzz/`): setup, the checks, CI and the release. Its sections on the simulator and on changing the code are for the LoRa Hub (`lora-hub`). The P4 hub firmware has its own guide: [`p4-hub/README.md`](../p4-hub/README.md).
 
-For the parts of the hub and how they connect, see [`docs/two-board-hub/two-board-hub-architecture.md`](two-board-hub/two-board-hub-architecture.md).
+For the parts of the hub and how they connect, see [`docs/lora-hub/two-board-hub/two-board-hub-architecture.md`](lora-hub/two-board-hub/two-board-hub-architecture.md).
 
 These markers show where this guide is not complete:
 
@@ -171,7 +171,7 @@ Put a decision in `hub-logic`, not in `hub-sim` or `firmware`. Those two program
 4. Pass all text that comes from the mesh or from a request through `escape`, or write it onto the page with `escape_into`.
 5. For a page that shows text from the mesh, add its path to `MESH_TEXT_PAGES` in `pages.rs`. The tests and the fuzz target then check that it fits in `MAX_PAGE_BYTES`.
 6. Add a row for the page to `every_page_answers_with_its_heading` in `crates/hub-logic/tests/router.rs`.
-7. Add a row for the page to the page table in `docs/two-board-hub/two-board-hub-architecture.md`.
+7. Add a row for the page to the page table in `docs/lora-hub/two-board-hub/two-board-hub-architecture.md`.
 
 Pages are plain HTML with one stylesheet (`crates/hub-logic/src/style.css`) and no JavaScript.
 

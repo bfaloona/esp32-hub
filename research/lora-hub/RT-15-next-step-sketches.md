@@ -8,7 +8,7 @@ Each sketch is a short plan that a session can start from: a stopping point, the
 
 How each claim is marked: a repo fact has a path. A fact from a source has a REF-n row in section 9. **[O]** is the owner's statement. **[I]** is an inference of this file. "Estimate" marks each size.
 
-Short names: "RT-13" is `research/lora-hub/RT-13-poc-starting-constraints.md`, "the brief" is `research/lora-hub/RT-12-meshcore-path-decision-brief.md`, "RT-12" is `research/lora-hub/RT-12-meshcore-deployment-models.md`, "RT-14" is `research/lora-hub/RT-14-cortex-m-core-and-rust.md`, "the pins file" is `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`, and "the scope analysis" is `docs/two-board-hub/two-board-hub-scope-analysis.md`. Upstream is `meshcore-dev/MeshCore` at commit `0ec9083`.
+Short names: "RT-13" is `research/lora-hub/RT-13-poc-starting-constraints.md`, "the brief" is `research/lora-hub/RT-12-meshcore-path-decision-brief.md`, "RT-12" is `research/lora-hub/RT-12-meshcore-deployment-models.md`, "RT-14" is `research/lora-hub/RT-14-cortex-m-core-and-rust.md`, "the pins file" is `research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`, and "the scope analysis" is `docs/lora-hub/two-board-hub/two-board-hub-scope-analysis.md`. Upstream is `meshcore-dev/MeshCore` at commit `0ec9083`.
 
 IDs in this file: EFF-n (effort), SH-n (shared step), IMG-n (an image on the board), RES-n (a research item of this file), REF-n (source), COR-n (a correction to the record), CHG-n (a change to offer to another project), OWN-n (a decision for the owner).
 
@@ -25,7 +25,7 @@ IDs in this file: EFF-n (effort), SH-n (shared step), IMG-n (an image on the boa
 
 ## 2. Current state
 
-The board work of 2026-12-13 is in the pins file, rows BRD-1 to BRD-15. `docs/two-board-hub/two-board-hub-roadmap.md` (NS-15, NS-16) and the "Not verified" section of RT-13 are older than that work.
+The board work of 2026-12-13 is in the pins file, rows BRD-1 to BRD-15. `docs/lora-hub/two-board-hub/two-board-hub-roadmap.md` (NS-15, NS-16) and the "Not verified" section of RT-13 are older than that work.
 
 | Done | Result |
 |---|---|
@@ -425,4 +425,4 @@ The research items: RES-1 (the Rust ports), RES-2 (stock targets and forks for s
 | REF-5 | RES-5: [eastmesh/serenity](https://github.com/eastmesh/serenity) at `7f52c4b` (2026-12-12); [Pietwars/DisAHRsterRadio-MeshCore](https://github.com/Pietwars/DisAHRsterRadio-MeshCore) at `ff24a10` (2026-10-31); [rekab/CivicMesh](https://github.com/rekab/CivicMesh) at `b93af59`; [nfurfaro/open-lantern](https://github.com/nfurfaro/open-lantern) at `e3b533d`; [meshkeep/meshkeep-proxy](https://github.com/meshkeep/meshkeep-proxy). Found by 21 GitHub term searches and 9 web searches. | By an agent: READMEs in full or in part. For the first two, the README, the M2 target (`variants/thinknode_m2/platformio.ini:43`, `platformio.devices.ini:1238`) and the hotspot call were checked in a clone. |
 | REF-6 | RES-3: the crates.io record and dependency list of each crate on 2026-12-13 (`https://crates.io/api/v1/crates/NAME` and `.../NAME/VERSION/dependencies`); the [access point example](https://github.com/esp-rs/esp-hal/tree/esp-radio-v1.0.0-rc.0/examples/wifi/embassy_access_point) of `esp-radio`; [lora-rs](https://github.com/lora-rs/lora-rs) main | By an agent: API and code in part. The example's address was not opened for this file. |
 
-The repo's other files: `research/topics.md` has a row for RT-15, and `docs/two-board-hub/two-board-hub-roadmap.md` has the next steps NS-17 to NS-20 in place of NS-5, NS-6 and NS-16.
+The repo's other files: `research/topics.md` has a row for RT-15, and `docs/lora-hub/two-board-hub/two-board-hub-roadmap.md` has the next steps NS-17 to NS-20 in place of NS-5, NS-6 and NS-16.

@@ -553,7 +553,7 @@ A USB power meter between the 5 V supply and the board is enough for most of the
 
 ## Changes to other research
 
-- RT-9 (power design) asked what the CrowPanel 430 mA figure means. It is the TP4059 charge current, set by the 2 kΩ PROG resistor (see "Board draw by part"). The note is added to `two-board-hub/RT-9-battery-options.md`.
+- RT-9 (power design) asked what the CrowPanel 430 mA figure means. It is the TP4059 charge current, set by the 2 kΩ PROG resistor (see "Board draw by part"). The note is added to `lora-hub/two-board-hub/RT-9-battery-options.md`.
 - RT-9 (power design) sizes the load switch at 2 A or more from 8 to 10 W. The parts sum here (2.6 to 4.7 W) is lower, but it is not measured, so the 2 A size stays.
 - `crates/hub-logic/src/board.rs` (the board model): the display board's figure is now 735 mA, the middle of this file's full-brightness sum at 5 V, and its source text cites this file.
 - RT-3 (Rust on the ESP32-P4): the 32 kHz crystal is fitted on board V1.2 (see "The board's power tree").

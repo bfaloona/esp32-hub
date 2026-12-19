@@ -146,4 +146,4 @@ Batt 87%
 
 ## Try it on a Mac
 
-You can see every page above without a hub. Follow "Run the simulator" in the [README](../../README.md).
+You can see every page above without a hub. Follow "Run the simulator" in the [README](../../../README.md).
