@@ -41,8 +41,9 @@ embedded-hal-async = "1.0.0"
 embedded-graphics = "0.8.2"
 
 # Version set from esp-generate 2.0.0 (2026-12-12).
-# Exactly 1.2.2: an esp-hal 1.2.3 image did not start on the ThinkNode M2 (research/lora-hub/MP-3).
-esp-hal = { version = "=1.2.2", features = ["esp32s3", "log-04", "unstable"] }
+# Exactly 1.2.3, built with the esp toolchain 1.97.0.0: with toolchain 1.100.0.0 a 1.2.3 image did not
+# start on the ThinkNode M2, and with 1.97.0.0 it did (research/lora-hub/MP-3, TCH-2 and TCH-4).
+esp-hal = { version = "=1.2.3", features = ["esp32s3", "log-04", "unstable"] }
 esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp-radio", "esp32s3", "log-04"] }
 # The hotspot. Same version as meshcore-rs's ESP32 boards.
 esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "wifi", "unstable", "log-04"] }

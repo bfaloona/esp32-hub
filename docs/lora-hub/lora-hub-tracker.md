@@ -69,7 +69,7 @@ None of these crates was checked against esp-hal 1.2.2.
 
 | ID | Question | Answer |
 |---|---|---|
-| OWN-1 (esp-hal version) | Move `firmware/` to the esp-hal 1.3.0 version set? | Owner, 2026-12-14: no. `firmware/` stays on esp-hal 1.2.2 with the esp toolchain 1.97.0.0. |
+| OWN-1 (esp-hal version) | Move `firmware/` to the esp-hal 1.3.0 version set? | Owner, 2026-12-14: no. `firmware/` stays on esp-hal 1.2.x with the esp toolchain 1.97.0.0. 2026-12-19: moved to 1.2.3 (owner chose the test); proved on the Heltec V4, M2 not yet tried. |
 | OWN-3 (USB power meter) | Is a USB power meter in hand? | Yes: an inline USB meter, first used on 2026-12-17 on the P4 display board. |
 | OWN-4 (the stock node and the Mac) | Accept that the phone app loses the node while the Mac holds it? | Owner, 2026-12-14: accepted. |
 | OWN-5 (which Rust MeshCore port) | oxymesh or meshcore-rs? | Owner, 2026-12-16: meshcore-rs. `cm4ker/meshcore-rs` is archived, so the hub pins one commit and keeps its own copy of the radio driver. Since 2026-12-17 the source is the owner's fork `bfaloona/meshcore-rs`, same commit. |
