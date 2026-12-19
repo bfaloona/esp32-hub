@@ -1,6 +1,6 @@
 # MP-2: two existing forks on the M2
 
-Date: 2026-12-14 (Pacific). Results of step MP-2 in [`docs/lora-hub/lora-hub-path.md`](../../docs/lora-hub/lora-hub-path.md) (EFF-3, an existing fork for several readers, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)).
+Date: 2026-12-14 (Pacific). Results of step MP-2 in [`docs/lora-hub/lora-hub-tracker.md`](../../docs/lora-hub/lora-hub-tracker.md) (EFF-3, an existing fork for several readers, in [RT-15, the next-step sketches](RT-15-next-step-sketches.md)).
 
 ## Result
 

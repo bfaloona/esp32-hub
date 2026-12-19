@@ -9,7 +9,7 @@ IDs in this file:
 - PH-n: a phase.
 - NS-n: a next step.
 - PD-n: a decision that waits on the owner.
-- MP-n: a step of the LoRa Hub path in [`docs/lora-hub/lora-hub-path.md`](../lora-hub/lora-hub-path.md).
+- MP-n: a step of the LoRa Hub path in [`docs/lora-hub/lora-hub-tracker.md`](../lora-hub/lora-hub-tracker.md).
 - RT-n, CF-n: research topics and core features in `research/topics.md`. PR-n (power requirements), OQ-n (power questions) and PWR-n (power designs): `research/two-board-hub/RT-9-power-design.md` and `research/two-board-hub/RT-9-battery-options.md`. SC-n: survival content decisions in [`research/two-board-hub/RT-5-survival-content-integration.md`](../../research/two-board-hub/RT-5-survival-content-integration.md).
 
 "Proposed" marks a phase, a field or a step that has no source in the repo. No dates are set.
@@ -18,7 +18,7 @@ IDs in this file:
 
 Only PH-1 and PH-2 come from the repo. PH-3 to PH-9 are proposed.
 
-Update 2026-12-14: the PH-1 row is older than the board work and the owner's path of 2026-12-13. The work on the core board now follows the LoRa Hub path, steps MP-1 to MP-4 in [`docs/lora-hub/lora-hub-path.md`](../lora-hub/lora-hub-path.md). MP-4 covers the PH-1 rungs for firmware start, radio receive, the message store, the hotspot and the pages, with a protocol crate from a Rust port in place of the hub's own parser. The OLED, the status values and `/debug` come after MP-4.
+Update 2026-12-14: the PH-1 row is older than the board work and the owner's path of 2026-12-13. The work on the core board now follows the LoRa Hub path, steps MP-1 to MP-4 in [`docs/lora-hub/lora-hub-tracker.md`](../lora-hub/lora-hub-tracker.md). MP-4 covers the PH-1 rungs for firmware start, radio receive, the message store, the hotspot and the pages, with a protocol crate from a Rust port in place of the hub's own parser. The OLED, the status values and `/debug` come after MP-4.
 
 | ID | Phase | Goal | Entry condition | Exit proof | Open decisions | Linked IDs |
 |---|---|---|---|---|---|---|
@@ -57,7 +57,7 @@ In order. For the core board, the current steps are NS-17 to NS-20: the LoRa Hub
 | NS-17 | Done 2026-12-14. MP-1: the Mac simulator takes live packets from the stock MeshCore node on the M2. No flash. | Claude with the board | The owner accepts that the phone app loses the node while the Mac holds it (OWN-4 in `research/lora-hub/RT-15-next-step-sketches.md`) | A public channel message from the air shows on the simulator's `/messages` page. |
 | NS-18 | Done 2026-12-14, with a phone and a Mac as the two browsers. The results are in [`research/lora-hub/MP-2-two-forks-on-the-m2.md`](../../research/lora-hub/MP-2-two-forks-on-the-m2.md). MP-2: flash the two forks that serve a chat page from the M2, and record the results. | Claude with the board; the owner with two phones | The image on the board is saved with its settings (SH-1 in RT-15) | Two phone browsers read the same new message from the M2's own network, or the stop rule of MP-2 applies. The results are in `research/`. |
 | NS-19 | Stopping point met 2026-12-14. The board test program starts on esp-hal 1.2.2 when the esp toolchain is version 1.97.0.0, so the port needs no version move. oxymesh starts on the M2 as a repeater, receives mesh packets, and a second radio decodes its advert. Open: the offer of the M2 board file to the port, on the owner's approval. The results are in [`research/lora-hub/MP-3-oxymesh-on-the-m2.md`](../../research/lora-hub/MP-3-oxymesh-on-the-m2.md). MP-3: run the Rust MeshCore port oxymesh on the M2, then offer the board to that project. | Claude; the owner approves each public action | NS-18 for the board; its first step can run earlier | The port's start-up line and one received packet are in the serial log, or the stop rule of MP-3 applies. |
-| NS-20 | Done 2026-12-15: a phone on the M2's hotspot read a public channel message that the M2's radio heard; see the MP-4 result in `docs/lora-hub/lora-hub-path.md`. MP-4: run the repo's Rust hub on the M2 with a port's protocol crate in place of the hub's own parser. | Claude | None now | A phone on the M2's own hotspot reads a message that the M2's radio heard, or the stop rule of MP-4 applies. |
+| NS-20 | Done 2026-12-15: a phone on the M2's hotspot read a public channel message that the M2's radio heard; see the MP-4 result in `docs/lora-hub/lora-hub-tracker.md`. MP-4: run the repo's Rust hub on the M2 with a port's protocol crate in place of the hub's own parser. | Claude | None now | A phone on the M2's own hotspot reads a message that the M2's radio heard, or the stop rule of MP-4 applies. |
 
 ## Decisions that wait on the owner
 

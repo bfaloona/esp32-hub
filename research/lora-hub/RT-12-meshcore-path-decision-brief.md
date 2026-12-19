@@ -2,7 +2,7 @@
 
 Status: research done 2026-12-13. The owner gave the MC-1 direction after this research: see the update below.
 
-Update 2026-12-14, for the owner's statements of 2026-12-13. The text below is not changed. The owner gave the MC-1 direction: no new MeshCore client type, where "client type" means a mesh role (companion, repeater, bridge) and not the stock C++ code base. The owner then chose a path: [`docs/lora-hub/lora-hub-path.md`](../../docs/lora-hub/lora-hub-path.md). Its last step runs the Rust radio and Wi-Fi drivers on the M2, so those rungs are no longer on hold. That step uses a port's protocol crate (MC-2-b), and the hub's own parser on the device stays on hold. TST-3 ran on 2026-12-13. TST-6 is the path's first step, and TST-4 is a start condition of its last step.
+Update 2026-12-14, for the owner's statements of 2026-12-13. The text below is not changed. The owner gave the MC-1 direction: no new MeshCore client type, where "client type" means a mesh role (companion, repeater, bridge) and not the stock C++ code base. The owner then chose a path: [`docs/lora-hub/lora-hub-tracker.md`](../../docs/lora-hub/lora-hub-tracker.md). Its last step runs the Rust radio and Wi-Fi drivers on the M2, so those rungs are no longer on hold. That step uses a port's protocol crate (MC-2-b), and the hub's own parser on the device stays on hold. TST-3 ran on 2026-12-13. TST-6 is the path's first step, and TST-4 is a start condition of its last step.
 
 This file supports decision MC-1 in [`RT-12-meshcore-deployment-models.md`](RT-12-meshcore-deployment-models.md). It uses the path names from that file: PATH-A (keep the Rust client), PATH-B (stock firmware on the M2 and a second board, variant B-1), PATH-C (fork: C-1 upstream C++, C-2 a Rust port).
 

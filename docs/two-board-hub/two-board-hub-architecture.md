@@ -21,7 +21,7 @@ These markers show where this document is not complete:
 
 This document shows the code as built. The simulator parses MeshCore packets with the hub's own Rust code; the core board reads them with the protocol crate of the Rust port meshcore-rs (`crates/hub-meshcore-rs`). The owner's direction of 2026-12-13 changes the mesh side. The hub does not create a new MeshCore client type. It runs an existing client type and adds its features on top (RT-12 in [`research/topics.md`](../../research/topics.md)).
 
-The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/two-board-hub/two-board-hub-scope-analysis.md`](two-board-hub-scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/lora-hub/lora-hub-path.md`](../lora-hub/lora-hub-path.md).
+The owner answered the first question about that direction on 2026-12-13: "client type" means a mesh role (companion, repeater, bridge), not the stock C++ code base (ND-1 in [`docs/two-board-hub/two-board-hub-scope-analysis.md`](two-board-hub-scope-analysis.md)). A Rust port of MeshCore is thus allowed. The hub's own parser stays for the simulator and the tests. The work on the core board follows the four steps in [`docs/lora-hub/lora-hub-tracker.md`](../lora-hub/lora-hub-tracker.md).
 
 The diagrams below do not show a design for that direction, because its main parts are not decided:
 

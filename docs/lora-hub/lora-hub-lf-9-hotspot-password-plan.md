@@ -10,7 +10,7 @@ Reviewed: 2026-12-17, Claude, one critical re-read against the goal file (`local
 
 **Tech Stack:** Rust, esp-hal 1.2.2, esp-radio 1.0.0-beta.1 (`AccessPointConfig::with_authentication`, `AuthenticationMethodConfig::Wpa2Personal`), esp-storage 0.10 (`read_nor`, `write_nor`, `erase`).
 
-**Spec:** the goal file above and the LF-9 (hotspot password) row of `docs/lora-hub/lora-hub-feature-list.md`.
+**Spec:** the goal file above and the LF-9 (hotspot password) row of `docs/lora-hub/lora-hub-tracker.md`.
 
 ## Owner's answers (delegated to Claude on 2026-12-17: "You choose answers")
 
@@ -84,4 +84,4 @@ Changed by /simplify (`7a5b07d`): `hotspot_password` lives in `firmware/src/kept
 - [x] Run /simplify, then /code-review at medium effort. Fix the findings. Run `just ci` again.
 - [x] Heltec V4 proof: backup, dump `0x3FF000` before the first flash, open build first (LF-4 (captive portal) check), then the password build, phone steps, reset, Q2 (a lost password) recovery with `erase-region`.
 - [ ] M2 proof: blocked on its USB port. Without the M2's screen proved, only the M2's serial log is sure to show the password (Q3 (a board with no working screen)).
-- [x] Docs: feature list LF-9 row (50 after reviews, 100 after the Heltec V4 proof with phone), LF-4 row if proved, `docs/lora-hub/lora-hub-path.md` row, `CHANGELOG.md` line; /copy-review.
+- [x] Docs: feature list LF-9 row (50 after reviews, 100 after the Heltec V4 proof with phone), LF-4 row if proved, `docs/lora-hub/lora-hub-tracker.md` row, `CHANGELOG.md` line; /copy-review.

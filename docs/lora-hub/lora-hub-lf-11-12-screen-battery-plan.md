@@ -8,7 +8,7 @@
 
 **Tech stack:** Rust, `hub-logic` (no_std, host tests with `cargo nextest`), esp-hal `=1.2.2` (`I2c` async, `Adc` with `AdcCalCurve`), `embedded-graphics` 0.8 (already 0.8.2 in `firmware/Cargo.lock`), toolchain `esp-1.97`, `just ci`.
 
-**Spec:** the goal prompt `local/goal-lora-hub-lf-11-12-screen-battery.md` (git-ignored, on this Mac only), and the LF-11 and LF-12 rows of `docs/lora-hub/lora-hub-feature-list.md`.
+**Spec:** the goal prompt `local/goal-lora-hub-lf-11-12-screen-battery.md` (git-ignored, on this Mac only), and the LF-11 and LF-12 rows of `docs/lora-hub/lora-hub-tracker.md`.
 
 ## Global constraints
 
@@ -90,7 +90,7 @@
 
 - [x] **Step 1:** Run `/simplify`, fix what it finds, then run `just ci`.
 - [x] **Step 2:** Run `/code-review` at medium effort, fix what it finds, then run `just ci`. Record both image sizes in the handoff note.
-- [x] **Step 3:** Update the feature list rows LF-11 and LF-12, `docs/lora-hub/lora-hub-path.md`, `CHANGELOG.md`; run copy-review; commit.
+- [x] **Step 3:** Update the feature list rows LF-11 and LF-12, `docs/lora-hub/lora-hub-tracker.md`, `CHANGELOG.md`; run copy-review; commit.
 
 ### Task 5: Heltec V4 board proof (needs the owner)
 

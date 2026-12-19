@@ -8,7 +8,7 @@
 
 **Tech stack:** Rust, `hub-logic` (no_std, host tests with `cargo nextest`), esp-hal `=1.2.2`, esp-storage 0.10.0 through meshcore-fw-core's `Store::flash()` (`bfaloona/meshcore-rs` at `2d79a81`), toolchain `esp-1.97`, `just ci`.
 
-**Spec:** the goal prompt `local/goal-lora-hub-lf-10-messages-kept.md` (git-ignored, on this Mac only), and the LF-10 row of `docs/lora-hub/lora-hub-feature-list.md`.
+**Spec:** the goal prompt `local/goal-lora-hub-lf-10-messages-kept.md` (git-ignored, on this Mac only), and the LF-10 row of `docs/lora-hub/lora-hub-tracker.md`.
 
 ## Global constraints
 
@@ -147,7 +147,7 @@ Decision: write a fixed-slot log in `hub-logic` (about 200 lines with tests).
 
 - [ ] **Step 1:** Run `/simplify`; apply what holds up; run `just ci`.
 - [ ] **Step 2:** Run `/code-review` at medium effort on `main...goal/lf-10-messages-kept`; fix the findings; run `just ci`; record the two image sizes in the handoff note.
-- [ ] **Step 3: Docs.** LF-10 row in `docs/lora-hub/lora-hub-feature-list.md` to 50; a row in `docs/lora-hub/lora-hub-path.md`; `CHANGELOG.md`. Generic terms for the owner's radios.
+- [ ] **Step 3: Docs.** LF-10 row and a proof log row in `docs/lora-hub/lora-hub-tracker.md`; `CHANGELOG.md`. Generic terms for the owner's radios.
 - [ ] **Step 4: Commit** each in a small conventional commit, explicit paths, staged diff read for private data first.
 
 ### Task 5: Heltec V4 board proof (needs the owner)

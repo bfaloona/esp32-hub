@@ -9,7 +9,7 @@
 **Tech stack:** Rust, esp-hal `=1.2.2`, embassy, toolchain `esp-1.97`; meshcore-rs crates `meshcore` and `meshcore-fw-core` from `bfaloona/meshcore-rs` at `2d79a81`; `cargo nextest` for host tests; `just ci`.
 
 **Spec:** there is no single spec document. The plan draws on these sources; the second is on this Mac only:
-- `docs/lora-hub/lora-hub-feature-list.md`: LF-7 (post from a phone), LF-8 (send rules), decisions LQ-1 to LQ-4.
+- `docs/lora-hub/lora-hub-tracker.md` (then the feature list): LF-7 (post from a phone), LF-8 (send rules), decisions LQ-1 to LQ-4.
 - `local/lora-hub-port-to-meshcore-rs-estimate.md`, section "SCOPE-B: the read-and-post hub" (git-ignored, on this Mac only).
 - `research/lora-hub/CF-3-post-names.md`: option D1 (`HubName: TypedName: text`).
 
@@ -535,7 +535,7 @@ fn the_first_phone_time_sets_the_clock() {
 ### Task 13: Desk checks, band proof in source, reviews and docs
 
 **Files:**
-- Modify: `docs/lora-hub/lora-hub-feature-list.md` (LF-7 and LF-8 rows: 50, "built and tested on the Mac"), `docs/lora-hub/lora-hub-path.md` (a row for the change), `CHANGELOG.md`
+- Modify: `docs/lora-hub/lora-hub-tracker.md` (LF-7 and LF-8 rows: 50, "built and tested on the Mac"; a row for the change), `CHANGELOG.md`
 - Create: `local/lf-7-proof/band-proof.md`
 
 - [ ] **Step 1: Run** `just ci`. Expected: `All checks passed.`
@@ -564,7 +564,7 @@ The owner's Heltec V4, which runs MeshCore as a test sender today, is the hub fo
 - [ ] **Step 7 (owner): Antenna, again.** Confirm before the first post.
 - [ ] **Step 8 (owner): Post.** On the phone: join `esp32-hub`, open `http://192.168.4.1/post`, post as a nickname. Expected: the log shows `[mesh  ] post sent:`; the app shows `Hub` with `Nickname: text` on Public; the owner keeps a screenshot. Give all phone steps in one message.
 - [ ] **Step 9 (owner): Rate limit.** Post again within 30 s. Expected: the wait message on the page, and no second `post sent` line.
-- [ ] **Step 10: Record** a "Heltec V4, LF-7" row in `docs/lora-hub/lora-hub-path.md` with the log file names; set LF-7 to 100 for the Heltec V4 in the feature list only if both proofs passed.
+- [ ] **Step 10: Record** a "Heltec V4, LF-7" row in the board proof log of `docs/lora-hub/lora-hub-tracker.md` with the log file names; set LF-7 to Proved for the Heltec V4 in its feature table only if both proofs passed.
 - [ ] **Step 11 (owner): Restore the Heltec V4** to MeshCore from the backup when the owner wants it back as the test sender (a flash: the owner's go first, and the antenna on, because MeshCore transmits). Check with the serial tool in `local/` (`info`).
 
 ### Task 15: M2 board proof (needs the owner; blocked on the M2's USB port)
@@ -576,7 +576,7 @@ Blocked: the M2 does not show on USB (handoff note, 2026-12-16). Start when the 
 - [ ] **Step 3: Start lines.** Expected: `companion ready: Hub on 910525 kHz, SF 7, 62500 Hz, 22 dBm`. A TCXO fail shows as `radio init failed: Tcxo` repeating.
 - [ ] **Step 4 (owner): Receive proof** from the Heltec V4 on Public, a short message and one of at least 150 characters, as in Task 14 Step 6. Expected: `kept message from ... (from the companion)` for each.
 - [ ] **Step 5 (owner): Antenna, again, then post** from the phone as in Task 14 Step 8. Expected: `post sent` in the log and the post in the serial tool's `read` or the app.
-- [ ] **Step 6: Record** the M2 row and update LF-7, LF-8 (send rules) and LF-14 (the M2 board build) in the feature list.
+- [ ] **Step 6: Record** the M2 row and update LF-7, LF-8 (send rules) and LF-14 (the M2 board build) in the tracker's feature table.
 
 ## Edit history
 
