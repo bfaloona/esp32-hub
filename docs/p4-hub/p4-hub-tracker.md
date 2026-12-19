@@ -93,7 +93,7 @@ RT-23 to RT-26 are kept for the research of R2-3 to R2-6.
 
 Each item gets its steps when stage 2 ends.
 
-Plan (owner, 2026-12-19): R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on a shared set of crates for an offline hotspot with auth and sharing, in a repo of its own, so that the LoRa Hub can use the same crates. This project is the second user of those crates, after the LoRa Hub's hotspot code. Sketch, threat model and the WPA3 check: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
+Plan (owner, 2026-12-19): R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on a shared set of crates for an offline hotspot with auth and sharing, so that the LoRa Hub can use the same crates. The crates are meant for a repo of their own; when it is created is open. This project is the second user of those crates, after the LoRa Hub's hotspot code. Sketch, threat model and the WPA3 check: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
 
 - **R3-1, Wi-Fi hotspot.** The hub starts its own network with the name and password from the settings store. At the first start the hub makes a random password of its own. The radio code moves from the test build into the normal build.
 - **R3-1a, the admin.** One person controls the hub: the hotspot's password, who may upload, the settings. The hub makes an admin password and shows it on its screen on request; a phone that gives it gets the admin pages.
@@ -123,7 +123,7 @@ Names only, in a likely order.
 
 ## Questions for the owner before stage 3
 
-- Admin over the network, or at the hub's screen only? Over WPA2 and plain HTTP, any guest who knows the hotspot password can likely read another phone's traffic, so an admin password or cookie sent that way can be stolen. The 2026-12-16 decision on encryption assumed the hotspot's password covers this. A WPA3 hotspot would close the gap here; esp-hosted 2.12.3 passes the WPA3 settings to the C6, but it is not tested.
+- Admin over the network, or at the hub's screen only? Over WPA2 and plain HTTP, any guest who knows the hotspot password can likely read another phone's traffic, so an admin password or cookie sent that way can be stolen. The 2026-12-16 decision on encryption assumed the hotspot's password covers this. A WPA3 hotspot (esp-hosted 2.12.3 passes the settings to the C6; not tested) stops a guest who only listens, but not one who changes the page in transit or runs a second hotspot with the same password.
 - Which files does the hub offer first? TBD, Brandon to fill.
 - Does the admin password stay the same until the admin asks for a new one, or does the screen show a new one each time?
 - Decisions of the two-board hub roadmap ([`../lora-hub/two-board-hub/two-board-hub-roadmap.md`](../lora-hub/two-board-hub/two-board-hub-roadmap.md)) that touch this project: PD-10 (app model), PD-13 (serial protocol between the boards, content part) and PD-9 (clock source).

@@ -30,7 +30,7 @@ These decisions replace the 2026-12-15 rule that no other repo is created now.
 
 ## Under all three (owner, 2026-12-19)
 
-An idea, not a decision to create a repo: a separate repo of Rust crates for embedded firmware that give an offline Wi-Fi hotspot with auth and sharing. The owner says it lies under every plan in this repo, and that it might replace his work on `meshcore-firmware-rs`. The P4 hub's R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are to be built on it. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
+A set of Rust crates for embedded firmware that give an offline Wi-Fi hotspot with auth and sharing. The owner says it lies under every plan in this repo. Decided: the P4 hub's R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on it. Open: when the crates get a repo of their own. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
 
 ## Priorities and where work goes
 
