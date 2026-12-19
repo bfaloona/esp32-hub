@@ -8,7 +8,7 @@ The repo holds two projects of equal priority and one idea. The repo began as on
 
 | Project | Board | Where | Tracker | After the split |
 |---|---|---|---|---|
-| PRJ-1: P4 hub firmware (first named "display board base firmware") | Elecrow CrowPanel Advanced 7" (ESP32-P4) | `p4-hub/`, `crates/hub-link`, `docs/p4-hub/`, the files at the top of `research/` | [`p4-hub/p4-hub-tracker.md`](p4-hub/p4-hub-tracker.md); design in [`../p4-hub/README.md`](../p4-hub/README.md) | This repo, renamed `panel-hub` |
+| PRJ-1: P4 hub firmware (first named "display board base firmware") | Elecrow CrowPanel Advanced 7" (ESP32-P4) | `p4-hub/`, `crates/hub-link`, `docs/p4-hub/`, the RT files at the top of `research/` | [`p4-hub/p4-hub-tracker.md`](p4-hub/p4-hub-tracker.md); design in [`../p4-hub/README.md`](../p4-hub/README.md) | This repo, renamed `panel-hub` |
 | PRJ-2: LoRa Hub | Heltec V4 and Elecrow ThinkNode M2 (ESP32-S3, LoRa), equal targets | `firmware/`, `crates/hub-logic`, `crates/hub-sim`, `crates/hub-meshcore-rs`, `fuzz/`, `scripts/sim.sh`, `docs/lora-hub/`, `research/lora-hub/` | [`lora-hub/lora-hub-tracker.md`](lora-hub/lora-hub-tracker.md) | A new repo, `lora-hub` |
 | PRJ-3: two-board offline survival hub with mesh (an idea) | Both | `docs/lora-hub/two-board-hub/`, `research/lora-hub/two-board-hub/` | [`two-board-hub-roadmap.md`](lora-hub/two-board-hub/two-board-hub-roadmap.md) | Goes to `lora-hub` with PRJ-2 |
 

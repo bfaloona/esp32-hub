@@ -11,7 +11,7 @@ Work on the project that the task names. [docs/projects.md](docs/projects.md), "
 
 | Project | What it is | Folders |
 |---|---|---|
-| P4 hub firmware | A base firmware for the Elecrow CrowPanel Advanced 7" touchscreen board (ESP32-P4) | `p4-hub/`, `crates/hub-link`, `docs/p4-hub/`, the files at the top of `research/` |
+| P4 hub firmware | A base firmware for the Elecrow CrowPanel Advanced 7" touchscreen board (ESP32-P4) | `p4-hub/`, `crates/hub-link`, `docs/p4-hub/`, the RT files at the top of `research/` |
 | LoRa Hub | Firmware for a LoRa board (Heltec V4 or Elecrow ThinkNode M2, both ESP32-S3) that shows MeshCore radio messages to phones over its own hotspot | `firmware/`, `crates/hub-logic`, `crates/hub-sim`, `crates/hub-meshcore-rs`, `fuzz/`, `scripts/sim.sh`, `docs/lora-hub/`, `research/lora-hub/` |
 | Two-board hub (an idea) | Both boards in one product: the LoRa board always on, the touchscreen board as its large screen | `docs/lora-hub/two-board-hub/`, `research/lora-hub/two-board-hub/` |
 | Shared | | `docs/projects.md`, `docs/development.md`, `research/topics.md` |
