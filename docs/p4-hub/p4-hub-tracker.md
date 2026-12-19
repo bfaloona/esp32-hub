@@ -9,7 +9,7 @@ Issues to investigate are in [`BUGS.md`](BUGS.md). The evidence for each result 
 | What | State |
 |---|---|
 | Next work | R2-3 (UI kit) starts from `main`, which holds R2-2 (settings store) since `b2c6526`. Goal prompt: `local/goal-p4-hub-r2-3-ui-kit.md`. |
-| Waiting on the owner | The current readings with the inline USB meter (2026-12-17) are done but not recorded. Choice pending in `handoff/2026-12-17-p4-current-measurements.md`: A (try holding the radio chip off in deep sleep), B (record the readings in RT-17 (display board power) and flash the normal build back) or C (flash the normal build back only). The board still runs the power-test build. |
+| Waiting on the owner | The current readings with the inline USB meter (2026-12-17) are done but not recorded. Choice pending in `handoff/2026-12-17-p4-current-measurements.md`: A (try holding the radio chip off in deep sleep), B (record the readings in RT-17 (display board power) and flash the normal build back) or C (flash the normal build back only). The board still ran the power-test build on 2026-12-17 in the evening. |
 | Not started | R1-6 (a 24 hour run). Goal prompt: `local/goal-p4-hub-r1-6-overnight-run.md`. |
 
 ## The plan (owner, 2026-12-15)
@@ -98,9 +98,8 @@ Names only, in a likely order.
 - Battery: a battery and charging part, sleep with the radio on.
 - Installable apps, after the app model is decided.
 - Signed images and secure boot, after a second board exists.
+- The serial link to another board, over `crates/hub-link` (the serial line protocol; `p4-hub/base/src/link.rs` uses it today). BUG-4 (light sleep refused after `OK SLEEP`) blocks it. The two-board hub idea that would use it moves with the LoRa Hub (owner, 2026-12-18).
 - A second board, or board version V2.0.
-
-The link to a LoRa board left this list on 2026-12-18: the two-board hub idea moves with the LoRa Hub. `crates/hub-link` (the serial line protocol) stays here.
 
 ## Questions for the owner before stage 3
 

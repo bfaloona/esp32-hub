@@ -19,14 +19,14 @@ Boards: the Elecrow ThinkNode M2 and the Heltec V4 (V4.3) are equal targets, and
 
 - **State, per board:** Not started; Design (a stub or a design); Mac (built and tested on the Mac, in host tests or the simulator); Runs (runs on the board); Proved (proved on the board with a log line and, for a page, the owner's phone). These are the levels of the 0 to 100 scale used before 2026-12-18 (0, 25, 50, 75, 100).
 - **Sources:** [M] seen on a board, [R] read in source, [E] Claude's estimate. "meshcore-rs" means the pinned commit `2d79a81` of `bfaloona/meshcore-rs`, a fork of `cm4ker/meshcore-rs`.
-- LF-1 to LF-4 were proved on the M2 on 2026-12-14 and 2026-12-15 with the older firmware (the oxymesh radio driver and `mc-air`). The firmware has used meshcore-rs since 2026-12-16, so those proofs must run again on the M2.
+- **M2 column:** derived by Claude on 2026-12-18 from the proof log below. On 2026-12-15 the repo's hub on the older firmware (the oxymesh radio driver and `mc-air`) received on the M2, kept a message, ran the open hotspot and the captive portal. The firmware has used meshcore-rs since 2026-12-16, so those proofs must run again on the M2.
 
 ## Features
 
 | ID | Feature | Heltec V4 | M2 | Left |
 |---|---|---|---|---|
 | LF-1 | Radio receive on the US preset | Proved | Mac (proved on the older firmware) | M2 proof on meshcore-rs. The V4.2 front end path (GC1109) is in code but never ran [M]. |
-| LF-2 | Public channel decode, the message store and the copy check | Proved | Mac (proved on the older firmware) | M2 proof. |
+| LF-2 | Public channel decode, the message store and the copy check | Proved | Mac (a message kept on the older firmware; the copy check was seen only on the Heltec V4) | M2 proof. |
 | LF-3 | Open Wi-Fi hotspot with DHCP | Proved | Mac (proved on the older firmware) | M2 proof. |
 | LF-4 | Captive portal (the join page opens by itself) | Runs | Mac (proved on the older firmware, Android) | An iPhone on any board. No log line was captured during a join on the Heltec V4 [M]. |
 | LF-5 | Phone pages: home, messages, status, debug | Runs | Mac | Open home, status and debug on a phone; only `/messages` was seen [M]. |
@@ -35,7 +35,7 @@ Boards: the Elecrow ThinkNode M2 and the Heltec V4 (V4.3) are equal targets, and
 | LF-8 | Send rules: post names and a rate limit | Mac | Mac | The board check of the rate limit, with LF-7 (post from a phone). |
 | LF-9 | Hotspot password (build feature `hotspot-password`) | Proved | Mac | M2 proof. On the Heltec V4: the owner skipped the check that a saved phone rejoins after a restart; a record cut off mid-write is tested on the Mac only; free heap with a phone joined on WPA2 was not measured (58,600 bytes free 60 s after start with no phone) [M]. Plan: [`lora-hub-lf-9-hotspot-password-plan.md`](lora-hub-lf-9-hotspot-password-plan.md). |
 | LF-10 | Messages kept over a restart | Runs | Mac | On the Heltec V4: a write cut off on the board, and a late copy of a kept message. How long a sector erase pauses the radio and the hotspot is not measured [E]. M2 proof. Plan: [`lora-hub-lf-10-messages-kept-plan.md`](lora-hub-lf-10-messages-kept-plan.md). |
-| LF-11 | Screen | Proved (owner's photo) | Mac | M2 proof. One write timed out right after the companion started [M]. The M2's OLED type (SH1106) comes from MeshCore's target, not from a log [R]. Plan: [`lora-hub-lf-11-12-screen-battery-plan.md`](lora-hub-lf-11-12-screen-battery-plan.md). |
+| LF-11 | Screen | Runs (the owner's photo shows the four lines) | Mac | M2 proof. One write timed out right after the companion started [M]. The M2's OLED type (SH1106) comes from MeshCore's target, not from a log [R]. Plan: [`lora-hub-lf-11-12-screen-battery-plan.md`](lora-hub-lf-11-12-screen-battery-plan.md). |
 | LF-12 | Battery reading | Runs | Not built: always `Batt --` | On the Heltec V4: a meter reading of the cell (it read 4068 mV, 92%, charging [M]); what it reads with no cell. The M2's battery pin is on ADC2, which Wi-Fi also uses, and the owner's M2 has no cell [R]. |
 | LF-13 | A 24 hour run | Not started | Not started | The run, after the owner's start answers. Desk checks and pass rules are done. The log needs the Mac awake and the port held by `cat` [M]. |
 | LF-14 | The M2 board build | Not about the Heltec | Mac | One flash session [E], once the M2 shows on USB. The M2 build of meshcore-rs has never run on the M2 [M]. |
