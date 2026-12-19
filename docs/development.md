@@ -267,7 +267,7 @@ The push of the tag starts one more CI run.
 
 - Commit messages use the conventional commit format: `feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`.
 - A code comment says why, not what.
-- Use the terms in [`research/topics.md`](../research/topics.md): core board, display board, core mode, expanded mode, standby.
+- For the two-board hub, use the terms in [`research/topics.md`](../research/topics.md): core board, display board, core mode, expanded mode, standby.
 - Example data uses invented names.
 
 | Topic | State |

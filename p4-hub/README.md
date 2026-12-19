@@ -1,8 +1,42 @@
 # P4 hub firmware
 
-Firmware in Rust for an ESP32-P4 touch display board, and a Mac simulator that runs the same app code. The board in hand is the Elecrow CrowPanel Advanced 7" V1.2 (ESP32-P4 at chip revision v1.3, 1024x600 MIPI-DSI panel, capacitive touch). The stack is the one chosen for PD-2 (display board stack and GUI toolkit): Rust `std` on ESP-IDF v5.5.2, with LVGL 9.5 through `lv_bevy_ecs`. The results that led to it are in `research/RT-6-gui-toolkit.md`, "POC-2 proof results". The plan for the firmware is in `docs/projects.md`, "PRJ-1: P4 hub firmware".
+Firmware in Rust for an ESP32-P4 touch display board, and a Mac simulator that runs the same app code. The board in hand is the Elecrow CrowPanel Advanced 7" V1.2 (ESP32-P4 at chip revision v1.3, 1024x600 MIPI-DSI panel, capacitive touch). The stack is the one chosen for PD-2 (display board stack and GUI toolkit): Rust `std` on ESP-IDF v5.5.2, with LVGL 9.5 through `lv_bevy_ecs`. The results that led to it are in `research/RT-6-gui-toolkit.md`, "POC-2 proof results". The status, the next steps and the decisions are in `docs/p4-hub/p4-hub-tracker.md`.
 
 The firmware runs one app, the demo: a test screen with three pages. Controls has buttons, a switch, a backlight slider and a touch pad. Read has 196 KB of wrapped text with an automatic scroll test. Scripts has one line in each of several scripts.
+
+## Goal and fixed points
+
+A multi-purpose base firmware in Rust for the display board. When the base is complete, an app built on it starts on a board that works: the screen, touch, fonts, power, storage and radio are there, and the board recovers from faults by itself. The owner on 2026-12-15: "the final goal of this repo is somewhat up in the air. I'm leaning toward a multi-purpose base firmware for the board in rust, mainly because that directly supports the larger more specific goals I started with." Later that day he set the plan that the tracker keeps as "The plan (owner, 2026-12-15)".
+
+- **Board V2.0 (not owned):** the same board with an ESP32-P4 at chip revision v3.2, two microphones and a clock chip ([Elecrow's readme](https://github.com/Elecrow-RD/CrowPanel-Advanced-7inch-ESP32-P4-HMI-AI-Display-1024x600-IPS-Touch-Screen/blob/master/readme.md), read 2026-12-15). esp-hal needs revision v3.0 or later, so esp-hal can run on V2.0 and not on V1.2. On 2026-12-15, esp-hal on the P4 has no Wi-Fi through the C6 and no backlight dimming ([RT-3](../research/RT-3-rust-on-esp32-p4.md)). Elecrow's product page does not say which board version ships. A V2.0 purchase reopens PD-1 of the two-board hub roadmap (keep or exchange the display board), decided "keep" on 2026-12-15.
+- **Stands alone:** it does not rely on another board. It wakes and manages power by itself: touch, a timer, its own idle policy. No load switch is assumed.
+- **The link to another board** is an optional module (cargo feature `link`). The two-board hub idea would turn it on.
+- **Names** (decided 2026-12-15): the folder is `p4-hub/` and the crates are `p4-hub` (the board build), `p4-hub-base`, `p4-hub-demo` and `p4-hub-sim`. The word "demo" stays for the first app. At the split the repo becomes `panel-hub` (owner, 2026-12-18).
+- **Other board versions:** TBD, Brandon to fill.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| Base | The code every app on this board needs. It never calls into an app. Its parts: the board module, the platform layer, and the base logic. The crate `p4-hub-base` (`p4-hub/base`) holds the board module, the base logic and the traits that the platform layer implements. |
+| Board module | The facts and part choices of one physical board. `p4-hub/base/src/board`, one file for each board. |
+| Platform layer | The only code that calls ESP-IDF. `p4-hub/firmware/src/platform`. |
+| Base logic | The rest of the base: state machines, parsers, rules. It names no pin and calls no ESP-IDF function. The power state machine (`power.rs`), the link's command handling (`link.rs`) and the shell (`shell.rs`). |
+| Shell | The part of the base logic that starts LVGL, hands the screen to one app and runs the main loop. |
+| App | What a user sees and does. It is built on the base through one small interface (`p4-hub/base/src/app.rs`: the traits `Base` and `App`). The app model for the product (PD-10 of the two-board hub roadmap) is open; the interface here is only the smallest seam that lets one app run. |
+| Demo | The first app, the crate `p4-hub-demo` (`p4-hub/demo`): the three test pages (Controls, Read, Scripts). It is the fixed load for measurements. It is not optimized, and it is not the product. |
+
+### Existing projects
+
+A search on 2026-12-15 found no project that combines Rust on ESP-IDF, LVGL and this board. The closest, and how each differs:
+
+| Project | What it is | How it differs |
+|---|---|---|
+| [Tactility](https://github.com/TactilityProject/Tactility) | An OS for ESP32 touch devices: launcher, settings, files, Wi-Fi, apps from SD card. C++, ESP-IDF, LVGL. | Has a device folder for this board on its main branch (first commit 2026-12-15; not in its v0.8.0 release). Not run here. Apps are C or C++, not Rust. Its website lists Meshtastic and MeshCore. GPL-3.0 firmware. |
+| [mym5stack](https://github.com/ikegam/mym5stack) | Rust `std` firmware for the M5Stack Tab5 (ESP32-P4), with Wi-Fi through esp-hosted | An app, not a base. A different board. No LVGL. Its esp-hosted setup from Rust is a pattern to read. |
+| [p4os](https://github.com/sonpython/p4os) | A Rust OS for the ESP32-P4 at chip revision v1.x: touch desktop, apps, Wi-Fi, SD card, settings, a host simulator | Bare metal: no ESP-IDF, its own GUI toolkit. A different board. |
+| [ESP32-P4 Launcher](https://github.com/giltal/ESP32_P4_Launcher) | Firmware that loads apps from SD card, with updates | C apps, for games and emulators. This board is not listed. |
+| [Meck-P4](https://github.com/pelgraine/Meck-P4) | A MeshCore client with a reader and maps for the LilyGo T-Display P4 | A finished client in C, not a base. A different board. It covers two of the larger aims directly. |
 
 ## Structure
 

@@ -2,7 +2,9 @@
 
 Findings go in one file per topic. The files of the P4 hub firmware, and RT-7 (apps and content from the SD card), are at the top of this folder. The files of the LoRa Hub are in `lora-hub/`, and the files of the two-board hub are in `lora-hub/two-board-hub/`.
 
-## Terms
+## Terms of the two-board hub
+
+These terms belong to PRJ-3 (the two-board hub idea). The P4 hub firmware and the LoRa Hub do not use them for their own boards.
 
 | Term | Meaning |
 |---|---|
@@ -45,8 +47,7 @@ Findings go in one file per topic. The files of the P4 hub firmware, and RT-7 (a
 | Item | Where |
 |---|---|
 | POC-1b hardware unknowns PROB-1 to PROB-7: LED pin, GPIO48, battery divider, GPS pins, power latch, PSRAM, ADC2 reads with Wi-Fi on. | `lora-hub/POC-1b-m2-pins-and-radio-preset.md` |
-| The esp-radio version that matches esp-hal 1.2.x (1.0.0-rc.0 is the newest; 1.0.0-beta.1 is old). Update 2026-12-14: images on esp-hal 1.2.3 do not start on the M2 (BRD-11), and the firmware moves to the esp-hal 1.3.0 version set with `esp-radio` 1.0.0-rc.0 (SH-8 in RT-15). Second update 2026-12-14: esp-hal 1.2.3 starts on the M2 when the esp toolchain is version 1.97.0.0 (`lora-hub/MP-3-oxymesh-on-the-m2.md`). The move is now one of two ways. The other way, not tested yet, keeps `firmware/` on esp-hal 1.2.x and builds it with esp toolchain 1.97.0.0. | `lora-hub/POC-1b-m2-pins-and-radio-preset.md`, Q5 |
-| Phases, next steps and pending decisions. | [`docs/lora-hub/two-board-hub/two-board-hub-roadmap.md`](../docs/lora-hub/two-board-hub/two-board-hub-roadmap.md) |
+| The two-board hub's phases, next steps and pending decisions. | [`docs/lora-hub/two-board-hub/two-board-hub-roadmap.md`](../docs/lora-hub/two-board-hub/two-board-hub-roadmap.md) |
 
 ## Core features
 

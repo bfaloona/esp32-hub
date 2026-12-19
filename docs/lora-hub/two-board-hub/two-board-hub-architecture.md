@@ -1,6 +1,6 @@
 # Architecture
 
-> **Scope, 2026-12-15.** This document describes the two-board offline survival hub (PRJ-3 in [`projects.md`](../../projects.md)). The repo's main project is now the P4 hub firmware (PRJ-1), which this document does not cover. This document stays as written until PRJ-3 moves to a repo of its own.
+> **Scope, 2026-12-15, updated 2026-12-18.** This document describes the two-board offline survival hub (PRJ-3 in [`projects.md`](../../projects.md)), an idea that moves to the `lora-hub` repo with the LoRa Hub. It does not cover the P4 hub firmware (PRJ-1). It stays as written until that move.
 
 For the terms (core board, display board, core mode, expanded mode, standby), see [`research/topics.md`](../../../research/topics.md).
 

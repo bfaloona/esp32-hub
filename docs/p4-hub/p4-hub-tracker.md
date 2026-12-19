@@ -33,6 +33,24 @@ Issues to investigate are in [`BUGS.md`](BUGS.md). The evidence for each result 
 | Encryption between a phone and the hub | Plain HTTP for the first version. A hub with no internet cannot get a certificate that phones trust, so the hotspot's password is the cover for what phones send, the admin password included. |
 | Which files the hub offers first | TBD, Brandon to fill. |
 
+## Hardware needs (owner, 2026-12-15)
+
+The owner's list of 2026-12-15 for a hub project that is not tied to one board. The owner added the battery and the microphone on a proposal from Claude. The level of those two items is proposed, not decided.
+
+| Need | Level |
+|---|---|
+| Touchscreen | Required |
+| BLE | Required |
+| Wi-Fi | Required |
+| SD card | Required |
+| Medium or more RAM and flash | Required |
+| Decent processor speed | Required |
+| Battery with charging | Required (proposed) |
+| LoRa | Ideal |
+| Good power management | Ideal |
+| Speakers | Ideal |
+| Microphone | Ideal (proposed) |
+
 ## Stage 1: finish what is nearly done
 
 | ID | Item | Status |
@@ -105,6 +123,7 @@ Names only, in a likely order.
 
 - Which files does the hub offer first? TBD, Brandon to fill.
 - Does the admin password stay the same until the admin asks for a new one, or does the screen show a new one each time?
+- Decisions of the two-board hub roadmap ([`../lora-hub/two-board-hub/two-board-hub-roadmap.md`](../lora-hub/two-board-hub/two-board-hub-roadmap.md)) that touch this project: PD-10 (app model), PD-13 (serial protocol between the boards, content part) and PD-9 (clock source).
 
 ## Risks that shape the order
 
