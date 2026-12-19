@@ -16,15 +16,13 @@ A multi-purpose base firmware in Rust for the display board. When the base is co
 
 ### Terms
 
+The terms that the Structure table below does not define:
+
 | Term | Meaning |
 |---|---|
-| Base | The code every app on this board needs. It never calls into an app. Its parts: the board module, the platform layer, and the base logic. The crate `p4-hub-base` (`p4-hub/base`) holds the board module, the base logic and the traits that the platform layer implements. |
-| Board module | The facts and part choices of one physical board. `p4-hub/base/src/board`, one file for each board. |
-| Platform layer | The only code that calls ESP-IDF. `p4-hub/firmware/src/platform`. |
 | Base logic | The rest of the base: state machines, parsers, rules. It names no pin and calls no ESP-IDF function. The power state machine (`power.rs`), the link's command handling (`link.rs`) and the shell (`shell.rs`). |
 | Shell | The part of the base logic that starts LVGL, hands the screen to one app and runs the main loop. |
-| App | What a user sees and does. It is built on the base through one small interface (`p4-hub/base/src/app.rs`: the traits `Base` and `App`). The app model for the product (PD-10 of the two-board hub roadmap) is open; the interface here is only the smallest seam that lets one app run. |
-| Demo | The first app, the crate `p4-hub-demo` (`p4-hub/demo`): the three test pages (Controls, Read, Scripts). It is the fixed load for measurements. It is not optimized, and it is not the product. |
+| App | What a user sees and does. It is built on the base through one small interface (`base/src/app.rs`: the traits `Base` and `App`). The app model for the product (PD-10 of the two-board hub roadmap) is open; the interface here is only the smallest seam that lets one app run. |
 
 ### Existing projects
 
