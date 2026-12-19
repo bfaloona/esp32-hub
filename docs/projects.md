@@ -1,6 +1,6 @@
 # What this repo holds
 
-Status: the owner's statements of 2026-12-15, with the state of the work on 2026-12-16. It decides nothing that the roadmap lists as open.
+Status: the owner's statements of 2026-12-15, with the state of the work on 2026-12-16, and the split decisions of 2026-12-18. It decides nothing that the roadmap lists as open.
 
 This repo is the P4 hub repo. Its main project is PRJ-1, the P4 hub firmware. The repo began as one product, a hub with two boards and a LoRa radio, and two projects from that time stay here until they move to a repo of their own.
 
@@ -10,20 +10,29 @@ This repo is the P4 hub repo. Its main project is PRJ-1, the P4 hub firmware. Th
 - The firmware stays in Rust with its own base. Tactility and p4os (see "Existing projects") are code to read, not a base.
 - Abstract the board, so that other boards can be added.
 - Take reasonable measures to isolate the base from ESP-IDF, so that a later move to esp-hal or another Rust system stays possible.
-- PRJ-1 (the P4 hub firmware) takes over this repo. The LoRa part is an add-on.
-- No other repo is created now. PRJ-2 (the LoRa Hub) and PRJ-3 (the two-board offline survival hub) stay as they are, to move later. No date is set.
+- PRJ-1 (the P4 hub firmware) takes over this repo. The LoRa part is an add-on. (Replaced on 2026-12-18; see "The split".)
+
+## The split (owner, 2026-12-18)
+
+These decisions replace the 2026-12-15 rule that no other repo is created now.
+
+- **Two repos.** This repo is renamed `panel-hub` and keeps PRJ-1 (the P4 hub firmware). PRJ-2 (the LoRa Hub) moves to a new repo, `lora-hub`, and brings its own git history.
+- **No MeshCore in panel-hub.** `crates/hub-link` (a serial line protocol with no MeshCore code) stays in panel-hub. PRJ-3 (the two-board hub) moves to `lora-hub` as a later idea there; if it is built, lora-hub takes `hub-link` as a git dependency.
+- **Order.** The planning docs are thinned first, and each project folder is shaped as a future repo root. The split follows as a folder move. No date is set.
+- **Doc shape.** One tracker per project holds status, next steps and decisions. The panel-hub tracker replaces the P4 hub roadmap. The lora-hub tracker merges the feature list and the path doc, with the board proof log as a section. A plan leaves `docs/` when its feature is finished. This file becomes a short map of the repos.
+- **The survival source program** (RT-16) still gets a repo of its own later. Until then it goes with PRJ-3.
 
 ## Priorities and where work goes
 
-The owner asked on 2026-12-16 for rules that keep the three projects from being mixed up. The repo stays one repo.
+The owner asked on 2026-12-16 for rules that keep the three projects from being mixed up. Until the split, the repo stays one repo.
 
-- **Priority.** PRJ-1 (the P4 hub firmware) is the work. PRJ-2 (the LoRa Hub) and PRJ-3 (the two-board hub) get work only when the owner asks for it by name.
+- **Priority (owner, 2026-12-18).** PRJ-1 (the P4 hub firmware) and PRJ-2 (the LoRa Hub) are equal. Neither is the default: a session works on the project the owner names. PRJ-3 (the two-board hub) gets work only when the owner asks for it by name.
 - **Folders.** The root folder `firmware/` belongs to PRJ-2 (the LoRa Hub), not to PRJ-1 (the P4 hub firmware). The firmware of PRJ-1 is `p4-hub/firmware`. In `docs/` and `research/`, the files of PRJ-2 are in a `lora-hub/` folder and the files of PRJ-3 in a `two-board-hub/` folder; the files of PRJ-1 and the shared files stay at the top. A new file for a project goes into that project's folder from the start, and a document name carries its project (`two-board-hub-roadmap.md`, not `roadmap.md`). The table in [`../README.md`](../README.md), "Where things are", maps each folder to its project.
 - **This file holds the priorities.** A decision that a task prompt or a session note records goes into this file in the same piece of work. Where an older document differs from this file, this file is right.
 - **Branches.** New work starts from `main`. A branch is named for its project and topic: `p4-hub/reader-view`, `lora-hub/battery-reading`, `docs/roadmap`. Do not put work for one project on a branch named for another. The branch `poc/core-esp-hal` holds work of both kinds from before this rule.
 - **Research numbers.** A new research file takes the next free RT number in [`../research/topics.md`](../research/topics.md), and its row there is added in the same commit, so two sessions do not pick the same number. RT-21 to RT-26 are reserved for stage 2 of the P4 hub roadmap; new research for PRJ-2 starts at RT-27.
 - **A document from before 2026-12-15** that says "the hub" means PRJ-3 (the two-board hub).
-- **The survival source program** (RT-16, research on survival content and its sources) will get a repo of its own at some point (owner, 2026-12-16). No date is set. Until then its file is in `research/two-board-hub/`, and it is not part of PRJ-1 (the P4 hub firmware).
+- **The survival source program** (RT-16, research on survival content and its sources) will get a repo of its own at some point (owner, 2026-12-16). No date is set. Until then its file is in `research/two-board-hub/`, and it is not part of PRJ-1 (the P4 hub firmware). At the split it goes to `lora-hub` with PRJ-3.
 
 ## The projects
 
