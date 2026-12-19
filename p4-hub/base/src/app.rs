@@ -9,6 +9,7 @@ use alloc::string::String;
 
 use crate::fonts::FontBlob;
 use crate::idle::{IdleConfig, IdleState};
+use crate::settings::SettingsApi;
 use crate::storage::Storage;
 
 /// What the base gives an app. The screen to build on is LVGL's active screen.
@@ -23,7 +24,8 @@ pub trait Base {
     fn flush_report(&self) -> String;
 
     /// Set the brightness the screen has when it is on, 0 to 100. Returns a
-    /// status word for a log line.
+    /// status word for a log line. The settings store keeps it (10 or more)
+    /// for the next start.
     fn set_brightness(&self, percent: u32) -> &'static str;
 
     /// Hold the board awake: the screen stays on and bright while the app
@@ -35,6 +37,7 @@ pub trait Base {
     /// The times after which the board dims, turns its screen off and enters
     /// its low state.
     fn idle_config(&self) -> IdleConfig;
+    /// The settings store keeps the new times for the next start.
     fn set_idle_config(&self, config: IdleConfig);
 
     /// Let the radio chip run, or hold it off. It is off after start. The
@@ -51,6 +54,9 @@ pub trait Base {
 
     /// The SD card service. No call waits.
     fn storage(&self) -> &dyn Storage;
+
+    /// The settings that survive a reset. No call waits.
+    fn settings(&self) -> &dyn SettingsApi;
 }
 
 /// What an app gives the base.

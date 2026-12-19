@@ -5,6 +5,7 @@ mod bringup;
 mod card_test;
 #[cfg(feature = "link")]
 mod link;
+pub mod nvs;
 mod parts;
 mod power;
 #[cfg(feature = "radio-test")]
@@ -66,7 +67,6 @@ impl Sys for Esp {
         power::store_boot_record(record);
     }
 
-    #[cfg(feature = "fault-test")]
     fn restart() -> ! {
         unsafe { esp_restart() }
     }

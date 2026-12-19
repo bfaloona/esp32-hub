@@ -30,6 +30,7 @@ use crate::fonts::FontBlob;
 use crate::hal::{BootInfo, PowerHw, TouchSignal};
 use crate::idle::{Idle, IdleConfig, IdleState, TouchGate};
 use crate::power::{self, Power};
+use crate::settings::{Batch, SettingsApi, SettingsSink, SharedSettings, StoreParts, WriteReport};
 use crate::storage::{QuiesceStep, Reply, Request, Storage, quiesce_step};
 
 // Draw buffer under test; set P4_DRAW_LINES and P4_DRAW_PSRAM=1 at build time to compare.
@@ -71,10 +72,13 @@ pub trait Sys: 'static {
     fn main_stack_min_free() -> u32;
     /// Keep the boot record where the next boot finds it, whatever the reset.
     fn store_boot_record(record: BootRecord);
-    /// Restart the chip now.
-    #[cfg(feature = "fault-test")]
+    /// Restart the chip now. Only `Stop::restart` calls it, which first
+    /// unmounts the card and writes the settings.
     fn restart() -> !;
 }
+
+/// `save_now` writes at most this often.
+const SAVE_NOW_GAP_US: i64 = 1_000_000;
 
 /// The longest time between two feeds of the watchdog from the flush.
 const WATCHDOG_FEED_US: i64 = 1_000_000;
@@ -106,6 +110,8 @@ fn build_variant() -> String {
     name.push_str(&format!(" +radio-test({} s)", crate::radio_test::WINDOW_S));
     #[cfg(feature = "fault-test")]
     name.push_str(&format!(" +fault-test({:?})", crate::fault_test::FAULT));
+    #[cfg(feature = "settings-test")]
+    name.push_str(&format!(" +settings-test({})", crate::settings_test::RUN));
     if let Some(value) = crate::power::DEEP_HOLD_PADS {
         name.push_str(&format!(" +deep-hold-pads({value})"));
     }
@@ -117,7 +123,7 @@ fn build_variant() -> String {
 fn make_fault<P: Sys, H: PowerHw>(
     fault: crate::fault_test::Fault,
     power: &mut Power<H>,
-    storage: &dyn Storage,
+    stop: &Stop,
     #[cfg(feature = "link")] boots: u32,
     #[cfg(feature = "link")] link: &mut crate::link::Link<
         alloc::boxed::Box<dyn crate::link::LinkPort>,
@@ -204,9 +210,27 @@ fn make_fault<P: Sys, H: PowerHw>(
             let refused = power.deep_sleep(ft::DEEP_SLEEP_S, 0);
             log::warn!(target: "fault", "{fault:?}: deep sleep refused: {refused:?}");
         }
-        Fault::Restart => {
-            quiesce::<P>(storage, "restart");
-            P::restart()
+        Fault::Restart => stop.restart::<P>("restart"),
+        Fault::SettingsBad => {
+            log::info!(target: "fault", "settings-bad: values read, factory reset next");
+            stop.factory_reset::<P>();
+        }
+        Fault::NvsFull => {
+            use crate::settings::Key;
+            stop.settings.set(Key::Brightness, 60);
+            stop.flush::<P>("the full-store check");
+            let kept = stop.settings.get(Key::Brightness);
+            log::info!(target: "fault", "nvs-full: brightness in RAM {kept}");
+        }
+        Fault::SettingsNewer => {
+            use crate::settings::Key;
+            stop.sink.borrow_mut().log_stats();
+            let kept = stop.settings.set(Key::Brightness, 60);
+            log::info!(target: "fault", "settings-newer: set brightness 60, in RAM {kept}");
+            stop.flush::<P>("the newer-store check");
+            stop.sink.borrow_mut().log_stats();
+            P::delay_ms(200);
+            stop.factory_reset::<P>();
         }
         Fault::Spin => loop {
             core::hint::spin_loop();
@@ -437,6 +461,159 @@ fn quiesce<P: Sys>(storage: &dyn Storage, why: &str) {
     }
 }
 
+/// What must finish before a deep sleep or a restart: the card service
+/// unmounts (design rule 13 of R2-1, SD card), then the settings are written.
+struct Stop {
+    storage: Rc<dyn Storage>,
+    settings: Rc<SharedSettings>,
+    sink: Rc<RefCell<alloc::boxed::Box<dyn SettingsSink>>>,
+}
+
+impl Stop {
+    /// Send `batch`, wait up to `wait_ms` for every write while feeding the
+    /// watchdog, and take the reports. Returns whether every write finished
+    /// in time, and the reports merged.
+    fn send_and_wait<P: Sys>(&self, batch: Option<Batch>, wait_ms: u32) -> (bool, WriteReport) {
+        let mut sink = self.sink.borrow_mut();
+        if let Some(batch) = batch {
+            sink.send(batch);
+        }
+        let mut done = false;
+        for _ in 0..wait_ms.div_ceil(100) {
+            P::feed_watchdog();
+            if sink.drain(100) {
+                done = true;
+                break;
+            }
+        }
+        let mut merged = WriteReport::default();
+        while let Some(report) = sink.poll() {
+            self.settings.inner.borrow_mut().report(&report);
+            merged.writes += report.writes;
+            merged.factory_reset |= report.factory_reset;
+            merged.failed.extend(report.failed);
+        }
+        (done, merged)
+    }
+
+    /// Send every unsaved change without waiting; the main loop takes the
+    /// reports.
+    fn send_now(&self) {
+        if let Some(batch) = self.settings.inner.borrow_mut().take_all() {
+            self.sink.borrow_mut().send(batch);
+        }
+    }
+
+    /// Write every unsaved change now, and wait up to 1 s.
+    fn flush<P: Sys>(&self, why: &str) {
+        let batch = self.settings.inner.borrow_mut().take_all();
+        if !self.send_and_wait::<P>(batch, 1000).0 {
+            log::warn!(target: "settings", "writes before {why} not finished in 1 s");
+        }
+    }
+
+    fn before_deep_sleep<P: Sys>(&self) {
+        quiesce::<P>(&*self.storage, "deep sleep");
+        self.flush::<P>("deep sleep");
+    }
+
+    /// The one restart path.
+    fn restart<P: Sys>(&self, why: &str) -> ! {
+        quiesce::<P>(&*self.storage, why);
+        self.flush::<P>(why);
+        P::restart()
+    }
+
+    /// Erase the settings and the secrets, never the crash record, and
+    /// restart. Returns only when there is no store to erase.
+    fn factory_reset<P: Sys>(&self) {
+        if !self.settings.status().state.usable() {
+            log::warn!(target: "settings", "factory reset not possible, no store");
+            return;
+        }
+        self.settings.inner.borrow_mut().discard();
+        match self.send_and_wait::<P>(Some(Batch::factory_reset()), 2000) {
+            (true, report) if report.ok() => {
+                log::info!(target: "settings", "factory reset done, restarting")
+            }
+            (true, _) => log::warn!(target: "settings", "factory reset failed, restarting"),
+            (false, _) => {
+                log::warn!(target: "settings", "factory reset not finished in 2 s, restarting")
+            }
+        }
+        self.restart::<P>("factory reset")
+    }
+}
+
+/// What the scripted settings test reaches in the shell.
+#[cfg(feature = "settings-test")]
+struct TestHost<'a, P: Sys> {
+    sys: PhantomData<P>,
+    stop: &'a Stop,
+    secrets: &'a dyn crate::settings::SecretStore,
+}
+
+#[cfg(feature = "settings-test")]
+impl<P: Sys> crate::settings_test::Host for TestHost<'_, P> {
+    fn settings(&self) -> &dyn SettingsApi {
+        &*self.stop.settings
+    }
+
+    fn secrets(&self) -> &dyn crate::settings::SecretStore {
+        self.secrets
+    }
+
+    fn save_and_wait(&self) -> WriteReport {
+        let batch = self.stop.settings.inner.borrow_mut().take_all();
+        self.stop.send_and_wait::<P>(batch, 2000).1
+    }
+
+    fn factory_reset(&self) {
+        self.stop.factory_reset::<P>()
+    }
+
+    fn restart(&self) -> ! {
+        self.stop.restart::<P>("settings test")
+    }
+}
+
+/// The notice of the settings store: one label on LVGL's top layer, with the
+/// built-in font, so it also shows in a safe boot. A tap removes it.
+pub fn show_notice(text: &str) {
+    unsafe extern "C" fn tapped(event: *mut lv::lv_event_t) {
+        unsafe { lv::lv_obj_delete_async(lv::lv_event_get_target(event).cast()) };
+    }
+    let Ok(c_text) = alloc::ffi::CString::new(text) else {
+        return;
+    };
+    unsafe {
+        let label = lv::lv_label_create(lv::lv_layer_top());
+        lv::lv_label_set_text(label, c_text.as_ptr());
+        lv::lv_obj_set_width(label, (BOARD.panel.width as i32) * 2 / 3);
+        lv::lv_label_set_long_mode(label, lv::lv_label_long_mode_t_LV_LABEL_LONG_MODE_WRAP);
+        lv::lv_obj_set_style_bg_color(label, lv::lv_color_hex(0x30_3030), 0);
+        lv::lv_obj_set_style_bg_opa(label, lv::_lv_opacity_level_t_LV_OPA_COVER as u8, 0);
+        lv::lv_obj_set_style_text_color(label, lv::lv_color_hex(0xFF_FFFF), 0);
+        for pad in [
+            lv::lv_obj_set_style_pad_left,
+            lv::lv_obj_set_style_pad_right,
+            lv::lv_obj_set_style_pad_top,
+            lv::lv_obj_set_style_pad_bottom,
+        ] {
+            pad(label, 24, 0);
+        }
+        lv::lv_obj_center(label);
+        lv::lv_obj_add_flag(label, lv::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE);
+        lv::lv_obj_add_event_cb(
+            label,
+            Some(tapped),
+            lv::lv_event_code_t_LV_EVENT_CLICKED,
+            ptr::null_mut(),
+        );
+    }
+    log::info!(target: "settings", "notice shown: {text}");
+}
+
 /// What the shell gives the app.
 struct ShellBase<H: PowerHw, P: Sys> {
     sys: PhantomData<P>,
@@ -446,6 +623,7 @@ struct ShellBase<H: PowerHw, P: Sys> {
     requests: Rc<Requests>,
     deep_wake: Option<u32>,
     storage: Rc<dyn Storage>,
+    settings: Rc<SharedSettings>,
 }
 
 impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
@@ -473,6 +651,9 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
         let Ok(mut power) = self.power.try_borrow_mut() else {
             return "busy";
         };
+        // One call per slider release: saved at once.
+        self.settings.set(crate::settings::Key::Brightness, percent);
+        self.settings.save_now();
         match power.set_brightness(percent) {
             Some(outcome) => outcome.name,
             None => "kept for screen on",
@@ -491,7 +672,9 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
         self.idle.borrow().config()
     }
 
+    /// The times are held to the stored ranges, applied, and saved at once.
     fn set_idle_config(&self, config: IdleConfig) {
+        let config = self.settings.set_idle_config(config);
         self.idle.borrow_mut().set_config(config);
     }
 
@@ -509,6 +692,10 @@ impl<H: PowerHw, P: Sys> Base for ShellBase<H, P> {
 
     fn storage(&self) -> &dyn Storage {
         &*self.storage
+    }
+
+    fn settings(&self) -> &dyn SettingsApi {
+        &*self.settings
     }
 }
 
@@ -581,9 +768,20 @@ impl<P: Sys> Shell<P> {
         self.record.skip_optional()
     }
 
+    /// True: the reset before this boot was a panic, a watchdog or another
+    /// abnormal cause.
+    pub fn last_reset_abnormal(&self) -> bool {
+        self.boot.reset_class == crate::hal::ResetClass::Abnormal
+    }
+
+    /// Boots since the last power-on, this one included.
+    pub fn boots(&self) -> u32 {
+        self.record.boots
+    }
+
     /// Start LVGL on the board, let `app` build its UI, draw the first frame,
     /// and run the main loop.
-    pub fn run<H, S, T>(self, hw: Hardware<H, S, T>, app: &mut dyn App) -> !
+    pub fn run<H, S, T>(self, hw: Hardware<H, S, T>, store: StoreParts, app: &mut dyn App) -> !
     where
         H: PowerHw + 'static,
         S: ScreenPort,
@@ -640,7 +838,30 @@ impl<P: Sys> Shell<P> {
         let power = Rc::new(RefCell::new(Power::new(hw.power)));
         // The radio chip is off until an app asks for it.
         power.borrow_mut().start_with_radio_off();
-        let idle = Rc::new(RefCell::new(Idle::new(IdleConfig::DEFAULT, now_us())));
+        let StoreParts {
+            settings,
+            sink,
+            #[cfg(feature = "settings-test")]
+            secrets,
+            #[cfg(not(feature = "settings-test"))]
+                secrets: _,
+        } = store;
+        // The test builds keep the default idle times, so their figures stay
+        // comparable with the stage 1 baselines.
+        let test_build = cfg!(any(
+            feature = "frame-test",
+            feature = "power-test",
+            feature = "radio-test",
+            feature = "fault-test"
+        ));
+        let idle_config = if test_build {
+            IdleConfig::DEFAULT
+        } else {
+            settings.idle_config()
+        };
+        let settings = Rc::new(SharedSettings::new(settings, P::now_us));
+        let sink = Rc::new(RefCell::new(sink));
+        let idle = Rc::new(RefCell::new(Idle::new(idle_config, now_us())));
         // A test steps through the power states by itself.
         if cfg!(any(feature = "power-test", feature = "fault-test")) {
             idle.borrow_mut().keep_awake();
@@ -723,11 +944,16 @@ impl<P: Sys> Shell<P> {
         let fonts_mem = P::mem_report();
         let requests = Rc::new(Requests::default());
         let storage = (hw.storage)(record.skip_optional());
-        let card = storage.clone();
+        let stop = Rc::new(Stop {
+            storage: storage.clone(),
+            settings: settings.clone(),
+            sink: sink.clone(),
+        });
+        let sleep_stop = stop.clone();
         power
             .borrow_mut()
             .set_before_deep_sleep(alloc::boxed::Box::new(move || {
-                quiesce::<P>(&*card, "deep sleep")
+                sleep_stop.before_deep_sleep::<P>()
             }));
         app.build(Rc::new(ShellBase::<H, P> {
             sys: PhantomData,
@@ -737,12 +963,20 @@ impl<P: Sys> Shell<P> {
             requests: requests.clone(),
             deep_wake: boot.deep_wake.map(|wake| wake.keep.tag),
             storage: storage.clone(),
+            settings: settings.clone(),
         }));
         P::feed_watchdog();
-        // A deep sleep keeps the brightness; every other start is at full.
-        power
-            .borrow_mut()
-            .set_brightness(boot.deep_wake.map_or(100, |wake| wake.keep.brightness));
+        // A deep sleep keeps the brightness; every other start takes the
+        // stored one.
+        let brightness = settings
+            .inner
+            .borrow()
+            .start_brightness(boot.deep_wake.map(|wake| wake.keep.brightness));
+        power.borrow_mut().set_brightness(brightness.0);
+        log::info!(target: "settings", "{}", settings.inner.borrow().start_line(brightness));
+        if let Some(text) = settings.status().notice() {
+            show_notice(text);
+        }
         log::info!(target: "perf", "draw buffer: {LINES_PER_FLUSH} lines, internal={DRAW_BUFFER_INTERNAL}");
         let draw_us = power.borrow_mut().draw_now();
         log::info!(target: "perf", "first frame: app start to drawn {} ms (draw {} ms)", (now_us() - boot_us) / 1000, draw_us / 1000);
@@ -765,6 +999,7 @@ impl<P: Sys> Shell<P> {
             )));
         }
         let mut healthy = false;
+        let mut last_save_us = i64::MIN / 2;
         // The idle state that the hardware is in. `idle` holds the wanted one.
         let mut applied = IdleState::Active;
 
@@ -777,6 +1012,8 @@ impl<P: Sys> Shell<P> {
         let mut radio_test = crate::radio_test::RadioTest::new(now_us());
         #[cfg(feature = "fault-test")]
         let mut fault_test = crate::fault_test::FaultTest::new(now_us(), &record);
+        #[cfg(feature = "settings-test")]
+        let mut settings_script = crate::settings_test::Script::new(record.boots, now_us());
 
         loop {
             P::feed_watchdog();
@@ -785,6 +1022,7 @@ impl<P: Sys> Shell<P> {
                 healthy = true;
                 // The first frame is not the deepest call path.
                 log_stack::<P>("after 30 s");
+                settings.inner.borrow_mut().healthy();
                 if record.abnormal > 0 {
                     P::store_boot_record(record.healthy());
                     log::info!(target: "power", "boot record: healthy run, {} abnormal in a row cleared", record.abnormal);
@@ -826,7 +1064,7 @@ impl<P: Sys> Shell<P> {
                 make_fault::<P, H>(
                     fault,
                     &mut power.borrow_mut(),
-                    &*storage,
+                    &stop,
                     #[cfg(feature = "link")]
                     record.boots,
                     #[cfg(feature = "link")]
@@ -835,6 +1073,39 @@ impl<P: Sys> Shell<P> {
             }
             if let Some(on) = requests.radio.take() {
                 power.borrow_mut().set_radio(on);
+            }
+            #[cfg(feature = "settings-test")]
+            settings_script.tick(
+                now_us(),
+                &TestHost::<P> {
+                    sys: PhantomData,
+                    stop: &stop,
+                    secrets: &*secrets,
+                },
+            );
+            if settings.take_factory_reset() {
+                stop.factory_reset::<P>();
+            }
+            {
+                let now = now_us();
+                let screen_on = power.borrow().screen_live();
+                let mut inner = settings.inner.borrow_mut();
+                // `save_now` writes at most once a second; a later call waits.
+                let save = now - last_save_us >= SAVE_NOW_GAP_US && settings.take_save_now();
+                let batch = if save {
+                    last_save_us = now;
+                    inner.take_all()
+                } else {
+                    inner.due(now, screen_on)
+                };
+                drop(inner);
+                let mut sink = sink.borrow_mut();
+                if let Some(batch) = batch {
+                    sink.send(batch);
+                }
+                while let Some(report) = sink.poll() {
+                    settings.inner.borrow_mut().report(&report);
+                }
             }
             if let Some((secs, word)) = requests.deep_sleep.take() {
                 // Returns only when the sleep is refused.
@@ -908,6 +1179,7 @@ impl<P: Sys> Shell<P> {
                             // No card traffic while the screen is off, so the
                             // low state can sleep.
                             storage.set_polling(false);
+                            stop.send_now();
                         }
                         IdleState::Low => {
                             log::info!(target: "power", "idle: low state after {} s with the screen off", config.low_after_s);

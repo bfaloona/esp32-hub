@@ -264,3 +264,129 @@ impl crate::link::LinkPort for FakePort {
         self.waits += 1;
     }
 }
+
+/// A value in `MemStore`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MemValue {
+    U32(u32),
+    Str(String),
+    Blob(Vec<u8>),
+    /// A type the settings never write (the board's i8, for example).
+    I8(i8),
+}
+
+impl MemValue {
+    /// NVS entries the value takes, with its key's own entry.
+    pub fn entries(&self) -> usize {
+        match self {
+            MemValue::U32(_) | MemValue::I8(_) => 1,
+            MemValue::Str(s) => 1 + (s.len() + 1).div_ceil(32),
+            MemValue::Blob(b) => 2 + b.len().div_ceil(32),
+        }
+    }
+}
+
+/// One namespace of a key-value store in memory, as the board's behaves: a
+/// raw read of another type gives Ok(None).
+#[derive(Default)]
+pub struct MemStore {
+    pub map: alloc::collections::BTreeMap<String, MemValue>,
+    /// Every write reports `Full`.
+    pub full: bool,
+    /// Every read fails.
+    pub unreadable: bool,
+    /// The most entries the namespace holds; a write past it reports `Full`.
+    pub size_limit: Option<usize>,
+    /// Writes that reached the store (sets, removes, erases).
+    pub writes: u32,
+}
+
+impl MemStore {
+    pub fn entries(&self) -> usize {
+        self.map.values().map(MemValue::entries).sum()
+    }
+
+    fn put(&mut self, key: &str, value: MemValue) -> Result<(), crate::settings::KvError> {
+        use crate::settings::KvError;
+        if self.full {
+            return Err(KvError::Full);
+        }
+        if let Some(limit) = self.size_limit {
+            let old = self.map.get(key).map_or(0, MemValue::entries);
+            if self.entries() - old + value.entries() > limit {
+                return Err(KvError::Full);
+            }
+        }
+        self.writes += 1;
+        self.map.insert(String::from(key), value);
+        Ok(())
+    }
+
+    fn read(&self) -> Result<(), crate::settings::KvError> {
+        if self.unreadable {
+            Err(crate::settings::KvError::Other(-1))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl crate::settings::KvStore for MemStore {
+    fn kind(&self, key: &str) -> Result<Option<crate::settings::Kind>, crate::settings::KvError> {
+        use crate::settings::Kind;
+        self.read()?;
+        Ok(self.map.get(key).map(|value| match value {
+            MemValue::U32(_) => Kind::U32,
+            MemValue::Str(_) => Kind::Str,
+            MemValue::Blob(_) => Kind::Blob,
+            MemValue::I8(_) => Kind::Other,
+        }))
+    }
+
+    fn raw_u32(&self, key: &str) -> Result<Option<u32>, crate::settings::KvError> {
+        self.read()?;
+        Ok(match self.map.get(key) {
+            Some(MemValue::U32(v)) => Some(*v),
+            _ => None,
+        })
+    }
+
+    fn raw_str(&self, key: &str) -> Result<Option<String>, crate::settings::KvError> {
+        self.read()?;
+        Ok(match self.map.get(key) {
+            Some(MemValue::Str(v)) => Some(v.clone()),
+            _ => None,
+        })
+    }
+
+    fn raw_blob(&self, key: &str) -> Result<Option<Vec<u8>>, crate::settings::KvError> {
+        self.read()?;
+        Ok(match self.map.get(key) {
+            Some(MemValue::Blob(v)) => Some(v.clone()),
+            _ => None,
+        })
+    }
+
+    fn set_u32(&mut self, key: &str, value: u32) -> Result<(), crate::settings::KvError> {
+        self.put(key, MemValue::U32(value))
+    }
+
+    fn set_str(&mut self, key: &str, value: &str) -> Result<(), crate::settings::KvError> {
+        self.put(key, MemValue::Str(String::from(value)))
+    }
+
+    fn set_blob(&mut self, key: &str, value: &[u8]) -> Result<(), crate::settings::KvError> {
+        self.put(key, MemValue::Blob(Vec::from(value)))
+    }
+
+    fn remove(&mut self, key: &str) -> Result<bool, crate::settings::KvError> {
+        self.writes += 1;
+        Ok(self.map.remove(key).is_some())
+    }
+
+    fn erase_all(&mut self) -> Result<(), crate::settings::KvError> {
+        self.writes += 1;
+        self.map.clear();
+        Ok(())
+    }
+}

@@ -444,7 +444,9 @@ dependencies = [
 name = "p4-hub-base"
 version = "0.1.0"
 dependencies = [
+ "embedded-graphics",
  "log",
+ "lv_bevy_ecs",
 ]
 
 [[package]]

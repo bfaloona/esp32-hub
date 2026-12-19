@@ -95,11 +95,11 @@ Some facts of the board in hand are still in the platform layer, because moving 
 
 ### Places for parts with no code yet
 
-The board module lists every part of the board with its state (`BOARD.parts`). Of these files, only `base/src/hal.rs`, `base/src/link.rs`, `base/src/storage.rs`, `platform/power.rs`, `platform/link.rs` and `platform/storage.rs` exist.
+The board module lists every part of the board with its state (`BOARD.parts`). Of these files, only `base/src/hal.rs`, `base/src/link.rs`, `base/src/storage.rs`, `platform/power.rs`, `platform/link.rs` and `platform/storage.rs` exist. The settings store has its own files: `base/src/settings.rs` and `platform/nvs.rs`.
 
 | Part | Trait in the base | Real code in the platform layer |
 |---|---|---|
-| Storage (SD card, settings store) | `base/src/storage.rs` (SD card exists) | `platform/storage.rs` (SD card exists) |
+| Storage (SD card, settings store) | `base/src/storage.rs` (SD card exists), `base/src/settings.rs` (settings store exists) | `platform/storage.rs` (SD card exists), `platform/nvs.rs` (settings store exists) |
 | Wi-Fi through the radio chip | `base/src/net.rs` | `platform/wifi.rs` |
 | BLE through the radio chip | `base/src/net.rs` | `platform/ble.rs` |
 | Speakers | `base/src/audio.rs` | `platform/audio.rs` |
@@ -157,6 +157,7 @@ A possible gap in the board module: `Backlight` describes a PWM pin only. If the
 | `radio-test` | The radio proof: one run after start that reaches the radio chip and uses Wi-Fi and BLE. Only `scripts/build.sh` builds it. See "Radio test". |
 | `fault-test` | The fault test: one fault, chosen at build time with `P4_FAULT=name`. See "Fault test". |
 | `card-test` | The SD card test: 5 s after start, a scripted list, read, safe write, streamed write and UTF-8 names, each step logged under `card:`. `P4_CARD_LOAD=clean` at build time instead removes the test folder `p4test/`. See "SD card". |
+| `settings-test` | The scripted test of the settings store, chosen at build time with `P4_SETTINGS_RUN=name`: `script` (five boots that set, check and reset every value), `keep` (stores brightness 70 and a dim time of 45 s), `reset` (a factory reset, then a check of the defaults), `loop` (a reset in a write) and `full-time` (write time on a full store). Every write counts against a limit of 5,000 a boot. See "Settings store". |
 
 The line `power: build: ...` in the boot log names the features of the image that runs. The line `ui: fonts: set "NAME" ...` names the font set in the font partition and its scripts.
 
@@ -319,6 +320,13 @@ A fault at a set time happens 5 s after the first frame, on the first three boot
 | `deep-loop` | Not a fault: a deep sleep of 3 s on each boot, 30 times, to count hangs at the start after a wake. |
 | `card-absent` | No SD card answers. |
 | `card-corrupt` | The SD card's sector 0 reads as zeros, as on a card with no file system. The card's own bytes do not change. |
+| `nvs-no-pages` | The settings store's start reports no free pages once: the one allowed erase of the `nvs` partition, and a notice on the screen. |
+| `nvs-no-mem` | The store's start reports no memory: no store this boot, and a notice. |
+| `nvs-newer` | The store's start reports a format from another ESP-IDF: the store is not used or changed, and a notice. |
+| `nvs-start-hang` | The main task spins inside the store's start on boot 1. The watchdog resets it, and the next boot skips the store. |
+| `nvs-full` | Every store write reports no space. 5 s after the first frame, a brightness change logs `store full` and stays in RAM. |
+| `settings-bad` | Boot 1 stores values out of range and of the wrong type. Boot 2 logs each and uses the defaults, then a factory reset. |
+| `settings-newer` | Boot 1 stores a `schema` newer than this firmware's. Boot 2 runs on defaults, shows a notice and writes nothing, then a factory reset. |
 | `touch-stale-read` | At the start, 20 rounds of a touch read cut short by a 1 ms limit, each followed by the quick search of the touch addresses. Every search must find the controller. |
 
 `P4_SLEEP_MAX_S=N` at build time sets the longest sleep (default 600 s) for any build.
@@ -332,6 +340,17 @@ The card is on SDMMC slot 0, at 1 bit and 20 MHz. The radio link uses slot 1 of 
 - The firmware never formats a card. A card that is missing, unreadable or not FAT leaves a running board, and `card: state ...` in the log says why.
 - A safe boot mounts the card only after the healthy run of 30 s. While the screen is off, the card's removal check stops. The card unmounts before a deep sleep or a planned restart.
 - esp-hosted's stop takes the whole controller down. So the firmware's radio stop unmounts the card first and mounts it again after, and it refuses to stop while the card still holds slot 0.
+
+## Settings store
+
+The values that survive a reset: the brightness, the four idle values, the hotspot's name and two secrets (the hotspot password and the admin secret). They live in ESP-IDF's key-value store (NVS) in the `nvs` partition, in the namespaces `hub` and `hubsec`. The namespace `crash` is kept for R2-6 (crash record). RT-22 (settings store on the display board, `research/RT-22-display-settings-store.md`) has the board runs, the size budget and what stays open.
+
+- An app reads and changes values through `Base::settings()`, the trait `SettingsApi`. A value out of its range is held to the range.
+- A flash write blocks the screen for up to 47 ms when NVS erases a page. So the firmware writes while the screen is off, before a deep sleep and before a restart. A slider release and an idle-time change are saved at once (at most once a second), and an app calls `save_now` when a page with changes closes.
+- Every NVS call runs on the main task before the main loop, or on the thread `settings-writer`, whose stack is in internal RAM. The boot log shows `settings: writer stack internal=true`.
+- A secret never shows in a log: its type prints only its length.
+- The start never erases the store by itself, except on "no free pages". A store with a `schema` newer than this firmware's is not changed: the hub runs on defaults and shows a notice. A factory reset (`SettingsApi::request_factory_reset`) erases `hub` and `hubsec` and restarts.
+- The boot log line `settings: start: brightness N (stored|deep sleep|default), dim N s, off N s, low N s, state STATE, schema N` shows what the boot uses.
 
 ## Host tests
 
@@ -352,7 +371,7 @@ cargo build
 target/debug/p4-hub-sim
 ```
 
-`--shots DIR` writes one PNG for each page. `--drag-test` times a scripted drag on the Read page. `--font-set NAME` loads `fonts/fonts-NAME.bin` in place of the default set. `--card DIR` uses a folder as the SD card; without it the card is absent.
+`--shots DIR` writes one PNG for each page. `--drag-test` times a scripted drag on the Read page. `--font-set NAME` loads `fonts/fonts-NAME.bin` in place of the default set. `--card DIR` uses a folder as the SD card; without it the card is absent. `--settings FILE` names the settings file (default `target/sim-settings.txt`), one line a key; `--set KEY=VALUE` changes one value and saves it (`--set brightness=40`).
 
 ## Fonts
 
@@ -382,7 +401,7 @@ The font file has a header with a magic, a format version, its length, a CRC-32 
 
 | Partition | Offset | Size | What it is for |
 |---|---|---|---|
-| `nvs` | 0x9000 | 16 KB | ESP-IDF's key and value store. Nothing of this firmware writes to it yet. |
+| `nvs` | 0x9000 | 16 KB | ESP-IDF's key and value store: the settings store (see "Settings store"). |
 | `otadata` | 0xD000 | 8 KB | Which app slot the bootloader starts. Blank means `ota_0`. |
 | `phy_init` | 0xF000 | 4 KB | Radio calibration data. Kept from the stock layout. |
 | `ota_0` | 0x10000 | 4 MB | App slot 1. A flash over USB writes the app here. |

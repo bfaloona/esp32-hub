@@ -31,6 +31,9 @@ radio-test = []
 # A test mode that makes one fault on purpose, picked at build time with
 # P4_FAULT.
 fault-test = []
+# The scripted board test of the settings store, picked at build time with
+# P4_SETTINGS_RUN. Every test write goes through one write limit.
+settings-test = []
 
 [dependencies]
 embedded-graphics = { version = "0.8", optional = true }
