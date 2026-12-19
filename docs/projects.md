@@ -28,6 +28,10 @@ These decisions replace the 2026-12-15 rule that no other repo is created now.
 - **Order.** The planning docs are thinned first, and each project folder is shaped as a future repo root. The split follows as a folder move. No date is set.
 - **Doc shape.** One tracker per project holds status, next steps and decisions. The P4 hub tracker replaces the P4 hub roadmap. The lora-hub tracker merges the feature list and the path doc, with the board proof log as a section. A plan leaves `docs/` when its feature is finished. This file becomes a short map of the repos.
 
+## Under all three (owner, 2026-12-19)
+
+An idea, not a decision to create a repo: a separate repo of Rust crates for embedded firmware that give an offline Wi-Fi hotspot with auth and sharing. The owner says it lies under every plan in this repo, and that it might replace his work on `meshcore-firmware-rs`. The P4 hub's R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are to be built on it. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
+
 ## Priorities and where work goes
 
 The owner asked on 2026-12-16 for rules that keep the three projects from being mixed up. Until the split, the repo is one repo.

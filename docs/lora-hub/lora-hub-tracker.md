@@ -53,6 +53,7 @@ Not started. Start one only when the owner names it.
 | `ssd1306` or `sh1106` crate for `firmware/src/screen.rs` | Under consideration. |
 | `edge-http` for `crates/hub-logic/src/http.rs` | Under consideration; heap is tight. |
 | `crc` crate for `crc32` in `message_log.rs` | Under consideration; judged not worth a dependency. |
+| The hotspot code moves to shared crates for an offline hotspot with auth and sharing (owner, 2026-12-19) | Idea. The password of LF-9, the HTTP limits, the per-phone rate limit and the captive DNS would move to a repo of their own; the pages and MeshCore stay. esp-radio 1.0.0-beta.1 has no WPA3 for a hotspot. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). |
 
 None of these crates was checked against esp-hal 1.2.2.
 
