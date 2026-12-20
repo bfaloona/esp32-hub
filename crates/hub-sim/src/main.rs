@@ -1,23 +1,22 @@
-//! The hub on the Mac. It runs the same logic crate as the firmware, serves its pages with
-//! a normal web server on localhost, and prints the teaching output in the terminal.
+//! The hub on the Mac. It runs the same logic crate as the firmware, serves its pages on
+//! localhost through the same request exchange as the board, and prints the teaching output
+//! in the terminal.
 
 mod node;
 mod traffic;
 
-use std::io::Read;
-use std::net::SocketAddr;
+use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hub_logic::events::Area;
-use hub_logic::send_rules::{HUB_NODE_NAME, PhoneKey};
-use hub_logic::{Config, Hub, Method, Request};
-use tiny_http::{Header, Response, Server};
+use hub_logic::send_rules::HUB_NODE_NAME;
+use hub_logic::{Config, Hub, Request, Response};
+use ohs_core::App;
+use ohs_std::{ServeConfig, serve};
 
 const DEFAULT_PORT: u16 = 8080;
-/// Largest form body the simulator reads. The only form is the /board switch.
-const MAX_BODY: usize = 4096;
 
 #[derive(Debug, PartialEq)]
 struct Options {
@@ -36,8 +35,8 @@ fn main() {
         }
     };
 
-    let server = match Server::http(("127.0.0.1", options.port)) {
-        Ok(server) => server,
+    let listener = match std::net::TcpListener::bind(("127.0.0.1", options.port)) {
+        Ok(listener) => listener,
         Err(error) => {
             eprintln!(
                 "Could not listen on port {}: {error}\nPick another port: scripts/sim.sh --port 8090",
@@ -49,14 +48,14 @@ fn main() {
 
     // Live packets come from a MeshCore node; without a node the traffic is generated.
     let live = options.node.is_some();
-    let hub = Arc::new(Mutex::new(Hub::new(Config {
+    let app = Arc::new(Mutex::new(SimApp(Hub::new(Config {
         simulated: true,
         fake_traffic: !live,
         teaching: !options.quiet,
-    })));
+    }))));
 
     {
-        let mut hub = lock(&hub);
+        let hub = &mut lock(&app).0;
         // A fixed fake value. The pages label it as simulated.
         hub.set_battery_percent(Some(87));
         // There is no companion to check or to read a clock from: the Mac's clock stands in.
@@ -64,102 +63,83 @@ fn main() {
         hub.on_companion_clock(mac_unix_time());
     }
 
-    // Port 0 asks the system for a free port, so the port in use comes from the server.
-    let port = server
-        .server_addr()
-        .to_ip()
+    // Port 0 asks the system for a free port, so the port in use comes from the listener.
+    let port = listener
+        .local_addr()
         .map_or(options.port, |address| address.port());
     print_orientation(port, options.quiet, live);
 
-    let ticker_hub = Arc::clone(&hub);
+    let ticker_app = Arc::clone(&app);
     let started = Instant::now();
     // Fake traffic beside live packets would put invented messages next to real ones.
     let mut traffic = (!live).then(traffic::Traffic::new);
     if let Some((host, port)) = options.node {
-        let hub = Arc::clone(&hub);
+        let app = Arc::clone(&app);
         node::spawn(host, port, move |packet| {
-            let mut hub = lock(&hub);
+            let hub = &mut lock(&app).0;
             hub.on_packet(packet);
-            print_new(&mut hub);
+            print_new(hub);
         });
     }
     thread::spawn(move || {
         loop {
             thread::sleep(Duration::from_secs(1));
-            let mut hub = lock(&ticker_hub);
+            let hub = &mut lock(&ticker_app).0;
             let uptime_s = started.elapsed().as_secs() as u32;
             hub.tick(uptime_s);
             for packet in traffic.iter_mut().flat_map(|traffic| traffic.due(uptime_s)) {
                 hub.on_packet(&packet);
             }
-            print_new(&mut hub);
-            send_posts(&mut hub);
+            print_new(hub);
+            send_posts(hub);
         }
     });
 
-    for request in server.incoming_requests() {
-        // One thread per request: a client that is slow to send its body holds up only
-        // its own thread.
-        let hub = Arc::clone(&hub);
-        thread::spawn(move || serve(&hub, request));
-    }
-}
-
-fn serve(hub: &Mutex<Hub>, mut request: tiny_http::Request) {
-    let method = match request.method() {
-        tiny_http::Method::Get => Method::Get,
-        tiny_http::Method::Post => Method::Post,
-        _ => {
-            let _ = request.respond(Response::empty(405));
-            return;
+    let served = thread::spawn(move || serve_pages(listener, app)).join();
+    match served {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            eprintln!("The web server stopped: {error}");
+            std::process::exit(1);
         }
-    };
-    if request
-        .body_length()
-        .is_some_and(|length| length > MAX_BODY)
-    {
-        // tiny_http reads the unread body when a request is dropped, into one buffer of
-        // the claimed length: a claim of a petabyte aborts the process. Forgetting the
-        // request leaks its connection, with no answer, and keeps the simulator up.
-        std::mem::forget(request);
-        return;
+        Err(_) => std::process::exit(1),
     }
-    let mut body = String::new();
-    let _ = request
-        .as_reader()
-        .take(MAX_BODY as u64)
-        .read_to_string(&mut body);
-    let url = request.url().to_string();
-    let path = url.split('?').next().unwrap_or("/");
-
-    let mut hub = lock(hub);
-    let answer = hub.handle(&Request {
-        method,
-        path,
-        body: &body,
-        host: None,
-        phone: phone_key(request.remote_addr()),
-    });
-    print_new(&mut hub);
-    drop(hub);
-
-    let mut response = Response::from_string(answer.body).with_status_code(answer.status);
-    // A redirect has no body and no content type, as on the board (`http::response_head`).
-    if !answer.content_type.is_empty() {
-        response = response.with_header(header("Content-Type", answer.content_type));
-    }
-    if let Some(location) = answer.location {
-        response = response.with_header(header("Location", location));
-    }
-    let _ = request.respond(response);
 }
 
-/// The rate limit counts posts per phone, so each browser address is its own phone.
-fn phone_key(address: Option<&SocketAddr>) -> PhoneKey {
-    // The server listens on an IPv4 address only.
-    match address {
-        Some(SocketAddr::V4(address)) => PhoneKey::Ip(address.ip().octets()),
-        _ => PhoneKey::Ip([0, 0, 0, 0]),
+/// A desktop browser sends the cookies of every local dev server to 127.0.0.1, so the head
+/// limit is larger than the board's.
+const SIM_MAX_HEAD_BYTES: usize = 8192;
+
+fn serve_pages(listener: std::net::TcpListener, app: Arc<Mutex<SimApp>>) -> io::Result<()> {
+    // tokio takes over a listener only in non-blocking mode.
+    listener.set_nonblocking(true)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
+    runtime.block_on(async move {
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        let config = ServeConfig {
+            max_head_bytes: SIM_MAX_HEAD_BYTES,
+            ..ServeConfig::default()
+        };
+        serve(listener, app, config).await
+    })
+}
+
+/// The hub as the web server sees it on the Mac.
+struct SimApp(Hub);
+
+impl App for SimApp {
+    fn handle(&mut self, request: &Request) -> Response {
+        // A browser on the Mac sends `Host: 127.0.0.1:PORT`, which the captive rules treat
+        // as another host and redirect, in a loop. The Mac has no hotspot to send it to.
+        let response = self.0.handle(&Request {
+            host: None,
+            ..*request
+        });
+        print_new(&mut self.0);
+        response
     }
 }
 
@@ -180,8 +160,8 @@ fn send_posts(hub: &mut Hub) {
 
 /// A thread can panic while it holds the lock, for example when stdout is closed and
 /// `print_new` fails. The other threads keep serving pages.
-fn lock(hub: &Mutex<Hub>) -> MutexGuard<'_, Hub> {
-    hub.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(app: &Mutex<SimApp>) -> MutexGuard<'_, SimApp> {
+    app.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 const USAGE: &str = "Usage: scripts/sim.sh [--port N] [--quiet] [--node HOST[:PORT]]
@@ -233,10 +213,6 @@ fn parse_args(
     Ok(options)
 }
 
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name, value).expect("header names and values are ASCII")
-}
-
 fn print_orientation(port: u16, quiet: bool, live_traffic: bool) {
     let url = format!("http://localhost:{port}/");
     if quiet {
@@ -279,6 +255,22 @@ mod tests {
             args.iter().map(|arg| arg.to_string()),
             env_port.map(String::from),
         )
+    }
+
+    #[test]
+    fn a_request_with_a_localhost_host_gets_the_page() {
+        let mut app = SimApp(Hub::new(Config {
+            simulated: true,
+            fake_traffic: false,
+            teaching: false,
+        }));
+
+        let response = app.handle(&Request {
+            host: Some("127.0.0.1:8090"),
+            ..Request::get("/messages")
+        });
+
+        assert_eq!(response.status, 200);
     }
 
     #[rstest]

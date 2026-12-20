@@ -30,7 +30,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 5: DNS answer and lease list
 - [x] Task 6: The request exchange over `embedded-io-async`
 - [x] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
-- [ ] Task 8: hub-sim on `ohs-std`
+- [x] Task 8: hub-sim on `ohs-std`
 - [ ] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
 - [ ] Task 10: `hello-hotspot`, a second firmware with no radio
 - [ ] Task 11: README, release proof table, changelog, trackers, docs
@@ -243,13 +243,13 @@ Out (later versions):
 - Produces in `main.rs`: `struct SimApp(Hub)` with `impl App for SimApp`. `handle` hands the hub the request with `host: None`, then calls `print_new(&mut self.0)`, as the tiny_http `serve` did after each request (`main.rs:143` today). A browser on the Mac sends `Host: 127.0.0.1:8090`, and the router would redirect it as another host, in a loop to `/`; tiny_http never passed the host. The traffic and node threads share `Arc<Mutex<SimApp>>` and reach the hub as `.0`; `lock` keeps its poison recovery.
 - `main` stays synchronous. It binds a `std::net::TcpListener` on `127.0.0.1:{port}` first, so the port error and port 0 work as today. It reads the port from `local_addr()` for the start line, and sets the listener to non-blocking. Then it starts a thread that builds a `current_thread` tokio runtime and runs `serve` on `tokio::net::TcpListener::from_std(listener)`, with `ServeConfig { max_head_bytes: 8192, ..Default::default() }`. The owner chose 8192 on 2026-12-19 (R-6, head limit on the Mac): a desktop browser sends the cookies of every local dev server to `127.0.0.1`.
 
-- [ ] **Step 1: Write the failing test** `a_request_with_a_localhost_host_gets_the_page`: `SimApp` answers `GET /messages` with `host: Some("127.0.0.1:8090")` with status 200.
-- [ ] **Step 2:** Replace the tiny_http server as above. Keep the port error text: "Could not listen on port … Pick another port: scripts/sim.sh --port 8090". The traffic and node threads stay as they are. The simulator's body limit is now `MAX_BODY_BYTES` (1024, as on the board), not 4096. The `/board` and `/post` forms fit: the board already takes `/post` within this limit.
-- [ ] **Step 3: Run** `just test -p hub-sim` and `just ci`. Expected: PASS.
-- [ ] **Step 4: Check by hand:** run `just sim --port 8090` in the background, then `curl -si http://127.0.0.1:8090/generate_204` (expected `302` with `Location: /`) and `curl -s http://127.0.0.1:8090/messages` (expected the messages page).
-- [ ] **Step 5: Check in a browser** (Chrome DevTools tools): open `http://127.0.0.1:8090/`, `/messages` and `/post`, and post one message. Expected: each page loads, with no 413 and no redirect loop, and the terminal prints the event lines after each request.
-- [ ] **Step 6:** Stop the simulator by its process id.
-- [ ] **Step 7: Commit** `refactor(hub-sim): serve pages through ohs-std`.
+- [x] **Step 1: Write the failing test** `a_request_with_a_localhost_host_gets_the_page`: `SimApp` answers `GET /messages` with `host: Some("127.0.0.1:8090")` with status 200.
+- [x] **Step 2:** Replace the tiny_http server as above. Keep the port error text: "Could not listen on port … Pick another port: scripts/sim.sh --port 8090". The traffic and node threads stay as they are. The simulator's body limit is now `MAX_BODY_BYTES` (1024, as on the board), not 4096. The `/board` and `/post` forms fit: the board already takes `/post` within this limit.
+- [x] **Step 3: Run** `just test -p hub-sim` and `just ci`. Expected: PASS.
+- [x] **Step 4: Check by hand:** run `just sim --port 8090` in the background, then `curl -si http://127.0.0.1:8090/generate_204` (expected `302` with `Location: /`) and `curl -s http://127.0.0.1:8090/messages` (expected the messages page).
+- [x] **Step 5: Check in a browser** (Chrome DevTools tools): open `http://127.0.0.1:8090/`, `/messages` and `/post`, and post one message. Expected: each page loads, with no 413 and no redirect loop, and the terminal prints the event lines after each request.
+- [x] **Step 6:** Stop the simulator by its process id.
+- [x] **Step 7: Commit** `refactor(hub-sim): serve pages through ohs-std`.
 
 ### Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
 

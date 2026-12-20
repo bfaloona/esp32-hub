@@ -91,7 +91,8 @@ fn a_request_that_claims_a_huge_body_does_not_stop_the_simulator(#[case] length:
                 .as_bytes(),
         )
         .unwrap();
-    // The simulator gives no answer to such a request, so the client hangs up.
+    // The simulator refuses a body over its limit at once; the client hangs up without
+    // reading the refusal.
     drop(stream);
 
     assert_serves_landing_page(&simulator);
@@ -101,10 +102,26 @@ fn a_request_that_claims_a_huge_body_does_not_stop_the_simulator(#[case] length:
 fn a_client_that_never_sends_its_body_does_not_hold_up_other_pages() {
     let simulator = start_simulator();
     let mut slow = connect(&simulator);
-    slow.write_all(b"POST /board HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2000\r\n\r\n")
+    // A length within the body limit, so the simulator waits for the body and does not
+    // refuse the request at once.
+    slow.write_all(b"POST /board HTTP/1.1\r\nHost: localhost\r\nContent-Length: 500\r\n\r\n")
         .unwrap();
 
     // The slow client stays connected while another one asks for a page.
     assert_serves_landing_page(&simulator);
+
+    // The slow client has had no answer: the simulator still waits for its body.
+    slow.set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let mut answer = [0u8; 64];
+    let read = slow.read(&mut answer);
+    assert!(
+        read.as_ref().is_err_and(|error| matches!(
+            error.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        )),
+        "the slow client got an answer before its body: {read:?} {:?}",
+        String::from_utf8_lossy(&answer)
+    );
     drop(slow);
 }
