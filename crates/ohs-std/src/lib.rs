@@ -9,7 +9,7 @@ use embedded_io_adapters::tokio_1::FromTokio;
 use ohs_core::exchange::{ExchangeError, read_request, write_response, write_status};
 use ohs_core::http::{MAX_BODY_BYTES, MAX_HEAD_BYTES};
 use ohs_core::{App, PhoneKey};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
@@ -35,14 +35,31 @@ impl Default for ServeConfig {
     }
 }
 
-/// Answer one request per connection, each on its own task, until accepting fails.
+/// How long the server waits before it accepts again after accepting failed. Running out of
+/// file handles (one per open connection) is the usual cause, and it passes as connections end.
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
+
+/// How long the server reads and discards what a phone still sends after the answer. Closing a
+/// socket with unread bytes sends a reset, which can destroy the answer before the phone reads
+/// it. The board waits the same 50 ms.
+const DRAIN_DEADLINE: Duration = Duration::from_millis(50);
+
+/// Answer one request per connection, each on its own task. A failed accept is logged and
+/// tried again, so the server does not return.
 pub async fn serve<A: App + Send + 'static>(
     listener: TcpListener,
     app: Arc<Mutex<A>>,
     config: ServeConfig,
 ) -> std::io::Result<()> {
     loop {
-        let (stream, peer) = listener.accept().await?;
+        let (stream, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            Err(e) => {
+                eprintln!("[web   ] accept failed: {e}");
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+                continue;
+            }
+        };
         let app = Arc::clone(&app);
         tokio::spawn(async move { connection(stream, peer, &app, config).await });
     }
@@ -73,15 +90,21 @@ async fn connection<A: App>(
     .await;
     match answered {
         Ok(Ok(())) => {
-            // tokio's `flush` does nothing on a socket; the shutdown sends a FIN right behind
-            // the answer, so the phone sees the answer end before the socket drops. A client
-            // that stops reading would hold the task in the shutdown for good.
-            let _ = timeout(config.flush_deadline, socket.inner_mut().shutdown()).await;
+            // tokio's `flush` does nothing on a socket; the shutdown queues a FIN right behind
+            // the answer, so the phone sees the answer end before the socket drops.
+            let stream = socket.inner_mut();
+            let _ = timeout(config.flush_deadline, stream.shutdown()).await;
+            let _ = timeout(DRAIN_DEADLINE, drain(stream, &mut buf)).await;
         }
         Ok(Err(ExchangeError::Closed)) => {}
         Ok(Err(ExchangeError::Io(e))) => eprintln!("[web   ] connection error: {e}"),
         Err(_) => eprintln!("[web   ] a request took too long and was dropped"),
     }
+}
+
+/// Read and discard until the phone closes its side or the read fails.
+async fn drain(stream: &mut TcpStream, buf: &mut [u8]) {
+    while let Ok(1..) = stream.read(buf).await {}
 }
 
 async fn answer<A: App>(
