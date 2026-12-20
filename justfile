@@ -1,5 +1,5 @@
 # The tasks of this repo. Run `just` to list them, and `just ci` before a commit.
-# Install: brew install just cargo-nextest
+# Install: brew install just cargo-nextest cargo-deny cargo-audit
 
 # rustup installs cargo here; a new terminal may not have it on PATH.
 export PATH := env('HOME') + "/.cargo/bin:" + env('PATH')
@@ -9,7 +9,7 @@ _default:
     @{{ just_executable() }} --list --unsorted
 
 # Run all checks, as GitHub Actions does
-ci: fmt lint test sim-build no-std p4-base firmware fuzz-build
+ci: fmt lint test sim-build no-std p4-base firmware fuzz-build deny audit
     @printf '\nAll checks passed.\n'
 
 # Check the format of the workspace
@@ -115,6 +115,46 @@ fuzz-build:
         cargo check --locked --quiet
     else
         echo "SKIPPED: nightly Rust is not installed (rustup toolchain install nightly)."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Check licenses, sources and advisories of the root and firmware workspaces (needs the network for the advisory database)
+deny:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Dependency check (cargo-deny)"
+    if command -v cargo-deny >/dev/null 2>&1; then
+        cargo deny --locked --config deny.toml check --hide-inclusion-graph
+        cargo deny --locked --manifest-path firmware/Cargo.toml --config deny.toml check --hide-inclusion-graph
+    else
+        echo "SKIPPED: cargo-deny is not installed (brew install cargo-deny)."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Check every Cargo.lock against the RustSec advisory database (needs the network)
+audit:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Advisory check (cargo-audit)"
+    if command -v cargo-audit >/dev/null 2>&1; then
+        # The same IDs as `ignore` in deny.toml, which holds the reason for each.
+        for lock in Cargo.lock firmware/Cargo.lock fuzz/Cargo.lock p4-hub/base/Cargo.lock p4-hub/firmware/Cargo.lock p4-hub/sim/Cargo.lock; do
+            cargo audit --deny warnings -f "$lock" \
+                --ignore RUSTSEC-2024-0436 \
+                --ignore RUSTSEC-2024-0449 \
+                --ignore RUSTSEC-2026-0543 \
+                --ignore RUSTSEC-2026-0574 \
+                --ignore RUSTSEC-2026-0575 \
+                --ignore RUSTSEC-2026-0576 \
+                --ignore RUSTSEC-2026-0577 \
+                --ignore RUSTSEC-2026-0578 \
+                --ignore RUSTSEC-2026-0579 \
+                --ignore RUSTSEC-2026-0580 \
+                --ignore RUSTSEC-2026-0581 \
+                --ignore RUSTSEC-2026-0582
+        done
+    else
+        echo "SKIPPED: cargo-audit is not installed (brew install cargo-audit)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 

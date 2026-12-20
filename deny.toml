@@ -1,0 +1,100 @@
+# Supply-chain checks for `just deny`. Run with `cargo deny check --config deny.toml`
+# (the justfile does this for the root and firmware workspaces).
+
+[graph]
+targets = []
+all-features = false
+no-default-features = false
+
+[advisories]
+# Unmaintained and unsound crates in dependencies fail the check too, not only in
+# this workspace's own crates, so a new one needs a look. `just audit` matches this
+# with `--deny warnings`.
+unmaintained = "all"
+unsound = "all"
+# An advisory is ignored only when no fixed version exists within the firmware's
+# exact pins (esp-hal, esp-radio, esp-rtos, embassy). Each entry names its chain and
+# when to review it. Keep the IDs in the `audit` recipe of the justfile in step.
+ignore = [
+    # paste is unmaintained (RUSTSEC-2024-0436); no fixed version exists.
+    # Chain (cargo tree -i paste, firmware/Cargo.lock):
+    #   hub-firmware -> esp-radio 1.0.0-beta.1 -> esp-phy 0.3.0 -> esp-hal 1.2.3 -> paste 1.0.15
+    # esp-rtos 0.4.0, esp-storage 0.10.0 and esp-backtrace 0.20.0 reach it the same way.
+    # Review at each esp-hal move.
+    "RUSTSEC-2024-0436",
+    # unsafe-libyaml is unmaintained (RUSTSEC-2024-0449); no fixed version exists.
+    # Chain: hub-firmware -> esp-alloc 0.11.0 -> esp-config 0.8.0 (build-dependency)
+    #   -> serde_yaml 0.9.34 -> unsafe-libyaml 0.2.11. Build-time only.
+    # Review at each esp-hal move.
+    "RUSTSEC-2024-0449",
+    # heapless 0.8.0 is unsound in nine ways (RUSTSEC-2026-0574 to RUSTSEC-2026-0582);
+    # the fix is heapless 0.9.4 or later, a new semver line.
+    # Chain: hub-firmware -> esp-radio 1.0.0-beta.1 -> esp-sync 0.3.0 -> embassy-sync 0.6.2
+    #   and 0.7.2 -> heapless 0.8.0. esp-sync pins both embassy-sync versions, so the fix
+    #   waits for an esp-hal release that moves esp-sync. Review at each esp-hal move.
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+    # chrono 0.4.46 is unmaintained (RUSTSEC-2026-0543); no fixed version exists.
+    # Chain (p4-hub/firmware/Cargo.lock, which `just audit` scans; `just deny` does not):
+    #   p4-hub -> esp-idf-svc 0.54.2 -> esp-idf-hal 0.48.0 -> esp-idf-sys 0.39.0
+    #   (build-dependency) -> build-time 0.1.3 -> chrono 0.4.46. Runs in a build script only.
+    # Review at each esp-idf-sys bump, with `cargo tree -i chrono --target all`.
+    "RUSTSEC-2026-0543",
+]
+
+[licenses]
+# Every license in the root and firmware dependency trees (`cargo deny list` on each).
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+# This repo's unpublished crates (`publish = false`).
+[licenses.private]
+ignore = true
+
+# The meshcore-rs repo's own LICENSE is MIT; its crates carry no `license` field.
+[[licenses.clarify]]
+name = "meshcore-fw-core"
+expression = "MIT"
+license-files = [{ path = "../../LICENSE", hash = 0xf735d6ce }]
+
+[[licenses.clarify]]
+name = "meshcore-ui"
+expression = "MIT"
+license-files = [{ path = "../../LICENSE", hash = 0xf735d6ce }]
+
+# The crate's LICENSE file says the crate is "MIT OR Apache-2.0"; the bundled fonts
+# come from U8g2 under separate terms that the file only links to.
+[[licenses.clarify]]
+name = "u8g2-fonts"
+expression = "MIT OR Apache-2.0"
+license-files = [{ path = "LICENSE", hash = 0xdce28c5d }]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/bfaloona/meshcore-rs"]
