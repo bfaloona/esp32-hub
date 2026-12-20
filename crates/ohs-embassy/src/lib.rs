@@ -54,14 +54,15 @@ pub fn start(
 ) -> Stack<'static> {
     let ssid = config.ssid;
     let address = config.address;
-    let (authentication, security) = match config.security {
+    let (authentication, security, password) = match config.security {
         Security::Wpa2(password) => (
             AuthenticationMethodConfig::Wpa2Personal(
                 password.reveal().try_into().expect("13 characters fit"),
             ),
             "with a password (WPA2)",
+            Some(password),
         ),
-        Security::Open => (AuthenticationMethodConfig::Open, "open"),
+        Security::Open => (AuthenticationMethodConfig::Open, "open", None),
     };
     let wifi_config = Config::AccessPoint(
         AccessPointConfig::default()
@@ -74,7 +75,7 @@ pub fn start(
     )
     .expect("Wi-Fi starts");
     info!("[web   ] hotspot \"{ssid}\" {security}; pages at http://{address}/");
-    if let Security::Wpa2(password) = config.security {
+    if let Some(password) = password {
         // The one place the password is written out, besides the screen.
         info!("[web   ] hotspot password: {}", password.reveal());
     }

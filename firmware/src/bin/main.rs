@@ -102,10 +102,7 @@ async fn main(spawner: Spawner) -> ! {
     let opened = storage::open_shared(peripherals.FLASH);
     let password = cfg!(feature = "hotspot-password")
         .then(|| kept::hotspot_password(opened.as_ref(), fresh_password));
-    let security = match &password {
-        Some(password) => Security::Wpa2(password),
-        None => Security::Open,
-    };
+    let security = password.as_ref().map_or(Security::Open, Security::Wpa2);
     let hotspot = HotspotConfig {
         ssid: web::SSID,
         security,
