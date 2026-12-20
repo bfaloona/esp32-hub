@@ -1,0 +1,12 @@
+# Hardware checks for rustyfarian-bench (bench/README.md). The bench's own board catalog has
+# the Heltec V3 as s3-heltec but no V4, so this key is local to this repo.
+
+[commands]
+build = ["just", "bench-build", "{example}"]
+flash = ["just", "bench-flash", "{example}", "{port}"]
+
+[boards.s3-heltec-v4]
+chip = "esp32s3"
+name = "Heltec WiFi LoRa 32 V4"
+# hub-firmware runs last, so the board ends on the firmware it normally carries.
+checks = ["hello-hotspot", "hub-firmware"]

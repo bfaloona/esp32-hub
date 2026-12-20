@@ -142,3 +142,30 @@ fuzz seconds="60" target="packet":
 # Tag the commit on main and create the GitHub release; --check does the checks only
 release *args:
     @scripts/release.sh {{ args }}
+
+# The rustyfarian-bench commit is tag v0.9.0, the pin of rustyfarian-network v0.10.0.
+bench_tool := "uvx --from git+https://github.com/datenkollektiv/rustyfarian-bench@5173217539ca7ecdf04533473aa98a97d54c6959 rustyfarian-bench --repo ."
+
+# Hardware checks with rustyfarian-bench (bench/README.md). Example: just bench s3-heltec-v4 --unattended --port PORT
+bench target *args:
+    {{ bench_tool }} run "{{ target }}" {{ args }}
+
+# List the bench checks; loads every file, needs no board
+bench-list:
+    {{ bench_tool }} list
+
+# Probe the connected boards; resets whatever is on each port
+bench-detect:
+    {{ bench_tool }} detect
+
+# Build the release image of a bench example: hello-hotspot or hub-firmware (for the bench tool)
+bench-build example:
+    #!/bin/sh
+    set -eu
+    # The same toolchain file the firmware recipe uses.
+    . "${ESPUP_EXPORT_FILE:-$HOME/export-esp-1.97.sh}"
+    cargo +esp-1.97 build --release --locked --manifest-path firmware/Cargo.toml --config firmware/.cargo/config.toml --bin {{ example }} --features teaching,board-heltec-v4
+
+# Flash a built bench example to a port, without a monitor (for the bench tool)
+bench-flash example port:
+    espflash flash --chip esp32s3 --port {{ port }} --partition-table firmware/partitions.csv firmware/target/xtensa-esp32s3-none-elf/release/{{ example }}

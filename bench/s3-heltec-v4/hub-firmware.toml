@@ -1,0 +1,47 @@
+examples = ["hub-firmware"]
+
+# The steps match in the order the firmware logs: the password is read before Wi-Fi starts.
+[[step]]
+say = "The hub reads its hotspot password from flash"
+expect = 'hotspot password read from flash'
+arm = false
+reject = 'PANIC|panicked|Guru Meditation|abort\(\)|WDT|full SocketSet'
+
+[[step]]
+say = "The radio takes the US country"
+expect = 'country US, channels 1-11'
+arm = false
+reject = 'PANIC|panicked|Guru Meditation|abort\(\)|WDT|full SocketSet'
+
+[[step]]
+say = "The hotspot starts with a WPA2 password"
+expect = 'hotspot ".*" with a password \(WPA2\)'
+arm = false
+reject = 'PANIC|panicked|Guru Meditation|abort\(\)|WDT|full SocketSet'
+
+[[step]]
+say = "Watch the start for a minute: no panic, no reset"
+duration = 60
+arm = false
+reject = 'PANIC|panicked|Guru Meditation|abort\(\)|WDT|full SocketSet|ESP-ROM:|rst:0x'
+
+[[step]]
+say = "Join the hotspot from a phone (the password is in the log)"
+expect = 'a phone joined the hotspot'
+attended = true
+arm = false
+timeout = 240
+reject = 'PANIC|panicked|Guru Meditation|abort\(\)|WDT|full SocketSet'
+
+[[step]]
+say = "Look at the phone"
+confirm = "Did the join page open by itself?"
+arm = false
+
+[[step]]
+say = "Leave the hotspot"
+expect = 'a phone left the hotspot'
+attended = true
+arm = false
+timeout = 240
+reject = 'PANIC|panicked|Guru Meditation|abort\(\)|WDT|full SocketSet'
