@@ -32,7 +32,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
 - [x] Task 8: hub-sim on `ohs-std`
 - [x] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
-- [ ] Task 10: `hello-hotspot`, a second firmware with no radio
+- [x] Task 10: `hello-hotspot`, a second firmware with no radio
 - [ ] Task 11: README, release proof table, changelog, trackers, docs
 - [ ] Task 12: Board run on the Heltec V4
 
@@ -302,9 +302,9 @@ Out (later versions):
 - Consumes: `ohs_embassy::{start, serve, HotspotConfig, SharedApp, WEB_TASKS}`, `ohs_core::{Security, password::generate}`, `ohs_hello::Hello` (Task 7).
 - Produces: a binary that serves `Hello` on the SSID `ohs-hello` with WPA2. It makes a password at each start from the hardware random source, logs it on the serial port, and writes nothing to flash. Every 60 s, it logs free heap and `DNS_ANSWERS` in the format of the LoRa Hub's `log_heap`, plus one heap line at start.
 
-- [ ] **Step 1:** Write its `main`. Take these from `firmware/src/bin/main.rs`: the app descriptor `esp_bootloader_esp_idf::esp_app_desc!()` (line 50 today), `esp_backtrace`, the logger start (line 60), the heap setup, the `TrngSource` block and the esp-rtos start. Add its own `#[embassy_executor::task(pool_size = ohs_embassy::WEB_TASKS)]` wrapper over `serve` for `Hello`. It has no radio, screen, battery or flash code, and it needs no build features.
-- [ ] **Step 2: Run** `just firmware`. Expected: PASS; the existing `cargo build` and `cargo clippy` lines build and lint both binaries.
-- [ ] **Step 3: Commit** `feat(firmware): add hello-hotspot, an ohs firmware with no radio`.
+- [x] **Step 1:** Write its `main`. Take these from `firmware/src/bin/main.rs`: the app descriptor `esp_bootloader_esp_idf::esp_app_desc!()` (line 50 today), `esp_backtrace`, the logger start (line 60), the heap setup, the `TrngSource` block and the esp-rtos start. Add its own `#[embassy_executor::task(pool_size = ohs_embassy::WEB_TASKS)]` wrapper over `serve` for `Hello`. It has no radio, screen, battery or flash code, and it needs no build features.
+- [x] **Step 2: Run** `just firmware`. Expected: PASS; the existing `cargo build` and `cargo clippy` lines build and lint both binaries.
+- [x] **Step 3: Commit** `feat(firmware): add hello-hotspot, an ohs firmware with no radio`.
 
 ### Task 11: README, release proof table, changelog, trackers, docs
 

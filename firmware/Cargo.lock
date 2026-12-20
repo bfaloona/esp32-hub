@@ -1519,7 +1519,9 @@ dependencies = [
  "log",
  "meshcore",
  "meshcore-fw-core",
+ "ohs-core",
  "ohs-embassy",
+ "ohs-hello",
 ]
 
 [[package]]
@@ -1853,6 +1855,13 @@ dependencies = [
  "log",
  "ohs-core",
  "static_cell",
+]
+
+[[package]]
+name = "ohs-hello"
+version = "0.1.0"
+dependencies = [
+ "ohs-core",
 ]
 
 [[package]]
