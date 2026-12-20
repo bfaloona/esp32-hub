@@ -22,8 +22,8 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 
 ## Status
 
-- [ ] Task 0: Commit the plan and make the worktree
-- [ ] Task 1: Vision page in the repo
+- [x] Task 0: Commit the plan and make the worktree
+- [x] Task 1: Vision page in the repo
 - [ ] Task 2: `ohs-core` crate with the request types, HTTP head and form parsers
 - [ ] Task 3: Captive-portal rules, the HTML escape and the `App` trait
 - [ ] Task 4: Password and flash record
@@ -80,10 +80,10 @@ Out (later versions):
 **Files:**
 - Add: `docs/hotspot-crates/ohs-v0-1-plan.md` (on `main`)
 
-- [ ] **Step 1:** Run ListAgents and `git -C MAIN status` (shared-checkout rules). Stage only this plan.
-- [ ] **Step 2: Commit** on `main`: `docs: add the ohs 0.1 implementation plan`.
-- [ ] **Step 3: Run** `git -C MAIN worktree add -b hotspot-crates/ohs-0-1 W main`. Expected: the worktree exists, and `git -C W log -1` shows the plan commit.
-- [ ] **Step 4:** Add the worktree path and the branch to the handoff note.
+- [x] **Step 1:** Run ListAgents and `git -C MAIN status` (shared-checkout rules). Stage only this plan.
+- [x] **Step 2: Commit** on `main`: `docs: add the ohs 0.1 implementation plan`.
+- [x] **Step 3: Run** `git -C MAIN worktree add -b hotspot-crates/ohs-0-1 W main`. Expected: the worktree exists, and `git -C W log -1` shows the plan commit.
+- [x] **Step 4:** Add the worktree path and the branch to the handoff note.
 
 ### Task 1: Vision page in the repo
 
@@ -91,11 +91,11 @@ Out (later versions):
 - Create: `docs/hotspot-crates/VISION.md` (from `MAIN/local/offline-hotspot-auth/hub-vision.md`)
 - Modify: `docs/projects.md` (the "Under all three" section links the vision and this plan)
 
-- [ ] **Step 1:** Copy the vision page. The repo is public, and the owner chose not to post the rustyfarian message (2026-12-19). So the name line in "Settled Questions" reads, in full: "**The name and the family (2026-12-19).** A name of its own; the working name is `ohs` (offline hotspot) until one is picked. `rustyfarian-hub` only if the rustyfarian maintainer welcomes it."
-- [ ] **Step 2:** Run the `copy-review` skill on `docs/hotspot-crates/VISION.md` with the register its path rule gives (`tech` for `docs/**`). Apply the clean fixes.
-- [ ] **Step 3:** Check that no line names a private folder, host or person (Private Data).
-- [ ] **Step 4:** Show the owner the page and get his OK on the text. A subagent stops the task here and hands it back: only the owner can give this OK.
-- [ ] **Step 5: Commit** `docs: add the vision of the offline hotspot crates`.
+- [x] **Step 1:** Copy the vision page. The repo is public, and the owner chose not to post the rustyfarian message (2026-12-19). So the name line in "Settled Questions" reads, in full: "**The name and the family (2026-12-19).** A name of its own; the working name is `ohs` (offline hotspot) until one is picked. `rustyfarian-hub` only if the rustyfarian maintainer welcomes it."
+- [x] **Step 2:** Run the `copy-review` skill on `docs/hotspot-crates/VISION.md` with the register its path rule gives (`tech` for `docs/**`). Apply the clean fixes.
+- [x] **Step 3:** Check that no line names a private folder, host or person (Private Data).
+- [x] **Step 4:** Show the owner the page and get his OK on the text. A subagent stops the task here and hands it back: only the owner can give this OK.
+- [x] **Step 5: Commit** `docs: add the vision of the offline hotspot crates`.
 
 ### Task 2: `ohs-core` with the request types, HTTP head and form parsers
 

@@ -30,7 +30,7 @@ These decisions replace the 2026-12-15 rule that no other repo is created now.
 
 ## Under all three (owner, 2026-12-19)
 
-A set of Rust crates for embedded firmware that give an offline Wi-Fi hotspot with auth and sharing. The owner says it lies under every plan in this repo. Decided: the P4 hub's R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on it. Open: when the crates get a repo of their own. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
+A set of Rust crates for embedded firmware that give an offline Wi-Fi hotspot with auth and sharing. The owner says it lies under every plan in this repo. Decided: the P4 hub's R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on it. Open: when the crates get a repo of their own. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). Vision: [`hotspot-crates/VISION.md`](hotspot-crates/VISION.md). First version, ohs 0.1: [`hotspot-crates/ohs-v0-1-plan.md`](hotspot-crates/ohs-v0-1-plan.md).
 
 ## Priorities and where work goes
 
