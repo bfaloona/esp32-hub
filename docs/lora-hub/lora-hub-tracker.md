@@ -4,13 +4,13 @@ Status: 2026-12-18. The one planning file of PRJ-2 (the LoRa Hub): status, next 
 
 Scope (owner, 2026-12-16): a firmware for a LoRa board that serves MeshCore messages as web pages over its own Wi-Fi hotspot, so phones can read messages and post them. No platform, no apps.
 
-Boards: the Elecrow ThinkNode M2 and the Heltec V4 (V4.3) are equal targets, and each feature must be proved on both (LQ-2, target board). The owner's M2 has no battery attached, and it has not shown on USB since 2026-12-16.
+Boards: the Elecrow ThinkNode M2 and the Heltec V4 (V4.3) are equal targets, and each feature must be proved on both (LQ-2, target board). The owner's M2 has no battery attached, and it has not shown on USB since 2026-12-16. Since 2026-12-20 the M2 is on hold indefinitely (owner), so the Heltec V4 is the only board for proofs.
 
 ## Now
 
 | What | State |
 |---|---|
-| Blocked | Every M2 proof: the M2 does not show on USB with any cable or port. This blocks LF-14 (the M2 board build) and the M2 column below. |
+| On hold | Every M2 proof: the owner put the M2 on hold indefinitely on 2026-12-20. It also does not show on USB with any cable or port. This holds LF-14 (the M2 board build) and the M2 column below. |
 | Waiting on the owner | LF-13 (a 24 hour run): the owner stopped the run before its flash on 2026-12-18. Its four start questions are in `handoff/2026-12-18-lora-hub-lf-13-long-run.md`: the go for the flash with the antennas on, how to treat posting while LF-7 (post from a phone) Task 14 is not done, which radio sends and whether the Mac may send 12 messages, and what the board holds after the run. |
 | Waiting on the owner | LF-7 (post from a phone), Task 14 (the Heltec V4 post proof): steps 6 to 10 are not run, so no transmit has been seen. The 910524 kHz ready line that stopped it is likely display rounding (`firmware/src/bridge.rs` cuts Hz to kHz, and the line prints only after the US preset check passes). A rerun needs a new goal prompt. |
 | Owner checks left on the Heltec V4 | LF-4 (captive portal): one iPhone check. LF-5 (phone pages): open home, status and debug. LF-10 (messages kept): a write cut off on the board, a repeater's late copy skipped. LF-12 (battery reading): a meter reading of the cell. |
@@ -38,7 +38,7 @@ Boards: the Elecrow ThinkNode M2 and the Heltec V4 (V4.3) are equal targets, and
 | LF-11 | Screen | Runs (the owner's photo shows the four lines) | Mac | M2 proof. One write timed out right after the companion started [M]. The M2's OLED type (SH1106) comes from MeshCore's target, not from a log [R]. Plan: [`lora-hub-lf-11-12-screen-battery-plan.md`](lora-hub-lf-11-12-screen-battery-plan.md). |
 | LF-12 | Battery reading | Runs | Not built: always `Batt --` | On the Heltec V4: a meter reading of the cell (it read 4068 mV, 92%, charging [M]); what it reads with no cell. The M2's battery pin is on ADC2, which Wi-Fi also uses, and the owner's M2 has no cell [R]. |
 | LF-13 | A 24 hour run | Not started | Not started | The run, after the owner's start answers. Desk checks and pass rules are done. The log needs the Mac awake and the port held by `cat` [M]. |
-| LF-14 | The M2 board build | Not about the Heltec | Mac | One flash session [E], once the M2 shows on USB. The M2 build of meshcore-rs has never run on the M2 [M]. |
+| LF-14 | The M2 board build | Not about the Heltec | Mac | On hold with the M2 (owner, 2026-12-20). Then one flash session [E], once the M2 shows on USB. The M2 build of meshcore-rs has never run on the M2 [M]. |
 
 Proposed by Claude, not asked for by the owner: LF-10 (messages kept over a restart), LF-11 (screen), LF-12 (battery reading) and LF-13 (a 24 hour run).
 
@@ -53,7 +53,7 @@ Not started. Start one only when the owner names it.
 | `ssd1306` or `sh1106` crate for `firmware/src/screen.rs` | Under consideration. |
 | `edge-http` for `crates/ohs-core/src/http.rs` | Under consideration; heap is tight. |
 | `crc` crate for `crc32` in `message_log.rs` | Under consideration; judged not worth a dependency. |
-| The hotspot code moves to shared crates for an offline hotspot with auth and sharing (owner, 2026-12-19) | Built in this repo as ohs 0.1 (working name `ohs`): `crates/ohs-core`, `ohs-std`, `ohs-embassy` and `ohs-hello`. The hotspot password (LF-9), the HTTP limits, the captive DNS, DHCP and the web server moved; the pages, the posting rules (the per-phone rate limit), the message log and MeshCore stay in `hub-logic` and the firmware. The firmware's hotspot password is on by default. The Heltec V4 run passed on 2026-12-20, and the M2 run waits for its USB port. A repo of their own comes when a second firmware uses them. esp-radio 1.0.0-beta.1 has no WPA3 for a hotspot. Vision: [`../hotspot-crates/VISION.md`](../hotspot-crates/VISION.md). Plan: [`../hotspot-crates/ohs-v0-1-plan.md`](../hotspot-crates/ohs-v0-1-plan.md). Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). |
+| The hotspot code moves to shared crates for an offline hotspot with auth and sharing (owner, 2026-12-19) | Built in this repo as ohs 0.1 (working name `ohs`): `crates/ohs-core`, `ohs-std`, `ohs-embassy` and `ohs-hello`. The hotspot password (LF-9), the HTTP limits, the captive DNS, DHCP and the web server moved; the pages, the posting rules (the per-phone rate limit), the message log and MeshCore stay in `hub-logic` and the firmware. The firmware's hotspot password is on by default. The Heltec V4 run passed on 2026-12-20; the M2 run is on hold. A repo of their own comes when a second firmware uses them. esp-radio 1.0.0-beta.1 has no WPA3 for a hotspot. Vision: [`../hotspot-crates/VISION.md`](../hotspot-crates/VISION.md). Plan: [`../hotspot-crates/ohs-v0-1-plan.md`](../hotspot-crates/ohs-v0-1-plan.md). Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). |
 
 None of these crates was checked against esp-hal 1.2.2.
 
