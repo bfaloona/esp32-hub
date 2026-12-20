@@ -29,7 +29,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 4: Password and flash record
 - [x] Task 5: DNS answer and lease list
 - [x] Task 6: The request exchange over `embedded-io-async`
-- [ ] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
+- [x] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
 - [ ] Task 8: hub-sim on `ohs-std`
 - [ ] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
 - [ ] Task 10: `hello-hotspot`, a second firmware with no radio
@@ -221,17 +221,17 @@ Out (later versions):
 - `ohs-std` dependencies: `ohs-core` path, `tokio = { version = "1", features = ["rt", "net", "time", "io-util", "macros"] }`, `embedded-io-adapters = { version = "0.7.0", features = ["tokio-1"] }` (`FromTokio` implements the 0.7 `Read` and `Write`, checked in its source). Dev-dependency: `ohs-hello` path.
 - `examples/hello.rs`: serves `Hello` on `127.0.0.1:8091` with a `current_thread` runtime, for a look in a browser.
 
-- [ ] **Step 1: Write the failing tests.** In `ohs-hello`: `a_note_is_cut_then_escaped` (a note of 100 characters with `<` at place 79 shows 80 characters, and `&lt;` whole); `a_note_post_answers_303_to_the_start_page`; `a_probe_redirects_to_the_hotspot_address`. In `ohs-std/tests/serve.rs`, serve `Hello` on `127.0.0.1:0` and talk raw bytes over `tokio::net::TcpStream`. Every request carries the line `Host: 192.168.4.1`, except in the probe test, which sends `Host: connectivitycheck.gstatic.com`. Tests:
+- [x] **Step 1: Write the failing tests.** In `ohs-hello`: `a_note_is_cut_then_escaped` (a note of 100 characters with `<` at place 79 shows 80 characters, and `&lt;` whole); `a_note_post_answers_303_to_the_start_page`; `a_probe_redirects_to_the_hotspot_address`. In `ohs-std/tests/serve.rs`, serve `Hello` on `127.0.0.1:0` and talk raw bytes over `tokio::net::TcpStream`. Every request carries the line `Host: 192.168.4.1`, except in the probe test, which sends `Host: connectivitycheck.gstatic.com`. Tests:
   - `a_get_gets_the_page`.
   - `a_probe_gets_a_302_to_the_start_page`.
   - `a_posted_note_shows_on_the_page`: `text=hi+there` gives 303, then `/` holds `hi there`.
   - `a_put_gets_405`.
   - `a_client_that_stalls_is_dropped_at_the_deadline`: `request_deadline` 200 ms; send half a head; the read sees the close within 1 s.
   - `two_phones_at_once_both_get_pages`.
-- [ ] **Step 2: Run** `just test -p ohs-hello -p ohs-std`. Expected: FAIL to compile.
-- [ ] **Step 3:** Implement `Hello`, `serve`, `phone_key` and the example.
-- [ ] **Step 4: Run** `just ci`. Expected: "All checks passed.", with `ohs-hello` in the no-std line.
-- [ ] **Step 5: Commit** `feat(ohs-std): serve an App on the Mac, with the hello app as its first user`.
+- [x] **Step 2: Run** `just test -p ohs-hello -p ohs-std`. Expected: FAIL to compile.
+- [x] **Step 3:** Implement `Hello`, `serve`, `phone_key` and the example.
+- [x] **Step 4: Run** `just ci`. Expected: "All checks passed.", with `ohs-hello` in the no-std line.
+- [x] **Step 5: Commit** `feat(ohs-std): serve an App on the Mac, with the hello app as its first user`.
 
 ### Task 8: hub-sim on `ohs-std`
 

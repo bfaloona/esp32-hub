@@ -1,0 +1,19 @@
+[package]
+name = "ohs-std"
+description = "Serves an ohs App on the Mac over tokio, with the same request exchange a board runs."
+# Not inherited from the workspace: these crates carry their own version and dual license.
+edition = "2024"
+version = "0.1.0"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohs-core = { path = "../ohs-core" }
+tokio = { version = "1", features = ["rt", "net", "time", "io-util", "macros"] }
+embedded-io-adapters = { version = "0.7.0", features = ["tokio-1"] }
+
+[dev-dependencies]
+ohs-hello = { path = "../ohs-hello" }

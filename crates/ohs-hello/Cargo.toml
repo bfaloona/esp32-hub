@@ -1,0 +1,14 @@
+[package]
+name = "ohs-hello"
+description = "A small hotspot app for trying an ohs runtime: one page and one note. Runs on the Mac and on a board."
+# Not inherited from the workspace: these crates carry their own version and dual license.
+edition = "2024"
+version = "0.1.0"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohs-core = { path = "../ohs-core" }
