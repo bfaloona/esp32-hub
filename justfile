@@ -1,5 +1,5 @@
 # The tasks of this repo. Run `just` to list them, and `just ci` before a commit.
-# Install: brew install just cargo-nextest
+# Install: brew install just cargo-nextest cargo-deny cargo-audit
 
 # rustup installs cargo here; a new terminal may not have it on PATH.
 export PATH := env('HOME') + "/.cargo/bin:" + env('PATH')
@@ -9,7 +9,7 @@ _default:
     @{{ just_executable() }} --list --unsorted
 
 # Run all checks, as GitHub Actions does
-ci: fmt lint test sim-build no-std p4-base firmware fuzz-build
+ci: fmt lint test sim-build no-std p4-base firmware fuzz-build deny audit
     @printf '\nAll checks passed.\n'
 
 # Check the format of the workspace
@@ -128,6 +128,52 @@ fuzz-build:
         cargo check --locked --quiet
     else
         echo "SKIPPED: nightly Rust is not installed (rustup toolchain install nightly)."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Check licenses, sources and advisories of the root and firmware workspaces (needs the network for the advisory database)
+deny:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Dependency check (cargo-deny)"
+    if command -v cargo-deny >/dev/null 2>&1; then
+        for manifest in Cargo.toml firmware/Cargo.toml; do
+            cargo deny --locked --manifest-path "$manifest" --config deny.toml check --hide-inclusion-graph
+        done
+    else
+        echo "SKIPPED: cargo-deny is not installed (brew install cargo-deny)."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
+# Check every Cargo.lock against the RustSec advisory database (needs the network)
+audit:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Advisory check (cargo-audit)"
+    if command -v cargo-audit >/dev/null 2>&1; then
+        # deny.toml's `ignore` list is the one list of ignored advisories, with the reason for each.
+        ignores=$(sed -n 's/^ *"\(RUSTSEC-[0-9]*-[0-9]*\)",*$/--ignore \1/p' deny.toml)
+        [ -n "$ignores" ] || { echo "no advisory IDs read from deny.toml"; exit 1; }
+        # A second count catches IDs the sed above drops (trailing comment, tab indent, two per line).
+        want=$(grep -v '^ *#' deny.toml | grep -o 'RUSTSEC-[0-9]*-[0-9]*' | wc -l)
+        have=$(printf '%s\n' "$ignores" | wc -l)
+        [ "$want" -eq "$have" ] || { echo "FAILED: deny.toml has $want advisory IDs outside comments, but $have were read"; exit 1; }
+        out=$(mktemp)
+        trap 'rm -f "$out"' EXIT
+        # No --no-fetch: it also skips the crates.io index update, so every lock after the first
+        # fails its yank check for crates the first lock did not have.
+        for lock in Cargo.lock firmware/Cargo.lock fuzz/Cargo.lock p4-hub/base/Cargo.lock p4-hub/firmware/Cargo.lock p4-hub/sim/Cargo.lock; do
+            # $ignores is split into words on purpose: one --ignore and one ID each.
+            cargo audit --deny warnings -f "$lock" $ignores >"$out" 2>&1 || { cat "$out"; exit 1; }
+            cat "$out"
+            # Without the crates.io index, cargo-audit warns and exits 0, so the yank check is skipped.
+            if grep -q -e "couldn't open crates.io index" -e "couldn't check if the package is yanked" -e "couldn't update crates.io index" -e "Failed to download crates.io index" "$out"; then
+                echo "FAILED: cargo-audit could not read the crates.io index for $lock, so it skipped the yank check."
+                exit 1
+            fi
+        done
+    else
+        echo "SKIPPED: cargo-audit is not installed (brew install cargo-audit)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 

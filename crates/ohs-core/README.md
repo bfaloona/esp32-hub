@@ -67,7 +67,7 @@ Then open http://127.0.0.1:8091/ in a browser. The Mac has no hotspot, so there 
 
 ## Run the checks
 
-Run these from the repo root. They need [just](https://just.systems) and [cargo-nextest](https://nexte.st). A check that needs a tool this machine lacks prints SKIPPED and goes on.
+Run these from the repo root. They need [just](https://just.systems) and [cargo-nextest](https://nexte.st). `just ci` also runs `just deny` and `just audit`, which need cargo-deny and cargo-audit. A check that needs cargo-deny, cargo-audit, a Rust target or a toolchain this machine lacks prints SKIPPED and goes on.
 
 | Command | What it checks | Needs |
 |---|---|---|
@@ -80,6 +80,8 @@ Run these from the repo root. They need [just](https://just.systems) and [cargo-
 | `just p4-base` | The P4 hub base: lints, host tests and a build without std | The `thumbv7em-none-eabi` target |
 | `just firmware` | `ohs-embassy`, the LoRa Hub firmware and `hello-hotspot` build for the ESP32-S3 | The esp toolchain 1.97 (espup) |
 | `just fuzz-build` | The fuzz targets build | Nightly Rust |
+| `just deny` | The licenses, the sources and the unmaintained or unsound crates in the root and firmware dependencies (cargo-deny) | cargo-deny and the network |
+| `just audit` | Every `Cargo.lock` against the RustSec advisory database (cargo-audit) | cargo-audit and the network |
 | `just fuzz 60 http_head` | Feeds random bytes to the HTTP head and form parsers for 60 seconds. Not part of `just ci`. | Nightly Rust and cargo-fuzz |
 
 ## Release proof

@@ -54,7 +54,7 @@ Options: `--port 8090` for another port, `--quiet` to turn the teaching output o
 just ci
 ```
 
-This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`brew install just cargo-nextest`). A successful run ends with "All checks passed." Setup, the checks, the fuzz targets, the tests and how to change the code are in the [development guide](docs/development.md).
+This needs [just](https://just.systems), [cargo-nextest](https://nexte.st), cargo-deny and cargo-audit (`brew install just cargo-nextest cargo-deny cargo-audit`). A successful run ends with "All checks passed." Setup, the checks, the fuzz targets, the tests and how to change the code are in the [development guide](docs/development.md).
 
 ## Crates
 

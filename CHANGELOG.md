@@ -24,6 +24,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The offline hotspot crates, working name `ohs`: `ohs-core` (the request types, the HTTP and form parsers, the captive-portal rules, the DNS answer, the hotspot password and the request exchange, with no hardware), `ohs-std` (the Mac), `ohs-embassy` (the ESP32-S3 with esp-hal) and `ohs-hello` (a one-page app). See [`crates/ohs-core/README.md`](crates/ohs-core/README.md).
 - `hello-hotspot`, a board firmware with only a hotspot and the `ohs-hello` page, for trying the crates on any ESP32-S3 board. Seen on the Heltec V4; not yet tried on the M2.
 - A fuzz target for the HTTP head and form parsers: `just fuzz 60 http_head`.
+- `just ci` checks the dependencies with cargo-deny (licenses, crate sources, and unmaintained or unsound crates) and cargo-audit (known advisories). Both need the network. Without the tool, a check is skipped on your machine and fails on GitHub Actions.
 
 ### Changed
 
