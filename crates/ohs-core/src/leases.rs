@@ -34,9 +34,11 @@ impl<const N: usize> Leases<N> {
         let leases = &mut self.map;
         leases.retain(|_, other_mac| *other_mac != mac);
         let full = leases.len() == leases.capacity() && !leases.contains_key(&ip);
-        let first = leases.keys().next().copied();
-        if let (true, Some(first)) = (full, first) {
-            leases.remove(&first);
+        if full {
+            let first = leases.keys().next().copied();
+            if let Some(first) = first {
+                leases.remove(&first);
+            }
         }
         let _ = leases.insert(ip, mac);
     }
@@ -61,8 +63,7 @@ pub fn ack_lease(reply: &[u8]) -> Option<(Ipv4Addr, [u8; 6])> {
     if !acked {
         return None;
     }
-    let mut mac = [0u8; 6];
-    mac.copy_from_slice(&reply.chaddr[..6]);
+    let mac = *reply.chaddr.first_chunk::<6>()?;
     Some((reply.yiaddr, mac))
 }
 
