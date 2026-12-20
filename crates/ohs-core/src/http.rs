@@ -10,10 +10,10 @@ use alloc::string::String;
 
 use crate::Method;
 
-/// The most bytes of a request head the hub reads. A longer head is refused.
+/// The most bytes of a request head the server reads. A longer head is refused.
 pub const MAX_HEAD_BYTES: usize = 1024;
 
-/// The most bytes of a request body the hub reads.
+/// The most bytes of a request body the server reads.
 pub const MAX_BODY_BYTES: usize = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub enum HeadError {
     TooLarge,
     /// A method other than GET or POST. Answer 405.
     Method,
-    /// Anything else that is not a request the hub answers. Answer 400.
+    /// Anything else that is not a request the server answers. Answer 400.
     Bad,
 }
 
