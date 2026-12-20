@@ -16,14 +16,13 @@
 
 extern crate alloc;
 
-use core::sync::atomic::Ordering;
-
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::rng::{Rng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
+use hub_firmware::heap::{MAIN_HEAP_BYTES, RECLAIMED_HEAP_BYTES, log_heap};
 use log::info;
 use ohs_core::Security;
 use ohs_core::captive::DEFAULT_ADDRESS;
@@ -51,8 +50,8 @@ async fn main(spawner: Spawner) -> ! {
 
     // Wi-Fi needs about 64 KiB of heap. The same heap as the LoRa Hub firmware, so the heap
     // lines of the two firmwares compare.
-    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);
-    esp_alloc::heap_allocator!(size: 64 * 1024);
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: RECLAIMED_HEAP_BYTES);
+    esp_alloc::heap_allocator!(size: MAIN_HEAP_BYTES);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
@@ -103,13 +102,4 @@ mod web {
     pub async fn web_task(stack: Stack<'static>, app: &'static SharedApp<Hello>) {
         ohs_embassy::serve(stack, app).await
     }
-}
-
-fn log_heap() {
-    info!(
-        "[power ] heap free {} bytes, used {} bytes; DNS answers {}",
-        esp_alloc::HEAP.free(),
-        esp_alloc::HEAP.used(),
-        ohs_embassy::DNS_ANSWERS.load(Ordering::Relaxed)
-    );
 }

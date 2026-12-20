@@ -21,8 +21,6 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use core::sync::atomic::Ordering;
-
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
@@ -38,6 +36,7 @@ use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use hub_firmware::board::HubBoard;
+use hub_firmware::heap::{MAIN_HEAP_BYTES, RECLAIMED_HEAP_BYTES, log_heap};
 use hub_firmware::screen::{Controller, Screen};
 use hub_firmware::sx1262::TcxoVoltage;
 use hub_firmware::{SharedHub, bridge, kept, mesh, radio, storage, web};
@@ -65,8 +64,8 @@ async fn main(spawner: Spawner) -> ! {
     let mut peripherals = esp_hal::init(config);
 
     // Wi-Fi needs about 64 KiB of heap; the pages are heap strings of up to 24 KiB each.
-    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);
-    esp_alloc::heap_allocator!(size: 64 * 1024);
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: RECLAIMED_HEAP_BYTES);
+    esp_alloc::heap_allocator!(size: MAIN_HEAP_BYTES);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
@@ -285,13 +284,4 @@ fn radio_spi(
     .with_sck(sck)
     .with_mosi(mosi)
     .with_miso(miso)
-}
-
-fn log_heap() {
-    info!(
-        "[power ] heap free {} bytes, used {} bytes; DNS answers {}",
-        esp_alloc::HEAP.free(),
-        esp_alloc::HEAP.used(),
-        ohs_embassy::DNS_ANSWERS.load(Ordering::Relaxed)
-    );
 }
