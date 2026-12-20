@@ -39,7 +39,7 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The fuzz target also reads each input as a series of packets into one hub, and fails when a page passes the page size limit.
 - The board's radio driver comes from meshcore-rs, with the TCXO set to the M2's 3.3 V. This driver has not run on the M2 yet.
 - The hub's parser drops a packet with more than 64 bytes of path or 184 bytes of payload, as MeshCore does. The drop reason reads "the packet is longer than MeshCore allows".
-- The hotspot starts through rustyfarian-esp-hal-network, sets the country to `US`, sends at 8.5 dBm and takes up to 10 phones. Not yet tried on a board.
+- The hotspot starts through rustyfarian-esp-hal-network, sets the country to `US`, sends at 8.5 dBm and now answers pings. `ohs_embassy::start` takes no seed, and `HotspotConfig` takes a `country` in place of `address`. Not yet tried on a board.
 
 ### Fixed
 

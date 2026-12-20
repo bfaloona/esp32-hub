@@ -93,6 +93,12 @@ pub fn start(spawner: &Spawner, wifi: WIFI<'static>, config: &HotspotConfig) -> 
             .with_ap_wifi_scheduler_running(wifi),
     )
     .expect("Wi-Fi starts");
+    // The country line rustyfarian prints comes before the radio restarts as an access point,
+    // so read the country back from the radio now.
+    match rustyfarian_esp_hal_network::wifi::regulatory() {
+        Some(r) => info!("[web   ] radio country after start: {r}"),
+        None => warn!("[web   ] the radio did not report its country after start"),
+    }
     info!("[web   ] hotspot \"{ssid}\" {security}; pages at http://{AP_IP}/");
     if let Some(password) = password {
         // The one place the password is written out, besides the screen.
