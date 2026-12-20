@@ -5,6 +5,8 @@
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
 use hub_logic::Hub;
 use hub_logic::meshcore::matches_us_preset;
@@ -48,9 +50,22 @@ pub async fn run(hub: &'static SharedHub, kept: Option<Kept>) {
             bridge.sync_messages().await;
         }
         bridge.save().await;
-        if !can_post {
-            continue;
+        if can_post {
+            bridge.send_posts().await;
         }
+        PASS_DONE.signal(());
+    }
+}
+
+/// Set at the end of each pass of the bridge's loop: the posts went out and the messages were
+/// synced and saved. The sleep step waits for it, because a wake starts from nothing.
+pub static PASS_DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+impl Bridge {
+    /// Send the posts the hub queued, one at a time.
+    async fn send_posts(&mut self) {
+        let hub = self.hub;
+        let bridge = self;
         while let Some(out) = with_hub(hub, |h| h.take_outgoing()).await.flatten() {
             let reply = bridge
                 .command(companion::send_channel_text(0, out.sent_unix, &out.text))

@@ -292,7 +292,15 @@ async fn main(spawner: Spawner) -> ! {
                 let lines = ["Going to sleep", "Let go of PRG", "", "Press PRG to wake"];
                 screen.show(lines.map(Into::into).into()).await;
             }
-            power::stop_radio().await;
+            power::finish_bridge().await;
+            if !power::stop_radio().await {
+                if let Some(screen) = screen.as_mut() {
+                    let lines = ["Could not sleep", "Restarting"];
+                    screen.show(lines.map(Into::into).into()).await;
+                }
+                Timer::after(Duration::from_secs(2)).await;
+                esp_hal::system::software_reset();
+            }
             power::wait_for_release(&prg).await;
             if let Some(screen) = screen.as_mut() {
                 screen.show(Vec::new()).await;

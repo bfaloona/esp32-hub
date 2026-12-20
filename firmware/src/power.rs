@@ -53,22 +53,40 @@ pub async fn watch_button(prg: Input<'static>) {
     }
 }
 
+/// Wait for two full passes of the bridge, so the posts already queued go out and the messages
+/// the companion holds are synced and saved: a wake starts from nothing. The first pass may have
+/// begun before the hold. A bridge that does not finish in time is not waited for.
+pub async fn finish_bridge() {
+    crate::bridge::PASS_DONE.reset();
+    for _ in 0..2 {
+        if with_timeout(Duration::from_secs(12), crate::bridge::PASS_DONE.wait())
+            .await
+            .is_err()
+        {
+            warn!("[power ] the bridge did not finish a pass; unsent posts may be lost");
+            return;
+        }
+    }
+}
+
 /// Ask the companion to power off, as its own `poweroff` command does: it puts the radio to sleep,
 /// saves its clock and calls the board's `power_off`. The reply goes to the USB link, which this
-/// firmware drops, so the bridge never reads it.
-pub async fn stop_radio() {
+/// firmware drops, so the bridge never reads it. `false` when the companion did not confirm: the
+/// radio may still be on, and the caller must not sleep.
+pub async fn stop_radio() -> bool {
     let mut frame = Vec::from([CMD_RUN_CLI_COMMAND]);
     frame.extend_from_slice(b"poweroff\0");
     let sent = with_timeout(Duration::from_secs(1), FRAMES_IN.send((Link::Usb, frame))).await;
-    if sent.is_err()
-        || with_timeout(Duration::from_secs(3), RADIO_OFF.wait())
+    let stopped = sent.is_ok()
+        && with_timeout(Duration::from_secs(3), RADIO_OFF.wait())
             .await
-            .is_err()
-    {
-        warn!("[power ] the companion did not stop the radio; sleeping anyway");
-    } else {
+            .is_ok();
+    if stopped {
         info!("[power ] LoRa radio asleep, front end off");
+    } else {
+        warn!("[power ] the companion did not stop the radio; restarting instead of sleeping");
     }
+    stopped
 }
 
 /// Wait until PRG is up: a level wake on a pad that is still low would end the sleep at once.
