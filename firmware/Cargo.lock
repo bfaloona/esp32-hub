@@ -1499,10 +1499,6 @@ name = "hub-firmware"
 version = "0.1.0-alpha.1"
 dependencies = [
  "critical-section",
- "edge-captive",
- "edge-dhcp",
- "edge-nal",
- "edge-nal-embassy",
  "embassy-executor",
  "embassy-net",
  "embassy-sync 0.8.0",
@@ -1510,7 +1506,6 @@ dependencies = [
  "embedded-graphics",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
- "embedded-io-async 0.7.0",
  "esp-alloc",
  "esp-backtrace",
  "esp-bootloader-esp-idf",
@@ -1519,13 +1514,12 @@ dependencies = [
  "esp-radio",
  "esp-rtos",
  "esp-storage",
- "heapless 0.9.4",
  "hub-logic",
  "hub-meshcore-rs",
  "log",
  "meshcore",
  "meshcore-fw-core",
- "static_cell",
+ "ohs-embassy",
 ]
 
 [[package]]
@@ -1840,6 +1834,25 @@ dependencies = [
  "edge-dhcp",
  "embedded-io-async 0.7.0",
  "heapless 0.9.4",
+]
+
+[[package]]
+name = "ohs-embassy"
+version = "0.1.0"
+dependencies = [
+ "edge-dhcp",
+ "edge-nal",
+ "edge-nal-embassy",
+ "embassy-executor",
+ "embassy-net",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embedded-io-async 0.7.0",
+ "esp-hal",
+ "esp-radio",
+ "log",
+ "ohs-core",
+ "static_cell",
 ]
 
 [[package]]

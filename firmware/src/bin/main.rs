@@ -40,11 +40,13 @@ use esp_hal::timer::timg::TimerGroup;
 use hub_firmware::board::HubBoard;
 use hub_firmware::screen::{Controller, Screen};
 use hub_firmware::sx1262::TcxoVoltage;
-use hub_firmware::{SharedHub, bridge, dns, kept, mesh, radio, storage, web};
+use hub_firmware::{SharedHub, bridge, kept, mesh, radio, storage, web};
 use hub_logic::events::Area;
-use hub_logic::hotspot;
+use hub_logic::hotspot::{self, Security};
+use hub_logic::pages::HOTSPOT_ADDRESS;
 use hub_logic::{Config, Hub};
 use log::info;
+use ohs_embassy::HotspotConfig;
 
 // The app descriptor the ESP-IDF bootloader requires.
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -100,7 +102,19 @@ async fn main(spawner: Spawner) -> ! {
     let opened = storage::open_shared(peripherals.FLASH);
     let password = cfg!(feature = "hotspot-password")
         .then(|| kept::hotspot_password(opened.as_ref(), fresh_password));
-    web::start(&spawner, peripherals.WIFI, seed, password.as_ref(), &HUB);
+    let security = match &password {
+        Some(password) => Security::Wpa2(password),
+        None => Security::Open,
+    };
+    let hotspot = HotspotConfig {
+        ssid: web::SSID,
+        security,
+        address: HOTSPOT_ADDRESS,
+    };
+    let stack = ohs_embassy::start(&spawner, peripherals.WIFI, seed, &hotspot);
+    for _ in 0..ohs_embassy::WEB_TASKS {
+        spawner.spawn(web::web_task(stack, &HUB).expect("task slot"));
+    }
 
     let out = OutputConfig::default();
     // The ThinkNode M2 (research/lora-hub/POC-1b-m2-pins-and-radio-preset.md). `_hold` keeps
@@ -281,6 +295,6 @@ fn log_heap() {
         "[power ] heap free {} bytes, used {} bytes; DNS answers {}",
         esp_alloc::HEAP.free(),
         esp_alloc::HEAP.used(),
-        dns::ANSWERS.load(Ordering::Relaxed)
+        ohs_embassy::DNS_ANSWERS.load(Ordering::Relaxed)
     );
 }

@@ -41,7 +41,7 @@ In order. For the core board, the current steps are NS-17 to NS-20: the LoRa Hub
 | NS-1 | Run a copy review on the new research files and the changed docs, then commit them as `docs:` commits with explicit paths. | Claude | None | `git status` shows none of these paths. |
 | NS-2 | Read the version on the display board silkscreen. Run `espflash board-info` on its UART0 USB-C port. | Owner | None | The board version and chip revision are recorded. |
 | NS-3 | Done 2026-12-15. PD-1: keep the display board. PD-2 (DEC-4: display board stack and GUI toolkit): Rust `std` on ESP-IDF with LVGL 9.5 through `lv_bevy_ecs`. Next step: TBD, Brandon to fill. | Owner | NS-2 | Both answers are in `research/topics.md`. |
-| NS-4 | Answer the POC-1b scope decisions: PD-7, PD-8, PD-9, PD-16 (PD-5, PD-6 and PD-17 answered 2026-12-13). | Owner | None | Each has an answer, or the owner says to wait. |
+| NS-4 | Answer the POC-1b scope decisions: PD-7, PD-9, PD-16 (PD-5, PD-6 and PD-17 answered 2026-12-13; PD-8 (hotspot password) 2026-12-19). | Owner | None | Each has an answer, or the owner says to wait. |
 | NS-5 | Replaced 2026-12-13 by NS-17 to NS-20. Was: Read the updated POC-1b goal prompt (kept outside git). When the core board is in hand, connect it over USB-C, read the band from the label, and start the goal session. | Owner | The core board; NS-4 for the "ask first" items | The goal session has started. |
 | NS-6 | Replaced 2026-12-13 by NS-17 to NS-20. Was: Run POC-1b rungs 1 to 7 (PH-1). | Claude | NS-5 | Each rung proven or recorded as blocked. |
 | NS-7 | Hand steps on the board: join a phone to the hotspot; press buttons for RT-10 CHK-1 and CHK-6; measure the battery voltage with a multimeter; measure core mode current and the lowest draw; pull USB under load to test the M2 power path. | Owner | NS-20 reaches the matching step | The figures are recorded. |
@@ -72,7 +72,7 @@ The options come from the repo unless marked "proposed".
 | PD-5 | POC-1b: does the message store survive a restart? | Decided 2026-12-13: not in POC-1b. The store stays in RAM; storage that survives a restart waits for a later phase. |
 | PD-6 | POC-1b: live packets as test data in a public repo | Decided 2026-12-13: synthetic only. Live captures stay in the git-ignored `local/` folder; the repo gets only packets the encoder builds with invented names. |
 | PD-7 | POC-1b: scope for buttons and settings | Run RT-10 CHK-1 to CHK-6 as checks only (RT-10, "Checks for POC-1b"), or build the menu in POC-1b (proposed). The confirm step for "hotspot off" must give the menu steps. |
-| PD-8 | Hotspot password | An open network with an invented name (the POC-1b planning default), or a password (user manual: TBD). |
+| PD-8 | Hotspot password | Decided 2026-12-19 by the owner ("secure WPA2 is the default"): a password. The LoRa Hub's build feature `hotspot-password` (LF-9) is now a default feature; an open network needs a build with `--no-default-features`. The earlier planning default was an open network with an invented name. |
 | PD-9 | Clock source | Time from message timestamps, or "N min ago" from uptime only (architecture, "A clock"). |
 | PD-10 | RT-7 app model | OPT-1 to OPT-7. The research fit is OPT-1: a built-in reader with content built on a computer. |
 | PD-11 | CF-3 follow-ups before posting | Q2 rate limits (examples in CF-3: 3 s between sends, 30 s per user), Q3 channels (Public, a hub channel, or both), Q4 a warning against real names. |

@@ -12,21 +12,26 @@ name = "hub-firmware"
 path = "./src/bin/main.rs"
 
 # Not part of the root workspace: this crate needs the esp toolchain and an Xtensa target.
+# ohs-embassy builds here too, so it shares this lock file and these target settings.
 [workspace]
+members = [".", "../crates/ohs-embassy"]
 
 [features]
+default = ["hotspot-password"]
 # Event lines on the serial port and the /debug page for every phone on the hotspot.
 # Off by default: /debug shows mesh names, request paths and radio settings to anyone.
 teaching = []
 # Build for a Heltec V4 (pins, 1.8 V TCXO, front-end module) in place of the ThinkNode M2.
 board-heltec-v4 = []
 # A WPA2 password on the hotspot, made at first start, kept in flash and shown on the screen
-# and the serial log (LF-9). Off: the network is open.
+# and the serial log (LF-9). On by default (PD-8); `--no-default-features` builds an open network.
 hotspot-password = []
 
 [dependencies]
 hub-logic = { path = "../crates/hub-logic" }
 hub-meshcore-rs = { path = "../crates/hub-meshcore-rs" }
+# The hotspot: Wi-Fi, DHCP, the captive DNS and the web tasks' accept loop.
+ohs-embassy = { path = "../crates/ohs-embassy" }
 # The radio settings type of the driver in src/sx1262.rs. The same commit as hub-meshcore-rs.
 meshcore = { git = "https://github.com/bfaloona/meshcore-rs", rev = "2d79a81da68c9eb8d3942514e62d400af358b275", default-features = false }
 # The mesh side: meshcore-rs's companion loop, its radio trait and its flash store. No `net`:
@@ -49,16 +54,6 @@ esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp-radio",
 esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "wifi", "unstable", "log-04"] }
 embassy-net = { version = "0.9.0", features = ["medium-ethernet", "proto-ipv4", "tcp", "udp"] }
 embassy-sync = "0.8.0"
-# The captive-portal DNS answer. No `io`: the hub runs its own receive loop, which skips DNS
-# responses (the crate answers those too) and counts answers.
-edge-captive = { version = "0.8.1", default-features = false }
-edge-dhcp = "0.8.0"
-edge-nal = "0.7.0"
-edge-nal-embassy = "0.9.0"
-embedded-io-async = "0.7.0"
-static_cell = "2.1.1"
-# The DHCP leases (address to Wi-Fi address) the web tasks read. The version meshcore-rs uses.
-heapless = "0.9"
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3", "log-04"] }
 esp-alloc = { version = "0.11.0", features = ["esp32s3"] }
 esp-backtrace = { version = "0.20.0", features = ["esp32s3", "panic-handler", "println"] }

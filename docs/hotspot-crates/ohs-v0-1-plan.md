@@ -31,7 +31,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 6: The request exchange over `embedded-io-async`
 - [x] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
 - [x] Task 8: hub-sim on `ohs-std`
-- [ ] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
+- [x] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
 - [ ] Task 10: `hello-hotspot`, a second firmware with no radio
 - [ ] Task 11: README, release proof table, changelog, trackers, docs
 - [ ] Task 12: Board run on the Heltec V4
@@ -285,12 +285,12 @@ Out (later versions):
   - Inside the crate: `const MAX_LEASES: usize = 16;` and `static LEASES: blocking_mutex::Mutex<CriticalSectionRawMutex, RefCell<Leases<MAX_LEASES>>>`, filled through `ack_lease` by the DHCP socket wrapper (`LeaseTap`, kept).
 - The firmware keeps the generic part, because embassy tasks cannot be generic. In `firmware/src/web.rs`: `#[embassy_executor::task(pool_size = ohs_embassy::WEB_TASKS)] async fn web_task(stack, hub: &'static SharedHub) { ohs_embassy::serve(stack, hub).await }`. `SharedHub` becomes `ohs_embassy::SharedApp<Hub>`. `main.rs` calls `ohs_embassy::start`, then spawns exactly `WEB_TASKS` of `web::web_task`.
 
-- [ ] **Step 1:** Create the crate and move the code. Keep every comment on the kept rules (Global Constraints), and the credit line.
-- [ ] **Step 2:** Point the firmware at the crate. The SSID stays `esp32-hub`. The `hotspot-password` feature, now on by default, picks `Security::Wpa2`, and a build without it picks `Security::Open`.
-- [ ] **Step 3: Prove the lint reaches the crate:** add `let unused = 1;` to a function in `ohs-embassy`, then run `cargo clippy --quiet -- -D warnings` from `firmware/` with the esp exports loaded (as the `firmware` recipe does). Expected: FAIL on that line. Remove it.
-- [ ] **Step 4: Run** `just firmware`. Expected: each clippy and build line passes (the M2 build, the Heltec V4 build, the `hotspot-password` lint and the open lint), and the `ohs-embassy` format check passes. The RWX linker warning is old (seen 2026-12-12).
-- [ ] **Step 5: Run** `just ci`. Expected: "All checks passed."
-- [ ] **Step 6: Commit** `refactor(firmware): run the hotspot through ohs-embassy, password on by default`.
+- [x] **Step 1:** Create the crate and move the code. Keep every comment on the kept rules (Global Constraints), and the credit line.
+- [x] **Step 2:** Point the firmware at the crate. The SSID stays `esp32-hub`. The `hotspot-password` feature, now on by default, picks `Security::Wpa2`, and a build without it picks `Security::Open`.
+- [x] **Step 3: Prove the lint reaches the crate:** add `let unused = 1;` to a function in `ohs-embassy`, then run `cargo clippy --quiet -- -D warnings` from `firmware/` with the esp exports loaded (as the `firmware` recipe does). Expected: FAIL on that line. Remove it.
+- [x] **Step 4: Run** `just firmware`. Expected: each clippy and build line passes (the M2 build, the Heltec V4 build, the `hotspot-password` lint and the open lint), and the `ohs-embassy` format check passes. The RWX linker warning is old (seen 2026-12-12).
+- [x] **Step 5: Run** `just ci`. Expected: "All checks passed."
+- [x] **Step 6: Commit** `refactor(firmware): run the hotspot through ohs-embassy, password on by default`.
 
 ### Task 10: `hello-hotspot`, a second firmware with no radio
 

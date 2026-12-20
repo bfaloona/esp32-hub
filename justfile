@@ -87,14 +87,18 @@ firmware:
         # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
         cd firmware
         cargo fmt --check
+        # ohs-embassy is a member of the firmware's workspace; `cargo fmt` here checks only the firmware.
+        cargo fmt --check --manifest-path ../crates/ohs-embassy/Cargo.toml
+        # The default features include hotspot-password (LF-9): a WPA2 password kept in flash.
         cargo clippy --quiet -- -D warnings
         cargo build --locked --quiet
         cargo clippy --quiet --features teaching -- -D warnings
         # The Heltec V4 build (board-heltec-v4) swaps the pins, the TCXO voltage and the front end.
         cargo clippy --quiet --features teaching,board-heltec-v4 -- -D warnings
         cargo build --locked --quiet --features board-heltec-v4
-        # The hotspot-password build (LF-9) keeps a WPA2 password in flash.
         cargo clippy --quiet --features teaching,board-heltec-v4,hotspot-password -- -D warnings
+        # The open build: no hotspot password.
+        cargo clippy --quiet --no-default-features --features teaching -- -D warnings
     else
         echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
