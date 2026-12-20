@@ -197,7 +197,7 @@ The parts, their estimated currents and the source of each figure are in `crates
 
 ### Work on the firmware
 
-`firmware/src/radio.rs` listens on the SX1262 (receive only) and `firmware/src/web.rs` runs the hotspot and the web server. `firmware/src/bin/main.rs` has two stubs: `draw_screen` and `battery_percent`. Each stub has a comment that says what it needs. Build with `--features teaching` to see the event lines, such as `[store ] kept message from`, on the serial port.
+`firmware/src/radio.rs` listens on the SX1262 (receive only). `crates/ohs-embassy` runs the hotspot (Wi-Fi, DHCP, the captive DNS) and the web server, and `firmware/src/web.rs` holds the web task that serves the firmware's pages through it. `firmware/src/bin/main.rs` has two stubs: `draw_screen` and `battery_percent`. Each stub has a comment that says what it needs. Build with `--features teaching` to see the event lines, such as `[store ] kept message from`, on the serial port.
 
 | Topic | State |
 |---|---|

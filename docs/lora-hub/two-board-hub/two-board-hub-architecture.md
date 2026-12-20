@@ -70,7 +70,7 @@ flowchart TB
 |---|---|---|
 | Processor | BUILT | The firmware runs on the ESP32-S3 of the ThinkNode M2. |
 | LoRa radio | BUILT | `firmware/src/mesh.rs` runs meshcore-rs's companion as the mesh side, on the SX1262 driver from meshcore-rs in `firmware/src/sx1262.rs`. The driver sends and receives, and refuses any frequency outside 902 to 928 MHz. Sending is built and tested on the Mac, not yet on a board. This driver has not run on the M2 yet; the driver before it, from oxymesh, did. |
-| Wi-Fi hotspot | BUILT, with a captive portal | `firmware/src/web.rs`: an open network, DHCP that names the hub as the DNS server, and the pages on port 80. `firmware/src/dns.rs` answers every name with 192.168.4.1. The phones' check addresses and any other host name get a redirect to the start page, `/` (`crates/hub-logic/src/pages.rs`). |
+| Wi-Fi hotspot | BUILT, with a captive portal | `crates/ohs-embassy`: a WPA2 network with the hotspot password (LF-9) by default (open with `--no-default-features`), DHCP that names the hub as the DNS server, and the pages on port 80 through the web task in `firmware/src/web.rs`. The DNS answers every name with 192.168.4.1 (`ohs_core::dns`). The phones' check addresses and any other host name get a redirect to the start page, `/` (`ohs_core::captive`, called from `crates/hub-logic/src/pages.rs`). |
 | OLED | STUB | `draw_screen`. |
 | Battery reading | STUB | `battery_percent`. |
 | Pin numbers for each part | Needs the core board (POC-1b) | Desk research gives each pin with a confidence level: [`research/lora-hub/POC-1b-m2-pins-and-radio-preset.md`](../../../research/lora-hub/POC-1b-m2-pins-and-radio-preset.md). |
@@ -86,7 +86,7 @@ One crate, `hub-logic`, holds everything the hub decides. Two programs use it: t
 flowchart TB
     subgraph sim["hub-sim (BUILT)"]
         traffic["traffic<br/>scripted fake packets"]
-        http["tiny_http server<br/>on localhost"]
+        http["ohs-std server<br/>on localhost"]
         term["terminal"]
     end
 
@@ -133,7 +133,7 @@ flowchart TB
 |---|---|---|---|
 | A LoRa packet arrives | `on_packet(bytes)`, or `on_heard(size, hops, heard)` after another parser | Scripted fake packets on a timer (`traffic.rs`), or live packets from a stock node | the companion's raw packet push in `bridge::run`, read by `hub_meshcore_rs::heard`, then `on_heard` |
 | Time passes | `tick(uptime_s)` | The Mac clock, one time each second | Embassy timer, one time each second |
-| A phone asks for a page | `handle(request)` returns a response | `tiny_http` server on localhost | `web::serve`, with `hub_logic::http::parse_head` |
+| A phone asks for a page | `handle(request)` returns a response | `ohs_std::serve` on localhost | `ohs_embassy::serve`, with `ohs_core::exchange::read_request` |
 | The battery level | `set_battery_percent(percent)` | A fixed fake value, 87 | `battery_percent` (STUB) |
 | A part switches on or off | `switch_part(part, on)` | The form on the `/board` page | PLANNED: the firmware's power logic |
 | Small-screen text | `screen_lines()` | Printed in the terminal and on `/debug` | `draw_screen` (STUB) |
@@ -175,7 +175,7 @@ sequenceDiagram
     participant H as Hub
     participant M as meshcore
     participant S as store
-    participant W as Web server<br/>(tiny_http in the simulator,<br/>web::serve on the board)
+    participant W as Web server<br/>(ohs-std in the simulator,<br/>ohs-embassy on the board)
     participant P as Phone browser
 
     N->>R: LoRa packet

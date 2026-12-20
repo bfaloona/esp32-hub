@@ -33,7 +33,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 8: hub-sim on `ohs-std`
 - [x] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
 - [x] Task 10: `hello-hotspot`, a second firmware with no radio
-- [ ] Task 11: README, release proof table, changelog, trackers, docs
+- [x] Task 11: README, release proof table, changelog, trackers, docs
 - [ ] Task 12: Board run on the Heltec V4
 
 ## Scope of 0.1

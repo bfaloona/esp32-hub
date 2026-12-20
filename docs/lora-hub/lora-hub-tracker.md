@@ -53,7 +53,7 @@ Not started. Start one only when the owner names it.
 | `ssd1306` or `sh1106` crate for `firmware/src/screen.rs` | Under consideration. |
 | `edge-http` for `crates/hub-logic/src/http.rs` | Under consideration; heap is tight. |
 | `crc` crate for `crc32` in `message_log.rs` | Under consideration; judged not worth a dependency. |
-| The hotspot code moves to shared crates for an offline hotspot with auth and sharing (owner, 2026-12-19) | Idea. The password of LF-9, the HTTP limits, the per-phone rate limit and the captive DNS would move to a repo of their own; the pages and MeshCore stay. esp-radio 1.0.0-beta.1 has no WPA3 for a hotspot. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). |
+| The hotspot code moves to shared crates for an offline hotspot with auth and sharing (owner, 2026-12-19) | Built in this repo as ohs 0.1 (working name `ohs`), on branch `hotspot-crates/ohs-0-1`: `crates/ohs-core`, `ohs-std`, `ohs-embassy` and `ohs-hello`. The hotspot password (LF-9), the HTTP limits, the captive DNS, DHCP and the web server moved; the pages, the posting rules (the per-phone rate limit), the message log and MeshCore stay in `hub-logic` and the firmware. The firmware's hotspot password is on by default. The Heltec V4 run is pending, and the M2 run waits for its USB port. A repo of their own comes when a second firmware uses them. esp-radio 1.0.0-beta.1 has no WPA3 for a hotspot. Vision: [`../hotspot-crates/VISION.md`](../hotspot-crates/VISION.md). Plan: [`../hotspot-crates/ohs-v0-1-plan.md`](../hotspot-crates/ohs-v0-1-plan.md). Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). |
 
 None of these crates was checked against esp-hal 1.2.2.
 

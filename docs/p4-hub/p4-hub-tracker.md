@@ -93,7 +93,7 @@ RT-23 to RT-26 are kept for the research of R2-3 to R2-6.
 
 Each item gets its steps when stage 2 ends.
 
-Plan (owner, 2026-12-19): R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on a shared set of crates for an offline hotspot with auth and sharing, so that the LoRa Hub can use the same crates. The crates are meant for a repo of their own; when it is created is open. This project is the second user of those crates, after the LoRa Hub's hotspot code. Sketch, threat model and the WPA3 check: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
+Plan (owner, 2026-12-19): R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on a shared set of crates for an offline hotspot with auth and sharing, so that the LoRa Hub can use the same crates. The crates are meant for a repo of their own; when it is created is open. This project is the second user of those crates, after the LoRa Hub's hotspot code. The crates have the working name `ohs`; R3-1 starts from `ohs-core`, with an ESP-IDF crate that ohs 0.1 does not have yet ([`../hotspot-crates/VISION.md`](../hotspot-crates/VISION.md)). Sketch, threat model and the WPA3 check: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored).
 
 - **R3-1, Wi-Fi hotspot.** The hub starts its own network with the name and password from the settings store. At the first start the hub makes a random password of its own. The radio code moves from the test build into the normal build.
 - **R3-1a, the admin.** One person controls the hub: the hotspot's password, who may upload, the settings. The hub makes an admin password and shows it on its screen on request; a phone that gives it gets the admin pages.
