@@ -25,7 +25,6 @@ use esp_hal::timer::timg::TimerGroup;
 use hub_firmware::heap::{MAIN_HEAP_BYTES, RECLAIMED_HEAP_BYTES, log_heap};
 use log::info;
 use ohs_core::Security;
-use ohs_core::captive::DEFAULT_ADDRESS;
 use ohs_core::password;
 use ohs_embassy::{HotspotConfig, SharedApp};
 use ohs_hello::Hello;
@@ -60,23 +59,20 @@ async fn main(spawner: Spawner) -> ! {
     info!("ohs hello firmware: one page and one note on a hotspot, no radio");
 
     // The RNG gives true random numbers only while an entropy source runs. Wi-Fi is not up
-    // yet, so the ADC source runs while the seed and the password are read.
-    let (seed, password) = {
+    // yet, so the ADC source runs while the password is read.
+    let password = {
         let _entropy = TrngSource::new(peripherals.RNG.reborrow(), peripherals.ADC1.reborrow());
         let rng = Rng::new();
         let mut password_bytes = [0u8; 16];
         rng.read(&mut password_bytes);
-        (
-            u64::from(rng.random()) << 32 | u64::from(rng.random()),
-            password::generate(password_bytes),
-        )
+        password::generate(password_bytes)
     };
     let hotspot = HotspotConfig {
         ssid: SSID,
         security: Security::Wpa2(&password),
-        address: DEFAULT_ADDRESS,
+        country: hub_firmware::web::COUNTRY,
     };
-    let stack = ohs_embassy::start(&spawner, peripherals.WIFI, seed, &hotspot);
+    let stack = ohs_embassy::start(&spawner, peripherals.WIFI, &hotspot);
     for _ in 0..ohs_embassy::WEB_TASKS {
         spawner.spawn(web::web_task(stack, &HELLO).expect("task slot"));
     }

@@ -99,6 +99,19 @@ firmware:
         cargo clippy --quiet --features teaching,board-heltec-v4,hotspot-password -- -D warnings
         # The open build: no hotspot password.
         cargo clippy --quiet --no-default-features --features teaching -- -D warnings
+        # embassy-net's `dns` feature adds a permanent socket at start; the socket set has no room for it
+        # and the board panics ("adding a socket to a full SocketSet"). The build passes, so check the tree.
+        # A variable, not a pipe: this shell has no pipefail, and a pipe would hide a failed `cargo tree`.
+        tree=$(cargo tree --locked -e features -i embassy-net --target xtensa-esp32s3-none-elf)
+        case "$tree" in
+            *'embassy-net v'*) ;;
+            *) echo "FAILED: cargo tree did not list embassy-net; the dns check cannot run." >&2; exit 1 ;;
+        esac
+        case "$tree" in
+            *'embassy-net feature "dns"'*)
+                echo "FAILED: embassy-net's dns feature is on. It adds a socket that panics the board at start. Find the dependency that turns it on: cargo tree -e features -i embassy-net" >&2
+                exit 1 ;;
+        esac
     else
         echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1

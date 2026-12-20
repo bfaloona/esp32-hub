@@ -3,7 +3,8 @@
 //! pages over HTTP on port 80.
 //!
 //! Built on the esp-radio access point example at tag `esp-radio-v1.0.0-beta.1`
-//! (esp-rs/esp-hal, `examples/wifi/embassy_access_point`, MIT or Apache-2.0).
+//! (esp-rs/esp-hal, `examples/wifi/embassy_access_point`, MIT or Apache-2.0), and on
+//! rustyfarian-esp-hal-network 0.10.0 (MIT or Apache-2.0), which starts the access point.
 
 #![no_std]
 
@@ -11,19 +12,19 @@ mod dhcp;
 mod dns;
 mod web;
 
-use core::net::Ipv4Addr;
-
 use embassy_executor::Spawner;
-use embassy_net::{Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
+use embassy_net::{Runner, Stack};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use esp_hal::peripherals::WIFI;
-use esp_radio::wifi::ap::{AccessPointConfig, EventInfo};
-use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, ControllerConfig, Interface, WifiController,
-};
+use esp_radio::wifi::ap::EventInfo;
+use esp_radio::wifi::{Interface, WifiController};
 use log::{info, warn};
 use ohs_core::Security;
-use static_cell::StaticCell;
+use rustyfarian_esp_hal_network::wifi::{
+    AP_IP, ApConfig, ApConfigExt, SUBSTRATE_SOCKET_COUNT, SoftApHandle, TxPowerLevel, WiFiManager,
+};
+
+pub use rustyfarian_esp_hal_network::wifi::Country;
 
 pub use dns::DNS_ANSWERS;
 pub use web::serve;
@@ -31,20 +32,29 @@ pub use web::serve;
 /// Two phones can load a page at the same time; a third waits for a free task.
 pub const WEB_TASKS: usize = 2;
 
+// The sockets here are the web tasks, DHCP and DNS. embassy-net's `dns` feature would add a fifth
+// at start, and the board would panic ("adding a socket to a full SocketSet").
+const _: () = assert!(
+    WEB_TASKS + 2 <= SUBSTRATE_SOCKET_COUNT,
+    "the web tasks, DHCP and DNS need more sockets than rustyfarian's stack has"
+);
+// The apps classify a request to any other address as another host and redirect it.
+const _: () = assert!(
+    AP_IP.to_bits() == ohs_core::captive::DEFAULT_ADDRESS.to_bits(),
+    "rustyfarian's access point address is not the address the apps expect"
+);
+
 /// The app, shared by the firmware's own loop and the web tasks. Each holds the lock only for
 /// one call into the app. The lock is async: interrupts stay on while a page renders. `None`
 /// until the firmware puts the app in; the web tasks answer 503 until then.
 pub type SharedApp<A> = embassy_sync::mutex::Mutex<CriticalSectionRawMutex, Option<A>>;
 
-/// What the hotspot is called, how it is secured, and the board's address on it.
+/// What the hotspot is called, how it is secured, and the country whose channels it may use.
 pub struct HotspotConfig<'a> {
     pub ssid: &'a str,
     pub security: Security<'a>,
-    /// The board's address on its own network: web server, DHCP server and DNS server.
-    /// The 0.1 apps (`ohs-hello` and the LoRa Hub) assume
-    /// [`DEFAULT_ADDRESS`](ohs_core::captive::DEFAULT_ADDRESS): with another address, they
-    /// class every page request as another host and redirect it to 192.168.4.1.
-    pub address: Ipv4Addr,
+    /// The regulatory country. Its channel list must include channel 1, the hotspot's channel.
+    pub country: Country,
 }
 
 /// Open the hotspot, with WPA2 Personal when there is a password, and start the network,
@@ -53,63 +63,43 @@ pub struct HotspotConfig<'a> {
 /// # Panics
 ///
 /// - The SSID is longer than 32 bytes.
+/// - A WPA2 password is shorter than 8 bytes.
+/// - The country does not allow channel 1.
 /// - Wi-Fi does not start.
 /// - It is called a second time: its network resources and tasks exist once.
-pub fn start(
-    spawner: &Spawner,
-    wifi: WIFI<'static>,
-    seed: u64,
-    config: &HotspotConfig,
-) -> Stack<'static> {
+pub fn start(spawner: &Spawner, wifi: WIFI<'static>, config: &HotspotConfig) -> Stack<'static> {
     let ssid = config.ssid;
-    let address = config.address;
-    let (authentication, security, password) = match config.security {
+    let (ap, security, password) = match config.security {
         Security::Wpa2(password) => (
-            AuthenticationMethodConfig::Wpa2Personal(
-                password.reveal().try_into().expect("13 characters fit"),
-            ),
+            ApConfig::wpa2(ssid, password.reveal()),
             "with a password (WPA2)",
             Some(password),
         ),
-        Security::Open => (AuthenticationMethodConfig::Open, "open", None),
+        Security::Open => (ApConfig::open(ssid), "open", None),
     };
-    let wifi_config = Config::AccessPoint(
-        AccessPointConfig::default()
-            .with_ssid(ssid.try_into().expect("SSID fits"))
-            .with_authentication(authentication),
-    );
-    let controller = WifiController::new(
-        wifi,
-        ControllerConfig::default().with_initial_config(wifi_config),
+    // 10 is the most stations esp-radio can hold with ESP-NOW's key slots reserved. `Low` is
+    // 8.5 dBm: at least the 5 dBm the radio used before, and rustyfarian's validated default.
+    let SoftApHandle {
+        controller,
+        stack,
+        runner,
+    } = WiFiManager::init_softap_async(
+        ap.with_max_connections(10)
+            .with_tx_power(TxPowerLevel::Low)
+            .with_country(config.country)
+            .with_ap_wifi_scheduler_running(wifi),
     )
     .expect("Wi-Fi starts");
-    info!("[web   ] hotspot \"{ssid}\" {security}; pages at http://{address}/");
+    info!("[web   ] hotspot \"{ssid}\" {security}; pages at http://{AP_IP}/");
     if let Some(password) = password {
         // The one place the password is written out, besides the screen.
         info!("[web   ] hotspot password: {}", password.reveal());
     }
 
-    let net = embassy_net::Config::ipv4_static(StaticConfigV4 {
-        address: Ipv4Cidr::new(address, 24),
-        gateway: Some(address),
-        dns_servers: Default::default(),
-    });
-    // One socket per web task, one for DHCP, one for DNS, and one for embassy-net's own DNS
-    // client: edge-nal-embassy's default features turn on embassy-net's `dns` feature, which
-    // adds that socket at start. Without it counted the board panicked ("adding a socket to a
-    // full SocketSet"). No spare.
-    static RESOURCES: StaticCell<StackResources<{ WEB_TASKS + 3 }>> = StaticCell::new();
-    let (stack, runner) = embassy_net::new(
-        Interface::access_point(),
-        net,
-        RESOURCES.init(StackResources::new()),
-        seed,
-    );
-
     spawner.spawn(watch_phones(controller).expect("task slot"));
     spawner.spawn(run_net(runner).expect("task slot"));
-    spawner.spawn(dhcp::run(stack, address).expect("task slot"));
-    spawner.spawn(dns::run(stack, address).expect("task slot"));
+    spawner.spawn(dhcp::run(stack, AP_IP).expect("task slot"));
+    spawner.spawn(dns::run(stack, AP_IP).expect("task slot"));
     stack
 }
 

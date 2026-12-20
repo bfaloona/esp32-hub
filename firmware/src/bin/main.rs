@@ -42,7 +42,6 @@ use hub_firmware::sx1262::TcxoVoltage;
 use hub_firmware::{SharedHub, bridge, kept, mesh, radio, storage, web};
 use hub_logic::events::Area;
 use hub_logic::hotspot::{self, Security};
-use hub_logic::pages::HOTSPOT_ADDRESS;
 use hub_logic::{Config, Hub};
 use log::info;
 use ohs_embassy::HotspotConfig;
@@ -83,19 +82,15 @@ async fn main(spawner: Spawner) -> ! {
     }
 
     // The RNG gives true random numbers only while an entropy source runs. Wi-Fi is not up
-    // yet, so the ADC source runs while the seed is read, then gives ADC1 back.
-    let (seed, trng, fresh_password) = {
+    // yet, so the ADC source runs while the key material is read, then gives ADC1 back.
+    let (trng, fresh_password) = {
         let _entropy = TrngSource::new(peripherals.RNG.reborrow(), peripherals.ADC1.reborrow());
         let rng = Rng::new();
         let mut trng = [0u8; 32];
         rng.read(&mut trng);
         let mut password_bytes = [0u8; 16];
         rng.read(&mut password_bytes);
-        (
-            u64::from(rng.random()) << 32 | u64::from(rng.random()),
-            trng,
-            hotspot::generate(password_bytes),
-        )
+        (trng, hotspot::generate(password_bytes))
     };
     // The flash opens before the hotspot: the password, if the build has one, is kept there.
     let opened = storage::open_shared(peripherals.FLASH);
@@ -105,9 +100,9 @@ async fn main(spawner: Spawner) -> ! {
     let hotspot = HotspotConfig {
         ssid: web::SSID,
         security,
-        address: HOTSPOT_ADDRESS,
+        country: web::COUNTRY,
     };
-    let stack = ohs_embassy::start(&spawner, peripherals.WIFI, seed, &hotspot);
+    let stack = ohs_embassy::start(&spawner, peripherals.WIFI, &hotspot);
     for _ in 0..ohs_embassy::WEB_TASKS {
         spawner.spawn(web::web_task(stack, &HUB).expect("task slot"));
     }
@@ -212,7 +207,7 @@ async fn main(spawner: Spawner) -> ! {
         )
     };
     let mut screen = Screen::start(i2c.into_async(), controller).await;
-    // ADC1 is free again: the seed above gave it back.
+    // ADC1 is free again: the key material above gave it back.
     #[cfg(feature = "board-heltec-v4")]
     spawner.spawn(
         hub_firmware::battery::run(

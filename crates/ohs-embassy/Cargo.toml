@@ -15,6 +15,11 @@ ohs-core = { path = "../ohs-core" }
 # esp32s3 only for now; esp-hal asks a library to leave the chip to the application.
 # `requires-unstable`: the firmware turns on `unstable`.
 esp-hal = { version = "=1.2.3", features = ["esp32s3", "requires-unstable"] }
+# Starts the access point and builds the network stack. It pins exact versions of esp-hal
+# (=1.2.3), esp-radio (=1.0.0-beta.1), esp-rtos (=0.4.0), esp-alloc (=0.11.0),
+# esp-bootloader-esp-idf (=0.6.0), embassy-executor (=0.10.0), embassy-net (=0.9.1),
+# embassy-time (=0.5.1) and embassy-sync (=0.8.0), so a move of any of them waits for a release.
+rustyfarian-esp-hal-network = { version = "=0.10.0", default-features = false, features = ["wifi", "esp32s3"] }
 esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "wifi", "unstable", "log-04"] }
 embassy-net = { version = "0.9.0", features = ["medium-ethernet", "proto-ipv4", "tcp", "udp"] }
 embassy-sync = "0.8.0"
@@ -22,7 +27,8 @@ embassy-time = "0.5.0"
 embassy-executor = "0.10.0"
 edge-dhcp = "0.8.0"
 edge-nal = "0.7.0"
-edge-nal-embassy = "0.9.0"
+# Only the features this crate uses: the default `all` turns on embassy-net's `dns`, whose
+# permanent socket overflows the socket set and panics the board at start.
+edge-nal-embassy = { version = "0.9.0", default-features = false, features = ["proto-ipv4", "medium-ethernet", "udp"] }
 embedded-io-async = "0.7.0"
-static_cell = "2.1.1"
 log = "0.4.27"

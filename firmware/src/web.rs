@@ -2,6 +2,7 @@
 //! `ohs-embassy`; a task cannot be generic, so the task that serves the hub stays here.
 
 use embassy_net::Stack;
+use ohs_embassy::Country;
 
 use crate::SharedHub;
 
@@ -9,6 +10,12 @@ use crate::SharedHub;
 /// `hotspot-password` feature; PD-8 (hotspot password) in
 /// docs/lora-hub/two-board-hub/two-board-hub-roadmap.md makes the password the default.
 pub const SSID: &str = "esp32-hub";
+
+/// The regulatory country of the hotspot's radio: the owner's region. US allows channels 1-11.
+pub const COUNTRY: Country = match Country::parse("US") {
+    Ok(country) => country,
+    Err(_) => panic!("COUNTRY is not a supported country code"),
+};
 
 #[embassy_executor::task(pool_size = ohs_embassy::WEB_TASKS)]
 pub async fn web_task(stack: Stack<'static>, hub: &'static SharedHub) {
