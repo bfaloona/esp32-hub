@@ -1,6 +1,6 @@
 [package]
 name = "ohs-core"
-description = "Offline hotspot core: request types, the HTTP and form parsers, the hotspot password and its flash record. No hardware, no I/O."
+description = "Offline hotspot core: request types, the HTTP and form parsers, the hotspot password and its flash record. No hardware and no sockets: the request exchange runs over embedded-io-async traits."
 # Not inherited from the workspace: these crates carry their own version and dual license.
 edition = "2024"
 version = "0.1.0"

@@ -40,6 +40,18 @@ pub enum ExchangeError<E> {
     Io(E),
 }
 
+/// One read that must bring bytes; zero bytes means the peer closed. Callers pass a non-empty
+/// slice, because a read into an empty one also returns 0.
+async fn read_more<S: Read>(
+    socket: &mut S,
+    buf: &mut [u8],
+) -> Result<usize, ExchangeError<S::Error>> {
+    match socket.read(buf).await.map_err(ExchangeError::Io)? {
+        0 => Err(ExchangeError::Closed),
+        n => Ok(n),
+    }
+}
+
 /// Read one request into `buf`: the head, then the body its `Content-Length` gives.
 ///
 /// `Ok(Err(status))` is a request the server refuses; answer it with [`write_status`].
@@ -56,14 +68,7 @@ pub async fn read_request<'b, S: Read>(
         if len == buf.len() {
             return Ok(Err(413));
         }
-        let n = socket
-            .read(&mut buf[len..])
-            .await
-            .map_err(ExchangeError::Io)?;
-        if n == 0 {
-            return Err(ExchangeError::Closed);
-        }
-        len += n;
+        len += read_more(socket, &mut buf[len..]).await?;
         match parse_head_within(&buf[..len], max_head) {
             Ok(head) => break head.body_start + head.body_len,
             Err(HeadError::Incomplete) => {}
@@ -75,14 +80,7 @@ pub async fn read_request<'b, S: Read>(
         return Ok(Err(413));
     }
     while len < total {
-        let n = socket
-            .read(&mut buf[len..total])
-            .await
-            .map_err(ExchangeError::Io)?;
-        if n == 0 {
-            return Err(ExchangeError::Closed);
-        }
-        len += n;
+        len += read_more(socket, &mut buf[len..total]).await?;
     }
     // The head parsed above; this parse borrows the whole buffer for the path and the body.
     let buf: &'b [u8] = buf;

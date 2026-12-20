@@ -100,11 +100,11 @@ firmware:
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 
-# Build the fuzz targets, so a hub-logic or ohs-core change or a Dependabot update cannot break it unseen
+# Build the fuzz targets, so a hub-logic or ohs-core change or a Dependabot update cannot break them unseen
 fuzz-build:
     #!/bin/sh
     set -eu
-    printf '\n== %s\n' "Fuzz target builds"
+    printf '\n== %s\n' "Fuzz targets build"
     if rustup toolchain list | grep -q '^nightly'; then
         # The fuzz project is its own project: its folder picks nightly Rust.
         cd fuzz

@@ -1,6 +1,7 @@
-//! The part of an offline Wi-Fi hotspot that has no hardware and no I/O. It holds the request
+//! The part of an offline Wi-Fi hotspot that has no hardware and no sockets of its own. It holds the request
 //! types, the parsers for an HTTP request head and a form body, the hotspot password and the
-//! flash record that keeps it.
+//! flash record that keeps it. It also reads a request and writes a response over any
+//! `embedded-io-async` connection.
 
 #![no_std]
 
