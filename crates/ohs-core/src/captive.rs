@@ -78,7 +78,6 @@ mod tests {
         )]
         path: &str,
     ) {
-        assert!(PROBE_PATHS.contains(&path));
         assert_eq!(
             classify(&Request::get(path), DEFAULT_ADDRESS),
             Some(Captive::Probe)

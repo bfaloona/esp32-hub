@@ -40,12 +40,15 @@ pub fn escaped_len(text: &str) -> usize {
         .sum()
 }
 
+/// The content type of every page.
+pub const HTML: &str = "text/html; charset=utf-8";
+
 /// The answer to a POST: a 303 that sends the phone to `location` with a GET, so a reload
 /// does not post again.
 pub fn see_other(location: &'static str) -> Response {
     Response {
         status: 303,
-        content_type: "text/html; charset=utf-8",
+        content_type: HTML,
         location: Some(location),
         body: String::new(),
     }

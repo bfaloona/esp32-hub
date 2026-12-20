@@ -15,9 +15,9 @@ use crate::send_rules::{
 };
 use crate::{Hub, QueueRefusal, form, http};
 use ohs_core::captive::{self, Captive};
+use ohs_core::html::{HTML, escape, escape_into, escaped_len};
 
 const STYLE: &str = include_str!("style.css");
-const HTML: &str = "text/html; charset=utf-8";
 
 /// Survival info pages, built into the binary: the name in the address, then the file.
 /// File format: title, one-line summary, then paragraphs separated by blank lines.
@@ -33,7 +33,6 @@ const INFO_PAGES: [(&str, &str); 3] = [
 pub use ohs_core::{Method, Request, Response};
 
 pub use ohs_core::captive::DEFAULT_ADDRESS as HOTSPOT_ADDRESS;
-pub use ohs_core::html::{escape, escape_into, escaped_len};
 
 /// Where the board sends a probe: the start page at [`HOTSPOT_ADDRESS`]. Android opens the
 /// `Location` as the sign-in page only when it is a full URL (AOSP `NetworkMonitor`,
@@ -48,14 +47,12 @@ fn to_start_page(simulated: bool) -> Response {
 
 pub(crate) fn route(hub: &mut Hub, request: &Request) -> Response {
     let simulated = hub.config.simulated;
-    match captive::classify(request, HOTSPOT_ADDRESS) {
-        Some(Captive::Probe) => {
+    if let Some(kind) = captive::classify(request, HOTSPOT_ADDRESS) {
+        // Only a probe is logged; a phone's apps can send many other-host requests.
+        if kind == Captive::Probe {
             hub.log(Area::Web, format!("probe {} redirected", request.path));
-            return to_start_page(simulated);
         }
-        // Not logged, and no page is built: a phone's apps can send many of these.
-        Some(Captive::OtherHost) => return to_start_page(simulated),
-        None => {}
+        return to_start_page(simulated);
     }
     let response = match (request.method, request.path) {
         (Method::Get, "/style.css") => {
