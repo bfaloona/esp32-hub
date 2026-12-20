@@ -404,6 +404,9 @@ dependencies = [
 [[package]]
 name = "ohs-core"
 version = "0.1.0"
+dependencies = [
+ "rstest",
+]
 
 [[package]]
 name = "pin-project-lite"

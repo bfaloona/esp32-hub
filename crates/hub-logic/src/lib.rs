@@ -467,6 +467,12 @@ pub(crate) fn test_board_hub() -> Hub {
     })
 }
 
+impl ohs_core::App for Hub {
+    fn handle(&mut self, request: &Request) -> Response {
+        Hub::handle(self, request)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

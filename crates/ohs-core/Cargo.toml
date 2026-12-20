@@ -9,3 +9,6 @@ license = "MIT OR Apache-2.0"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+rstest = { workspace = true }

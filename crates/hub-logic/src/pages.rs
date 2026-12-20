@@ -5,7 +5,6 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 use core::fmt::Write;
-use core::net::Ipv4Addr;
 
 use crate::board::{self, BATTERY_MAH, Part};
 use crate::events::Area;
@@ -15,6 +14,7 @@ use crate::send_rules::{
     normalize_text,
 };
 use crate::{Hub, QueueRefusal, form, http};
+use ohs_core::captive::{self, Captive};
 
 const STYLE: &str = include_str!("style.css");
 const HTML: &str = "text/html; charset=utf-8";
@@ -32,25 +32,8 @@ const INFO_PAGES: [(&str, &str); 3] = [
 
 pub use ohs_core::{Method, Request, Response};
 
-/// The paths phones fetch to check for a captive network. On the board, DNS sends every name
-/// to the hub, so these requests arrive here. Android treats any status from 200 to 399 except
-/// 204 as a captive network (AOSP NetworkStack, `CaptivePortalProbeResult.isPortalCode`). The
-/// Apple and Windows paths are in the list, but their reaction to the redirect is not tested.
-const PROBE_PATHS: [&str; 7] = [
-    // Apple
-    "/hotspot-detect.html",
-    "/library/test/success.html",
-    // Android
-    "/generate_204",
-    "/gen_204",
-    // Windows: the probe file, and the page Windows opens in the browser for sign-in
-    "/connecttest.txt",
-    "/ncsi.txt",
-    "/redirect",
-];
-
-/// The board's address on its own hotspot. The firmware's web, DHCP and DNS servers use it.
-pub const HOTSPOT_ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
+pub use ohs_core::captive::DEFAULT_ADDRESS as HOTSPOT_ADDRESS;
+pub use ohs_core::html::{escape, escape_into, escaped_len};
 
 /// Where the board sends a probe: the start page at [`HOTSPOT_ADDRESS`]. Android opens the
 /// `Location` as the sign-in page only when it is a full URL (AOSP `NetworkMonitor`,
@@ -58,39 +41,21 @@ pub const HOTSPOT_ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 /// at that address, so it sends a probe to its own start page.
 const HOTSPOT_START_PAGE: &str = "http://192.168.4.1/";
 
-/// True for a request a phone sends to check for a captive network.
-fn is_probe(request: &Request) -> bool {
-    request.method == Method::Get && PROBE_PATHS.contains(&request.path)
-}
-
-/// True for a request to a name other than the hub's address. On the board, DNS sends every
-/// name to the hub, so the apps on a joined phone reach it with their own hosts and paths.
-fn is_for_another_host(request: &Request) -> bool {
-    request.host.is_some_and(|host| {
-        let name = host.split(':').next().unwrap_or(host);
-        name.parse::<Ipv4Addr>() != Ok(HOTSPOT_ADDRESS)
-    })
-}
-
 /// A redirect to the start page, with no body.
 fn to_start_page(simulated: bool) -> Response {
-    Response {
-        status: 302,
-        content_type: "",
-        location: Some(if simulated { "/" } else { HOTSPOT_START_PAGE }),
-        body: String::new(),
-    }
+    captive::redirect(if simulated { "/" } else { HOTSPOT_START_PAGE })
 }
 
 pub(crate) fn route(hub: &mut Hub, request: &Request) -> Response {
     let simulated = hub.config.simulated;
-    if is_probe(request) {
-        hub.log(Area::Web, format!("probe {} redirected", request.path));
-        return to_start_page(simulated);
-    }
-    // Not logged, and no page is built: a phone's apps can send many of these.
-    if is_for_another_host(request) {
-        return to_start_page(simulated);
+    match captive::classify(request, HOTSPOT_ADDRESS) {
+        Some(Captive::Probe) => {
+            hub.log(Area::Web, format!("probe {} redirected", request.path));
+            return to_start_page(simulated);
+        }
+        // Not logged, and no page is built: a phone's apps can send many of these.
+        Some(Captive::OtherHost) => return to_start_page(simulated),
+        None => {}
     }
     let response = match (request.method, request.path) {
         (Method::Get, "/style.css") => {
@@ -160,42 +125,6 @@ const FRAME_BYTES: usize = 2048;
 const PAGE_END_BYTES: usize = 512;
 /// The markup around one message or node, with the longest time and hop count text.
 const ITEM_MARKUP_BYTES: usize = 128;
-
-/// What an HTML-special character becomes. `None` for a character that stays as it is.
-fn escaped(c: char) -> Option<&'static str> {
-    match c {
-        '&' => Some("&amp;"),
-        '<' => Some("&lt;"),
-        '>' => Some("&gt;"),
-        '"' => Some("&quot;"),
-        '\'' => Some("&#39;"),
-        _ => None,
-    }
-}
-
-/// Escape text for use in HTML. Everything that arrives over the mesh goes through here.
-pub(crate) fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(escaped_len(text));
-    escape_into(&mut out, text);
-    out
-}
-
-/// Escape text onto the end of a page, with no String of its own.
-fn escape_into(out: &mut String, text: &str) {
-    for c in text.chars() {
-        match escaped(c) {
-            Some(entity) => out.push_str(entity),
-            None => out.push(c),
-        }
-    }
-}
-
-/// The length of `text` once escaped, so a page can size its buffer before it writes.
-fn escaped_len(text: &str) -> usize {
-    text.chars()
-        .map(|c| escaped(c).map_or(c.len_utf8(), str::len))
-        .sum()
-}
 
 /// A sender or node name as a page shows it.
 fn display_name(name: &str) -> &str {
@@ -517,12 +446,7 @@ fn post_message(hub: &mut Hub, request: &Request) -> Response {
             return post_page(hub, 429, Some(&notice), name, text);
         }
     }
-    Response {
-        status: 303,
-        content_type: HTML,
-        location: Some("/messages"),
-        body: String::new(),
-    }
+    ohs_core::html::see_other("/messages")
 }
 
 /// What the post page says about a post that breaks a rule.
@@ -908,12 +832,7 @@ fn switch_part(hub: &mut Hub, body: &str) -> Response {
         );
     };
     hub.switch_part(part, on);
-    Response {
-        status: 303,
-        content_type: HTML,
-        location: Some("/board"),
-        body: String::new(),
-    }
+    ohs_core::html::see_other("/board")
 }
 
 #[cfg(test)]
@@ -1003,14 +922,6 @@ mod tests {
     fn other_requests_are_not_redirected(#[case] request: Request, #[case] status: u16) {
         let response = test_board_hub().handle(&request);
         assert_eq!((response.status, response.location), (status, None));
-    }
-
-    #[test]
-    fn escape_makes_mesh_text_safe_for_html() {
-        assert_eq!(
-            escape("5 > 3 & <b>\"it's\"</b>"),
-            "5 &gt; 3 &amp; &lt;b&gt;&quot;it&#39;s&quot;&lt;/b&gt;"
-        );
     }
 
     /// A hub whose store a stranger has filled through the radio: every message, sender and

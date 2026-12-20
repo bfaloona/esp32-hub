@@ -25,7 +25,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 0: Commit the plan and make the worktree
 - [x] Task 1: Vision page in the repo
 - [x] Task 2: `ohs-core` crate with the request types, HTTP head and form parsers
-- [ ] Task 3: Captive-portal rules, the HTML escape and the `App` trait
+- [x] Task 3: Captive-portal rules, the HTML escape and the `App` trait
 - [ ] Task 4: Password and flash record
 - [ ] Task 5: DNS answer and lease list
 - [ ] Task 6: The request exchange over `embedded-io-async`
@@ -131,11 +131,11 @@ Out (later versions):
 - Produces `ohs_core::App`: `pub trait App { fn handle(&mut self, request: &Request) -> Response; }`
 - hub-logic: `pages::HOTSPOT_ADDRESS` becomes `pub use ohs_core::captive::DEFAULT_ADDRESS as HOTSPOT_ADDRESS`. `route` keeps its "probe … redirected" log line, and `OtherHost` stays unlogged. `impl App for Hub` calls `Hub::handle`.
 
-- [ ] **Step 1: Write the failing tests** in `captive.rs`: `each_probe_path_is_a_probe` (rstest table over the seven paths); `a_post_to_a_probe_path_is_not_a_probe`; `host_forms_are_classified`: `192.168.4.1` gives `None`, `192.168.4.1:80` gives `None`, `EXAMPLE.COM` gives `OtherHost`, `[::1]:80` gives `OtherHost`, a missing host gives `None`; `redirect_has_no_body`. In `html.rs`: `see_other_is_a_303_with_no_body`.
-- [ ] **Step 2: Run** `just test -p ohs-core captive html`. Expected: FAIL to compile, because the modules do not exist yet.
-- [ ] **Step 3:** Move `PROBE_PATHS`, `is_probe` and `is_for_another_host` into `classify`, `to_start_page` onto `redirect`, and `escape` into `html`. Add `see_other`, the trait and the `Hub` impl.
-- [ ] **Step 4: Run** `just test`. Expected: PASS, with hub-logic's page tests unchanged.
-- [ ] **Step 5: Commit** `refactor(ohs-core): add the captive-portal rules, the HTML escape and the App trait`.
+- [x] **Step 1: Write the failing tests** in `captive.rs`: `each_probe_path_is_a_probe` (rstest table over the seven paths); `a_post_to_a_probe_path_is_not_a_probe`; `host_forms_are_classified`: `192.168.4.1` gives `None`, `192.168.4.1:80` gives `None`, `EXAMPLE.COM` gives `OtherHost`, `[::1]:80` gives `OtherHost`, a missing host gives `None`; `redirect_has_no_body`. In `html.rs`: `see_other_is_a_303_with_no_body`.
+- [x] **Step 2: Run** `just test -p ohs-core captive html`. Expected: FAIL to compile, because the modules do not exist yet.
+- [x] **Step 3:** Move `PROBE_PATHS`, `is_probe` and `is_for_another_host` into `classify`, `to_start_page` onto `redirect`, and `escape` into `html`. Add `see_other`, the trait and the `Hub` impl.
+- [x] **Step 4: Run** `just test`. Expected: PASS, with hub-logic's page tests unchanged.
+- [x] **Step 5: Commit** `refactor(ohs-core): add the captive-portal rules, the HTML escape and the App trait`.
 
 ### Task 4: Password and flash record
 
