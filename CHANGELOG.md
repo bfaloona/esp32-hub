@@ -22,13 +22,13 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The core board's small screen shows the hub's mode, message count, node count and battery level. The Heltec V4 build reads its battery; the M2 build shows `Batt --`. Seen on the Heltec V4.
 - The core board firmware puts a password on the `esp32-hub` hotspot (WPA2, build feature `hotspot-password`). The board makes the password at its first start, keeps it in flash, and shows it on its screen and its serial log. Erasing its flash sector makes a new one.
 - The offline hotspot crates, working name `ohs`: `ohs-core` (the request types, the HTTP and form parsers, the captive-portal rules, the DNS answer, the hotspot password and the request exchange, with no hardware), `ohs-std` (the Mac), `ohs-embassy` (the ESP32-S3 with esp-hal) and `ohs-hello` (a one-page app). See [`crates/ohs-core/README.md`](crates/ohs-core/README.md).
-- `hello-hotspot`, a board firmware with only a hotspot and the `ohs-hello` page, for trying the crates on any ESP32-S3 board. Not yet tried on a board.
+- `hello-hotspot`, a board firmware with only a hotspot and the `ohs-hello` page, for trying the crates on any ESP32-S3 board. Seen on the Heltec V4; not yet tried on the M2.
 - A fuzz target for the HTTP head and form parsers: `just fuzz 60 http_head`.
 
 ### Changed
 
-- The hotspot password is on by default (owner, 2026-12-19: "secure WPA2 is the default"). Build with `--no-default-features` for an open hotspot. Not yet tried on a board.
-- The simulator serves its pages through `ohs-std` in place of tiny_http, and the firmware runs its hotspot through `ohs-embassy`. Not yet tried on a board.
+- The hotspot password is on by default (owner, 2026-12-19: "secure WPA2 is the default"). Build with `--no-default-features` for an open hotspot. Seen on the Heltec V4; not yet tried on the M2.
+- The simulator serves its pages through `ohs-std` in place of tiny_http, and the firmware runs its hotspot through `ohs-embassy`. Seen on the Heltec V4; not yet tried on the M2.
 - The firmware builds with esp-hal 1.2.3 and the esp toolchain 1.97.0.0. With the esp toolchain 1.100.0.0, esp-hal 1.2.3 images did not start on the M2. Seen on the Heltec V4: the hub starts, keeps its messages, contacts and hotspot password, and serves its pages. Not yet tried on the M2.
 - The core board firmware no longer shows `/debug` or prints event lines by default. Build it with `--features teaching` to turn them on.
 - The checks run with `just ci`, and each check is a task of its own (`just test`, `just lint`). `scripts/ci.sh` is gone. The tasks need [just](https://just.systems).

@@ -96,7 +96,7 @@ Each release passes the checks that need no board, and runs on a board for each 
 | P4 hub base | `just p4-base` | Pass: 199 passed | 2026-12-19 |
 | Firmware build | `just firmware` | Pass | 2026-12-19 |
 | Fuzz targets build | `just fuzz-build` | Pass | 2026-12-19 |
-| Board, esp-hal (Heltec V4) | `hello-hotspot` and the LoRa Hub firmware on the board | | |
+| Board, esp-hal (Heltec V4) | `hello-hotspot` and the LoRa Hub firmware on the board | Pass: each opened its WPA2 network with no resets or panics; a phone joined, the join page opened by itself, and a note posted on `hello-hotspot`. The LoRa Hub firmware kept its password, messages and contacts, and its heap stayed within 2,048 bytes of the earlier build. The ThinkNode M2 is not tried yet. | 2026-12-20 |
 | Board, ESP-IDF | | Not in 0.1 | |
 
 ## License

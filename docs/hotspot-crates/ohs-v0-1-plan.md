@@ -34,7 +34,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
 - [x] Task 10: `hello-hotspot`, a second firmware with no radio
 - [x] Task 11: README, release proof table, changelog, trackers, docs
-- [ ] Task 12: Board run on the Heltec V4
+- [x] Task 12: Board run on the Heltec V4
 
 ## Scope of 0.1
 
@@ -330,12 +330,12 @@ Port: `PORT`. Folder for this run: `MAIN/local/ohs-0-1-test/` (main checkout, gi
 
 **Way back (read before Step 3):** on any failed pass, run `espflash write-bin --chip esp32s3 --port PORT 0 MAIN/local/ohs-0-1-test/heltec-v4-before-ohs.bin`. Check that the baseline start log returns, record the failure in the handoff, and do not merge.
 
-- [ ] **Step 1: Back up** the whole 16 MB flash (XR-7, save the image before each change): `espflash read-flash --chip esp32s3 --port PORT 0 0x1000000 MAIN/local/ohs-0-1-test/heltec-v4-before-ohs.bin`. Read it a second time to `...-check.bin`, and compare the two with `shasum -a 256`. Expected: equal hashes. Never commit the files: they hold the hotspot password.
-- [ ] **Step 2: Baseline:** reset the board, which still runs `192a8fb`, and capture 70 s of log to `.../baseline-192a8fb.log`. Write down both heap lines: the start-up line and the 60 s line.
-- [ ] **Step 3: Build** the release images from `firmware/` in the worktree: `cargo build --release --locked --bin hello-hotspot`, and `cargo build --release --locked --bin hub-firmware --features teaching,board-heltec-v4` (`hotspot-password` is on by default now).
-- [ ] **Step 4:** With the antenna on and the owner's start, flash `hello-hotspot`, app only (no erase): `espflash flash --chip esp32s3 --port PORT --partition-table W/firmware/partitions.csv` with the `hello-hotspot` image. Capture 70 s of log. Pass: the start line names `ohs-hello` with WPA2, 0 resets or panics, and a heap line at start and at 60 s.
-- [ ] **Step 5:** Owner's phone steps: join with the logged password; the join page opens by itself; post a note; reload and see it.
-- [ ] **Step 6:** Flash `hub-firmware` with the same command and the `hub-firmware` image, app only (no erase): this step needs the password, messages and contacts kept in flash. Capture 70 s of log. Pass: the password is read from flash; the WPA2 hotspot opens; messages and contacts are restored; the companion is ready; 0 resets or panics. Each heap line must be within 2,048 bytes of the same line in the baseline: start-up with start-up, and 60 s with 60 s.
-- [ ] **Step 7:** Owner's phone steps as in Q-6 (esp-hal version): the screen shows `Pass` and the message count; join with the password; the join page opens; the old messages are listed; leave.
-- [ ] **Step 8:** Write the dated esp-hal row in the README's release proof table. Record the logs' paths in the handoff note (not in git).
-- [ ] **Step 9: Commit** `docs(ohs-core): record the Heltec V4 run of 0.1`.
+- [x] **Step 1: Back up** the whole 16 MB flash (XR-7, save the image before each change): `espflash read-flash --chip esp32s3 --port PORT 0 0x1000000 MAIN/local/ohs-0-1-test/heltec-v4-before-ohs.bin`. Read it a second time to `...-check.bin`, and compare the two with `shasum -a 256`. Expected: equal hashes. Never commit the files: they hold the hotspot password.
+- [x] **Step 2: Baseline:** reset the board, which still runs `192a8fb`, and capture 70 s of log to `.../baseline-192a8fb.log`. Write down both heap lines: the start-up line and the 60 s line.
+- [x] **Step 3: Build** the release images from `firmware/` in the worktree: `cargo build --release --locked --bin hello-hotspot`, and `cargo build --release --locked --bin hub-firmware --features teaching,board-heltec-v4` (`hotspot-password` is on by default now).
+- [x] **Step 4:** With the antenna on and the owner's start, flash `hello-hotspot`, app only (no erase): `espflash flash --chip esp32s3 --port PORT --partition-table W/firmware/partitions.csv` with the `hello-hotspot` image. Capture 70 s of log. Pass: the start line names `ohs-hello` with WPA2, 0 resets or panics, and a heap line at start and at 60 s.
+- [x] **Step 5:** Owner's phone steps: join with the logged password; the join page opens by itself; post a note; reload and see it.
+- [x] **Step 6:** Flash `hub-firmware` with the same command and the `hub-firmware` image, app only (no erase): this step needs the password, messages and contacts kept in flash. Capture 70 s of log. Pass: the password is read from flash; the WPA2 hotspot opens; messages and contacts are restored; the companion is ready; 0 resets or panics. Each heap line must be within 2,048 bytes of the same line in the baseline: start-up with start-up, and 60 s with 60 s.
+- [x] **Step 7:** Owner's phone steps as in Q-6 (esp-hal version): the screen shows `Pass` and the message count; join with the password; the join page opens; the old messages are listed; leave.
+- [x] **Step 8:** Write the dated esp-hal row in the README's release proof table. Record the logs' paths in the handoff note (not in git).
+- [x] **Step 9: Commit** `docs(ohs-core): record the Heltec V4 run of 0.1`.
