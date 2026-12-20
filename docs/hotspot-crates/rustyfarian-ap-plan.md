@@ -220,7 +220,7 @@ After Task 3 passes. The `stty` and `cat` run of Task 3 stays the proof; this ta
 - [x] **Step 3: Prove each check bites:** remove `MIT` from the allow list; expect `just deny` to fail on a license; restore it. Write a scratch lock file in the session scratchpad (outside the repo) that names a crate version with a known advisory (for example `smallvec` 0.6.9, RUSTSEC-2019-0009), run `cargo audit -f` on it, and expect a failure naming that ID.
 - [x] **Step 4:** Update `ci.yml` and the `ci:` line.
 - [x] **Step 5: Run** `just --justfile W2/justfile --working-directory W2 ci`. Expected: "All checks passed." **Commit** `ci: check licenses, sources and advisories with cargo-deny and cargo-audit`.
-- [ ] **Step 6 (after `ci/deny-audit` merges, before W1's merge):** `git -C W1 merge main` (a merge commit), then `just --justfile W1/justfile --working-directory W1 ci`. A new license (rustyfarian and juggler are `MIT OR Apache-2.0`) or advisory goes into `deny.toml` on W1 as a `fix(ci):` commit. Push W1 and watch its CI run.
+- [x] **Step 6 (after `ci/deny-audit` merges, before W1's merge):** `git -C W1 merge main` (a merge commit), then `just --justfile W1/justfile --working-directory W1 ci`. A new license (rustyfarian and juggler are `MIT OR Apache-2.0`) or advisory goes into `deny.toml` on W1 as a `fix(ci):` commit. Push W1 and watch its CI run.
 
 ### Task D2: Docs for the checks
 
