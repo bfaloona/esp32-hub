@@ -10,7 +10,7 @@ The vision, with what comes later: [`docs/hotspot-crates/VISION.md`](../../docs/
 |---|---|
 | `ohs-core` | The part with no hardware and no sockets, `no_std` with `alloc`: the request types, the HTTP head and form parsers, the captive-portal rules, the DNS answer, the lease list, the hotspot password and its flash record, and the request exchange over `embedded-io-async`. |
 | `ohs-std` | Serves an app on the Mac over tokio (`serve`, `ServeConfig`, `phone_key`), through the same request exchange a board runs. |
-| `ohs-embassy` | Runs the hotspot on an ESP32-S3 with esp-hal and embassy-net: the Wi-Fi network, DHCP, the captive DNS and the web tasks' accept loop (`start`, `serve`, `HotspotConfig`, `SharedApp`, `WEB_TASKS`). |
+| `ohs-embassy` | Runs the hotspot on an ESP32-S3 with esp-hal and embassy-net. The Wi-Fi network and its country setting come from rustyfarian-esp-hal-network; this crate adds DHCP, the captive DNS and the web tasks' accept loop (`start`, `serve`, `HotspotConfig`, `SharedApp`, `WEB_TASKS`). |
 | `ohs-hello` | A small app to try a runtime with: one page that shows the last note, and a form that posts a new one. |
 
 Your pages, and anything else your firmware does, stay in your own code. `ohs-core` has no page router of its own.
@@ -35,8 +35,8 @@ pub trait App {
 
 1. Put the app in a `static` `SharedApp`, so the web tasks can share it.
 2. Make a password from 16 random bytes with `ohs_core::password::generate`. Read the bytes while a `TrngSource` runs ([lines 62-73](../../firmware/src/bin/hello-hotspot.rs#L62-L73)): before Wi-Fi is up, `Rng` alone does not give true random numbers.
-3. Build a `HotspotConfig` with the network's name, `Security::Wpa2(&password)` and `captive::DEFAULT_ADDRESS` (192.168.4.1).
-4. Call `ohs_embassy::start` with the spawner, the Wi-Fi peripheral, a random seed and the config. It opens the network, starts DHCP and the captive DNS, and returns the network stack.
+3. Build a `HotspotConfig` with the network's name, `Security::Wpa2(&password)` and a `Country`. The hotspot's address is always 192.168.4.1.
+4. Call `ohs_embassy::start` with the spawner, the Wi-Fi peripheral and the config. It opens the network, starts DHCP and the captive DNS, and returns the network stack.
 5. Spawn `WEB_TASKS` web tasks. Each one calls `ohs_embassy::serve(stack, &APP)`. An embassy task cannot be generic, so each firmware writes this small task for its own app.
 
 An open network is available too: put `Security::Open` in the config. `Security` has no default, so each firmware makes that choice in its own code.
