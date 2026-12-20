@@ -12,23 +12,13 @@ use alloc::vec::Vec;
 
 use crate::heard::{MAX_NAME_BYTES, MAX_TEXT_BYTES};
 use crate::store::MAX_MESSAGES;
+use ohs_core::flash::crc32_parts;
 
-pub const SECTOR_BYTES: u32 = 4096;
+pub use ohs_core::flash::{Flash, SECTOR_BYTES, WRITE_BYTES};
+
 pub const SLOT_BYTES: u32 = 256;
-/// Writes start on a word and cover whole words: esp-storage's `WRITE_SIZE` on the ESP32-S3.
-pub const WRITE_BYTES: u32 = 4;
 /// The `hub` partition has 128 sectors; the last one is kept for other settings.
 pub const LOG_SECTORS: u32 = 127;
-
-/// Flash as the log sees it. Offsets count from the log's first byte. A write can only
-/// clear bits and covers whole [`WRITE_BYTES`] words; an erase sets a whole sector to 0xFF.
-pub trait Flash {
-    type Error: core::fmt::Debug;
-    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
-    fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error>;
-    /// Erase the sector that starts at `offset`.
-    fn erase_sector(&mut self, offset: u32) -> Result<(), Self::Error>;
-}
 
 /// One message as the log keeps it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,27 +200,12 @@ fn decode_payload(slot: &[u8; SLOT]) -> Option<SavedMessage> {
     })
 }
 
-/// CRC-32 (IEEE 802.3, the zip and Ethernet checksum).
-pub(crate) fn crc32(data: &[u8]) -> u32 {
-    crc32_parts(data, &[])
-}
-
-fn crc32_parts(first: &[u8], second: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &byte in first.iter().chain(second) {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
-        }
-    }
-    !crc
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use alloc::format;
     use alloc::vec;
+    use ohs_core::flash::crc32;
 
     const LOG_BYTES: usize = (LOG_SECTORS * SECTOR_BYTES) as usize;
 
@@ -318,11 +293,6 @@ mod tests {
             log.append(flash, &message(i)).unwrap();
         }
         log
-    }
-
-    #[test]
-    fn crc32_of_123456789_is_cbf43926() {
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     }
 
     #[test]

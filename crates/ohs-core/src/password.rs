@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::message_log::{Flash, WRITE_BYTES, crc32};
+use crate::flash::{Flash, WRITE_BYTES, crc32};
 
 /// The symbols of a password: lowercase letters and digits without c, i, l, o, 0 and 1,
 /// which look alike on the screen's 6x10 font or on a phone keyboard.
@@ -36,6 +36,13 @@ impl fmt::Debug for HotspotPassword {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("HotspotPassword(..)")
     }
+}
+
+/// How a hotspot is secured. It has no `Default`: each firmware chooses.
+#[derive(Clone, Copy, Debug)]
+pub enum Security<'a> {
+    Open,
+    Wpa2(&'a HotspotPassword),
 }
 
 /// A password from 16 hardware random bytes, read as one number in base 30. The bias of
@@ -140,7 +147,7 @@ pub fn screen_with_password(mut lines: Vec<String>, password: &HotspotPassword) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message_log::SECTOR_BYTES;
+    use crate::flash::SECTOR_BYTES;
     use alloc::vec;
 
     /// One sector of flash in RAM with NOR rules: a write only clears bits.

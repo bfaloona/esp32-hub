@@ -26,7 +26,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 1: Vision page in the repo
 - [x] Task 2: `ohs-core` crate with the request types, HTTP head and form parsers
 - [x] Task 3: Captive-portal rules, the HTML escape and the `App` trait
-- [ ] Task 4: Password and flash record
+- [x] Task 4: Password and flash record
 - [ ] Task 5: DNS answer and lease list
 - [ ] Task 6: The request exchange over `embedded-io-async`
 - [ ] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
@@ -148,9 +148,9 @@ Out (later versions):
 - Produces `ohs_core::password::{HotspotPassword, generate, Origin, load, screen_with_password}`, unchanged. `ohs_core::flash::{Flash, WRITE_BYTES, SECTOR_BYTES}` are public. `crc32` and `crc32_parts` are `pub` with `#[doc(hidden)]`, since hub-logic is their second user.
 - Produces `ohs_core::Security<'a> { Open, Wpa2(&'a HotspotPassword) }` in `password.rs`, re-exported at the root. No `Default`.
 
-- [ ] **Step 1:** Move the code. The record format `HPW1` stays byte for byte: a board's kept password must still read.
-- [ ] **Step 2: Run** `just test`. Expected: PASS, among them `a_damaged_record_is_replaced_and_kept` (in ohs-core), `crc32_of_123456789_is_cbf43926` (in ohs-core) and `no_page_or_event_holds_the_hotspot_password` (stays in hub-logic).
-- [ ] **Step 3: Commit** `refactor(ohs-core): move the hotspot password and the flash record`.
+- [x] **Step 1:** Move the code. The record format `HPW1` stays byte for byte: a board's kept password must still read.
+- [x] **Step 2: Run** `just test`. Expected: PASS, among them `a_damaged_record_is_replaced_and_kept` (in ohs-core), `crc32_of_123456789_is_cbf43926` (in ohs-core) and `no_page_or_event_holds_the_hotspot_password` (stays in hub-logic).
+- [x] **Step 3: Commit** `refactor(ohs-core): move the hotspot password and the flash record`.
 
 ### Task 5: DNS answer and lease list
 
