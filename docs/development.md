@@ -159,6 +159,30 @@ cargo update --manifest-path firmware/Cargo.toml
 just ci
 ```
 
+### Dependency checks
+
+`just ci` runs two supply-chain checks. Install both with `brew install cargo-deny cargo-audit`. Without them, a check prints SKIPPED, and on GitHub Actions a skipped check fails the run.
+
+- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules: the allowed licenses, and a fail on any unmaintained or unsound crate in the dependency tree.
+- `just audit` runs cargo-audit on all six lock files (root, `firmware`, `fuzz`, `p4-hub/base`, `p4-hub/firmware`, `p4-hub/sim`). It fails on a known advisory, an unmaintained or unsound crate, and a yanked crate.
+
+Both checks need the network, for the RustSec advisory database. Offline, `just ci` fails at `deny`.
+
+A new advisory, or a yank in a dependency, can fail `just ci` with no change to the code. Update the crate if a fixed version exists within the pins. If none exists, add the advisory ID to the `ignore` list in `deny.toml`, with the dependency chain that reaches it and a point to review it again. `just audit` reads its ignored IDs from the same list.
+
+This repo follows these rules of the rustyfarian-ci conventions:
+
+- Every workflow sets `permissions: contents: read` and a canceling `concurrency` group.
+- Every job sets `timeout-minutes`.
+- No `curl | sh` installs. `taiki-e/install-action` installs the tools.
+- An advisory is ignored only with its chain and a review point.
+
+It does not follow these rules:
+
+- The reusable `host-checks.yml` workflows and the moving `@v1` tag. Actions here stay pinned by commit hash.
+- The four-workflow split and the weekly audit schedule. Each costs Actions minutes, so one `just ci` run per push stays.
+- Weekly Dependabot. Dependabot stays monthly.
+
 ## How to change the code
 
 Put a decision in `hub-logic`, not in `hub-sim` or `firmware`. Those two programs only move bytes and time. `hub-logic` must stay `no_std`: use `alloc` (`String`, `Vec`), not `std`.
