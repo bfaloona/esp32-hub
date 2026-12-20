@@ -50,8 +50,8 @@ Files both branches touch, and who changes which part:
 
 ### Status, branch W2 (`ci/deny-audit`)
 
-- [ ] Task D1: cargo-deny and cargo-audit in `just ci` and in CI
-- [ ] Task D2: Docs for the checks
+- [x] Task D1: cargo-deny and cargo-audit in `just ci` and in CI
+- [x] Task D2: Docs for the checks
 
 ## What moves, what stays
 
@@ -215,11 +215,11 @@ After Task 3 passes. The `stty` and `cat` run of Task 3 stays the proof; this ta
 - Expect on the first run: RUSTSEC-2024-0436 (`paste` 1.0.15) and RUSTSEC-2024-0449 (`unsafe-libyaml` 0.2.11), both unmaintained, through `esp-backtrace` 0.20.0 in `firmware/Cargo.lock` (`RF/deny.toml` ignores both with the same chain).
 - `ci.yml`: `tool: just,cargo-nextest,cargo-deny,cargo-audit` in the pinned `taiki-e/install-action` step. No other workflow change.
 
-- [ ] **Step 1:** `brew install cargo-deny cargo-audit`; check with `command -v cargo-deny cargo-audit`.
-- [ ] **Step 2:** Write `deny.toml` and the two recipes. Run `just --justfile W2/justfile --working-directory W2 deny` and `... audit`. Record each advisory they report, with its chain, in the handoff note. Ignore one only as the Interfaces say; otherwise update the crate if a fixed version exists within the pins, or stop and ask the owner.
-- [ ] **Step 3: Prove each check bites:** remove `MIT` from the allow list; expect `just deny` to fail on a license; restore it. Write a scratch lock file in the session scratchpad (outside the repo) that names a crate version with a known advisory (for example `smallvec` 0.6.9, RUSTSEC-2019-0009), run `cargo audit -f` on it, and expect a failure naming that ID.
-- [ ] **Step 4:** Update `ci.yml` and the `ci:` line.
-- [ ] **Step 5: Run** `just --justfile W2/justfile --working-directory W2 ci`. Expected: "All checks passed." **Commit** `ci: check licenses, sources and advisories with cargo-deny and cargo-audit`.
+- [x] **Step 1:** `brew install cargo-deny cargo-audit`; check with `command -v cargo-deny cargo-audit`.
+- [x] **Step 2:** Write `deny.toml` and the two recipes. Run `just --justfile W2/justfile --working-directory W2 deny` and `... audit`. Record each advisory they report, with its chain, in the handoff note. Ignore one only as the Interfaces say; otherwise update the crate if a fixed version exists within the pins, or stop and ask the owner.
+- [x] **Step 3: Prove each check bites:** remove `MIT` from the allow list; expect `just deny` to fail on a license; restore it. Write a scratch lock file in the session scratchpad (outside the repo) that names a crate version with a known advisory (for example `smallvec` 0.6.9, RUSTSEC-2019-0009), run `cargo audit -f` on it, and expect a failure naming that ID.
+- [x] **Step 4:** Update `ci.yml` and the `ci:` line.
+- [x] **Step 5: Run** `just --justfile W2/justfile --working-directory W2 ci`. Expected: "All checks passed." **Commit** `ci: check licenses, sources and advisories with cargo-deny and cargo-audit`.
 - [ ] **Step 6 (after `ci/deny-audit` merges, before W1's merge):** `git -C W1 merge main` (a merge commit), then `just --justfile W1/justfile --working-directory W1 ci`. A new license (rustyfarian and juggler are `MIT OR Apache-2.0`) or advisory goes into `deny.toml` on W1 as a `fix(ci):` commit. Push W1 and watch its CI run.
 
 ### Task D2: Docs for the checks
@@ -240,9 +240,9 @@ Not taken, each with its reason in the docs:
 - The four-workflow split and the weekly audit schedule (each costs Actions minutes; one `just ci` run per push stays).
 - Weekly Dependabot (stays monthly).
 
-- [ ] **Step 1:** Write the changes.
-- [ ] **Step 2:** The main session runs the copy-review pipeline on the changed lines (`tech` for `docs/**`, the path rule's register for the others), its own slug.
-- [ ] **Step 3: Run** `just ci` in W2, then **commit** `docs: describe the cargo-deny and cargo-audit checks`.
+- [x] **Step 1:** Write the changes.
+- [x] **Step 2:** The main session runs the copy-review pipeline on the changed lines (`tech` for `docs/**`, the path rule's register for the others), its own slug.
+- [x] **Step 3: Run** `just ci` in W2, then **commit** `docs: describe the cargo-deny and cargo-audit checks`.
 
 After Task D2: the whole-branch review, `/code-review medium ci/deny-audit`, fixes, `just ci`, then push W2's branch and watch its CI run.
 
