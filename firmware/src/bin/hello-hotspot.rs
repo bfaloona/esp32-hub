@@ -89,8 +89,8 @@ async fn main(spawner: Spawner) -> ! {
 
 /// A task cannot be generic, so each firmware wraps `serve` for its own app.
 mod web {
-    // The lint counts the future of `serve`, which holds the request and socket buffers
-    // (about 4 KiB), where the task macro builds it. The executor keeps that future in a static
+    // The lint counts the future of `serve`, which holds the request and socket buffers,
+    // where the task macro builds it. The executor keeps that future in a static
     // pool. The LoRa Hub's web task in src/web.rs is the same, in a crate without this lint.
     #![allow(clippy::large_stack_frames)]
 

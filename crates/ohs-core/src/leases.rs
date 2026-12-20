@@ -107,14 +107,15 @@ mod tests {
     #[test]
     fn a_full_list_drops_the_first_entry_for_a_new_phone() {
         let mut leases = Leases::<16>::new();
-        for n in 1..=17 {
+        // From .2: .1 is the hub's own address.
+        for n in 2..=18 {
             leases.record(ip(n), mac(n));
         }
         // The new phone is in; the first entry is gone (the list's remove moves the last entry
         // into the free place, so later drops are not in age order).
-        assert_eq!(leases.phone_key(ip(17)), PhoneKey::Mac(mac(17)));
-        assert_eq!(leases.phone_key(ip(1)), PhoneKey::Ip([192, 168, 4, 1]));
-        for n in 2..=16 {
+        assert_eq!(leases.phone_key(ip(18)), PhoneKey::Mac(mac(18)));
+        assert_eq!(leases.phone_key(ip(2)), PhoneKey::Ip([192, 168, 4, 2]));
+        for n in 3..=17 {
             assert_eq!(leases.phone_key(ip(n)), PhoneKey::Mac(mac(n)));
         }
     }

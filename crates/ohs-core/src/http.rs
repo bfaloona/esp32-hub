@@ -2,8 +2,7 @@
 //! head the server sends back.
 //!
 //! A board has no HTTP library. The parser reads only what the router needs: the
-//! method, the path without its query string, and the body length. The Mac simulator
-//! uses `tiny_http` and calls neither.
+//! method, the path without its query string, and the body length.
 
 use alloc::format;
 use alloc::string::String;

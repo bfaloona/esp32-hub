@@ -1,6 +1,6 @@
 //! An ohs hotspot on an ESP32-S3: a Wi-Fi network of the board's own (WPA2 with a password, or
-//! open), addresses for phones (DHCP), a captive-portal DNS, and an [`App`](ohs_core::App)'s pages over HTTP
-//! on port 80.
+//! open), addresses for phones (DHCP), a captive-portal DNS, and an [`App`](ohs_core::App)'s
+//! pages over HTTP on port 80.
 //!
 //! Built on the esp-radio access point example at tag `esp-radio-v1.0.0-beta.1`
 //! (esp-rs/esp-hal, `examples/wifi/embassy_access_point`, MIT or Apache-2.0).
@@ -41,11 +41,20 @@ pub struct HotspotConfig<'a> {
     pub ssid: &'a str,
     pub security: Security<'a>,
     /// The board's address on its own network: web server, DHCP server and DNS server.
+    /// The 0.1 apps (`ohs-hello` and the LoRa Hub) assume
+    /// [`DEFAULT_ADDRESS`](ohs_core::captive::DEFAULT_ADDRESS): with another address, they
+    /// class every page request as another host and redirect it to 192.168.4.1.
     pub address: Ipv4Addr,
 }
 
 /// Open the hotspot, with WPA2 Personal when there is a password, and start the network,
 /// DHCP and DNS tasks. The web tasks are the caller's: see [`serve`].
+///
+/// # Panics
+///
+/// - The SSID is longer than 32 bytes.
+/// - Wi-Fi does not start.
+/// - It is called a second time: its network resources and tasks exist once.
 pub fn start(
     spawner: &Spawner,
     wifi: WIFI<'static>,

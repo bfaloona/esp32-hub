@@ -107,6 +107,21 @@ mod tests {
     }
 
     #[test]
+    fn a_post_with_no_text_keeps_the_old_note() {
+        let mut hello = Hello::new();
+        post_note(&mut hello, "text=first");
+        assert_eq!(post_note(&mut hello, "other=x"), 303);
+        let page = hello.handle(&Request::get("/")).body;
+        assert!(page.contains("<p>first</p>"), "{page}");
+    }
+
+    #[test]
+    fn an_unknown_path_gets_404() {
+        let mut hello = Hello::new();
+        assert_eq!(hello.handle(&Request::get("/nowhere")).status, 404);
+    }
+
+    #[test]
     fn a_probe_redirects_to_the_hotspot_address() {
         let mut hello = Hello::new();
         let response = hello.handle(&Request::get("/generate_204"));

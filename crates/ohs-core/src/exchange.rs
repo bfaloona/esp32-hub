@@ -124,7 +124,7 @@ mod tests {
     use core::convert::Infallible;
 
     use embassy_futures::block_on;
-    use embedded_io_async::{ErrorType, Read, Write};
+    use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
 
     use super::*;
 
@@ -289,6 +289,75 @@ mod tests {
                 host: None,
             }))
         );
+    }
+
+    #[test]
+    fn a_body_larger_than_a_small_buffer_gets_413() {
+        let mut buf = [0u8; 64];
+        let got = read(
+            &[b"POST /post HTTP/1.1\r\nContent-Length: 100\r\n\r\nname=a"],
+            &mut buf,
+            MAX_HEAD_BYTES,
+        );
+        assert_eq!(got, Ok(Err(413)));
+    }
+
+    #[test]
+    fn a_body_that_is_not_utf8_reads_as_empty() {
+        let mut buf = [0u8; BUFFER_BYTES];
+        let got = read(
+            &[b"POST /post HTTP/1.1\r\nContent-Length: 2\r\n\r\n\xff\xfe"],
+            &mut buf,
+            MAX_HEAD_BYTES,
+        );
+        assert_eq!(
+            got,
+            Ok(Ok(Received {
+                method: Method::Post,
+                path: "/post",
+                body: "",
+                host: None,
+            }))
+        );
+    }
+
+    #[test]
+    fn bytes_after_the_body_are_left_out() {
+        let mut buf = [0u8; BUFFER_BYTES];
+        let got = read(
+            &[b"POST /post HTTP/1.1\r\nContent-Length: 3\r\n\r\nabcGET / HTTP/1.1\r\n\r\n"],
+            &mut buf,
+            MAX_HEAD_BYTES,
+        );
+        assert_eq!(
+            got,
+            Ok(Ok(Received {
+                method: Method::Post,
+                path: "/post",
+                body: "abc",
+                host: None,
+            }))
+        );
+    }
+
+    /// A connection whose every read fails.
+    struct BrokenSocket;
+
+    impl ErrorType for BrokenSocket {
+        type Error = ErrorKind;
+    }
+
+    impl Read for BrokenSocket {
+        async fn read(&mut self, _buf: &mut [u8]) -> Result<usize, ErrorKind> {
+            Err(ErrorKind::ConnectionReset)
+        }
+    }
+
+    #[test]
+    fn a_socket_error_is_io_not_closed() {
+        let mut buf = [0u8; BUFFER_BYTES];
+        let got = block_on(read_request(&mut BrokenSocket, &mut buf, MAX_HEAD_BYTES));
+        assert_eq!(got, Err(ExchangeError::Io(ErrorKind::ConnectionReset)));
     }
 
     #[test]

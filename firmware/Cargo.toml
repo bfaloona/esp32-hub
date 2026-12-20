@@ -60,7 +60,8 @@ embedded-graphics = "0.8.2"
 # start on the ThinkNode M2, and with 1.97.0.0 it did (research/lora-hub/MP-3, TCH-2 and TCH-4).
 esp-hal = { version = "=1.2.3", features = ["esp32s3", "log-04", "unstable"] }
 esp-rtos = { version = "0.4.0", features = ["embassy", "esp-alloc", "esp-radio", "esp32s3", "log-04"] }
-# The hotspot. Same version as meshcore-rs's ESP32 boards.
+# The hotspot runs in ohs-embassy; firmware/src does not call this crate. Same version as
+# meshcore-rs's ESP32 boards.
 esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "wifi", "unstable", "log-04"] }
 embassy-net = { version = "0.9.0", features = ["medium-ethernet", "proto-ipv4", "tcp", "udp"] }
 embassy-sync = "0.8.0"

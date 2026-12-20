@@ -80,6 +80,7 @@ mod tests {
     fn see_other_is_a_303_with_no_body() {
         let response = see_other("/messages");
         assert_eq!(response.status, 303);
+        assert_eq!(response.content_type, HTML);
         assert_eq!(response.location, Some("/messages"));
         assert!(response.body.is_empty());
     }

@@ -91,9 +91,10 @@ fn a_request_that_claims_a_huge_body_does_not_stop_the_simulator(#[case] length:
                 .as_bytes(),
         )
         .unwrap();
-    // The simulator refuses a body over its limit at once; the client hangs up without
-    // reading the refusal.
-    drop(stream);
+    // The simulator refuses a body over its limit at once, without waiting for the body.
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 413"), "{response}");
 
     assert_serves_landing_page(&simulator);
 }

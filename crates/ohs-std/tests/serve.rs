@@ -4,8 +4,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ohs_core::PhoneKey;
 use ohs_hello::Hello;
-use ohs_std::{ServeConfig, serve};
+use ohs_std::{ServeConfig, phone_key, serve};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
@@ -142,4 +143,16 @@ async fn a_head_over_the_limit_gets_the_whole_413() {
     let answer = String::from_utf8_lossy(&bytes);
     assert!(answer.starts_with("HTTP/1.1 413 "), "{answer}");
     assert!(answer.contains("\r\n\r\n"), "{answer}");
+}
+
+#[test]
+fn phone_key_is_the_ipv4_address_or_zeros_for_ipv6() {
+    assert_eq!(
+        phone_key("192.168.4.7:50000".parse().unwrap()),
+        PhoneKey::Ip([192, 168, 4, 7])
+    );
+    assert_eq!(
+        phone_key("[::1]:50000".parse().unwrap()),
+        PhoneKey::Ip([0; 4])
+    );
 }
