@@ -30,7 +30,7 @@ The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp-1.97.sh` themselve
 |---|---|---|
 | Repo root | Stable Rust, the version in `rust-toolchain.toml` | A workspace with two crates: `crates/hub-logic` (everything the hub decides, `no_std`) and `crates/hub-sim` (the simulator). |
 | `firmware/` | `esp` (Espressif's Rust fork) | The core board firmware for the ESP32-S3. Hardware code only. |
-| `fuzz/` | Nightly Rust | The fuzz target for the packet parser. |
+| `fuzz/` | Nightly Rust | The fuzz targets for the packet parser and the HTTP head and form parsers. |
 
 The firmware and the fuzz target are not workspace members. Each one needs a different toolchain, and each folder has a `rust-toolchain.toml` file that selects it. With three projects, `cargo test` and `cargo clippy` at the repo root need only stable Rust.
 
