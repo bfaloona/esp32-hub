@@ -8,10 +8,12 @@ extern crate alloc;
 
 mod app;
 pub mod captive;
+pub mod dns;
 pub mod flash;
 pub mod form;
 pub mod html;
 pub mod http;
+pub mod leases;
 pub mod password;
 mod request;
 

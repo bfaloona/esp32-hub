@@ -27,7 +27,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 2: `ohs-core` crate with the request types, HTTP head and form parsers
 - [x] Task 3: Captive-portal rules, the HTML escape and the `App` trait
 - [x] Task 4: Password and flash record
-- [ ] Task 5: DNS answer and lease list
+- [x] Task 5: DNS answer and lease list
 - [ ] Task 6: The request exchange over `embedded-io-async`
 - [ ] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
 - [ ] Task 8: hub-sim on `ohs-std`
@@ -162,11 +162,11 @@ Out (later versions):
 - Produces `ohs_core::dns`: `pub const MESSAGE_BYTES: usize = 512;`, `pub const TTL: core::time::Duration` (30 s), `pub fn answer(query: &[u8], address: Ipv4Addr, out: &mut [u8; MESSAGE_BYTES]) -> Option<usize>`. It gives `None` when byte 2 is missing or has its top bit (QR) set, and `None` when `edge_captive::reply` fails. Both comments from `firmware/src/dns.rs` move with it.
 - Produces `ohs_core::leases::Leases<const N: usize>` with `pub const fn new() -> Self`, `pub fn record(&mut self, ip: Ipv4Addr, mac: [u8; 6])` (the rules of `record_lease` today) and `pub fn phone_key(&self, ip: Ipv4Addr) -> PhoneKey` (`Mac` when leased, else `Ip`). Also `pub fn ack_lease(reply: &[u8]) -> Option<(Ipv4Addr, [u8; 6])>`, which reads a DHCP ACK with `edge_dhcp::Packet::decode`.
 
-- [ ] **Step 1: Write the failing tests.** In `dns.rs`, build the query bytes by hand, with a comment for each field. `an_a_question_gets_the_hub_address` (query `connectivitycheck.gstatic.com` A: the answer ends with `192.168.4.1`, TTL 30); `an_aaaa_question_gets_no_records`; `a_response_gets_no_answer` (same bytes, QR bit set); `a_packet_too_short_or_cut_gets_no_answer` (an empty slice, `[0; 3]`, and the A query cut in the middle of its name). In `leases.rs`: `a_leased_ip_gives_the_mac`; `an_unleased_ip_gives_the_ip`; `a_phone_with_a_new_ip_keeps_one_entry`; `a_full_list_drops_the_first_entry_for_a_new_phone` (`N = 16`, 17 phones); `ack_lease_reads_an_ack_and_skips_an_offer` (packets built with `edge_dhcp::Packet` and encoded).
-- [ ] **Step 2: Run** `just test -p ohs-core dns leases`. Expected: FAIL to compile.
-- [ ] **Step 3:** Implement `answer`, `Leases` and `ack_lease`.
-- [ ] **Step 4: Run** `just test -p ohs-core` and `just no-std`. Expected: PASS; `ohs-core` and hub-logic build for `thumbv7em-none-eabi`.
-- [ ] **Step 5: Commit** `feat(ohs-core): add the captive DNS answer and the lease list`.
+- [x] **Step 1: Write the failing tests.** In `dns.rs`, build the query bytes by hand, with a comment for each field. `an_a_question_gets_the_hub_address` (query `connectivitycheck.gstatic.com` A: the answer ends with `192.168.4.1`, TTL 30); `an_aaaa_question_gets_no_records`; `a_response_gets_no_answer` (same bytes, QR bit set); `a_packet_too_short_or_cut_gets_no_answer` (an empty slice, `[0; 3]`, and the A query cut in the middle of its name). In `leases.rs`: `a_leased_ip_gives_the_mac`; `an_unleased_ip_gives_the_ip`; `a_phone_with_a_new_ip_keeps_one_entry`; `a_full_list_drops_the_first_entry_for_a_new_phone` (`N = 16`, 17 phones); `ack_lease_reads_an_ack_and_skips_an_offer` (packets built with `edge_dhcp::Packet` and encoded).
+- [x] **Step 2: Run** `just test -p ohs-core dns leases`. Expected: FAIL to compile.
+- [x] **Step 3:** Implement `answer`, `Leases` and `ack_lease`.
+- [x] **Step 4: Run** `just test -p ohs-core` and `just no-std`. Expected: PASS; `ohs-core` and hub-logic build for `thumbv7em-none-eabi`.
+- [x] **Step 5: Commit** `feat(ohs-core): add the captive DNS answer and the lease list`.
 
 ### Task 6: The request exchange over `embedded-io-async`
 

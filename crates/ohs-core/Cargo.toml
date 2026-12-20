@@ -10,5 +10,11 @@ license = "MIT OR Apache-2.0"
 [lints]
 workspace = true
 
+[dependencies]
+edge-captive = { version = "0.8.1", default-features = false }
+# `io` (a default feature) pulls in embassy-time, which the core must not have.
+edge-dhcp = { version = "0.8.0", default-features = false }
+heapless = "0.9"
+
 [dev-dependencies]
 rstest = { workspace = true }
