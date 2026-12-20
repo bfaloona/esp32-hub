@@ -13,7 +13,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::delay::Delay;
 use esp_hal::gpio::Input;
 use esp_hal::peripherals::LPWR;
-use log::{error, warn};
+use log::{error, info, warn};
 use meshcore::companion::CMD_RUN_CLI_COMMAND;
 use meshcore_fw_core::frames::{FRAMES_IN, Link};
 use rustyfarian_esp_hal_power::{
@@ -66,6 +66,8 @@ pub async fn stop_radio() {
             .is_err()
     {
         warn!("[power ] the companion did not stop the radio; sleeping anyway");
+    } else {
+        info!("[power ] LoRa radio asleep, front end off");
     }
 }
 

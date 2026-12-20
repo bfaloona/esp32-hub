@@ -197,8 +197,11 @@ async fn main(spawner: Spawner) -> ! {
     // The timing is meshcore-rs's `models/heltec/shared/src/display.rs`.
     #[cfg(feature = "board-heltec-v4")]
     let (i2c, controller, mut screen_power) = {
-        // A deep sleep leaves Vext held high (screen off); `held` releases it.
-        let vext = held(Output::new(peripherals.GPIO36, Level::Low, out));
+        use rustyfarian_esp_hal_power::{GpioRailGate, HeltecV3Vext, PowerRailGate};
+        let mut vext =
+            GpioRailGate::heltec_v3_vext(Output::new(peripherals.GPIO36, Level::High, out))
+                .expect("a GPIO output cannot fail");
+        let _ = vext.power_on();
         Timer::after(Duration::from_millis(10)).await;
         let mut reset = Output::new(peripherals.GPIO21, Level::Low, out);
         Timer::after(Duration::from_millis(1)).await;
@@ -294,9 +297,8 @@ async fn main(spawner: Spawner) -> ! {
             if let Some(screen) = screen.as_mut() {
                 screen.show(Vec::new()).await;
             }
-            let vext = &mut screen_power.0;
-            vext.set_high();
-            vext.set_pad_hold(true);
+            // The pin's own latch keeps the rail off through deep sleep (rustyfarian `gate.rs`).
+            let _ = rustyfarian_esp_hal_power::PowerRailGate::power_off(&mut screen_power.0);
             info!("[power ] asleep until PRG is pressed");
             // Time for the log line to leave the USB port.
             Timer::after(Duration::from_millis(200)).await;
