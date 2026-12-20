@@ -124,8 +124,9 @@ deny:
     set -eu
     printf '\n== %s\n' "Dependency check (cargo-deny)"
     if command -v cargo-deny >/dev/null 2>&1; then
-        cargo deny --locked --config deny.toml check --hide-inclusion-graph
-        cargo deny --locked --manifest-path firmware/Cargo.toml --config deny.toml check --hide-inclusion-graph
+        for manifest in Cargo.toml firmware/Cargo.toml; do
+            cargo deny --locked --manifest-path "$manifest" --config deny.toml check --hide-inclusion-graph
+        done
     else
         echo "SKIPPED: cargo-deny is not installed (brew install cargo-deny)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
@@ -137,21 +138,15 @@ audit:
     set -eu
     printf '\n== %s\n' "Advisory check (cargo-audit)"
     if command -v cargo-audit >/dev/null 2>&1; then
-        # The same IDs as `ignore` in deny.toml, which holds the reason for each.
+        # deny.toml's `ignore` list is the one list of ignored advisories, with the reason for each.
+        ignores=$(sed -n 's/^ *"\(RUSTSEC-[0-9]*-[0-9]*\)",*$/--ignore \1/p' deny.toml)
+        [ -n "$ignores" ] || { echo "no advisory IDs read from deny.toml"; exit 1; }
+        # The first run fetches the advisory database; the rest reuse it.
+        fetch=""
         for lock in Cargo.lock firmware/Cargo.lock fuzz/Cargo.lock p4-hub/base/Cargo.lock p4-hub/firmware/Cargo.lock p4-hub/sim/Cargo.lock; do
-            cargo audit --deny warnings -f "$lock" \
-                --ignore RUSTSEC-2024-0436 \
-                --ignore RUSTSEC-2024-0449 \
-                --ignore RUSTSEC-2026-0543 \
-                --ignore RUSTSEC-2026-0574 \
-                --ignore RUSTSEC-2026-0575 \
-                --ignore RUSTSEC-2026-0576 \
-                --ignore RUSTSEC-2026-0577 \
-                --ignore RUSTSEC-2026-0578 \
-                --ignore RUSTSEC-2026-0579 \
-                --ignore RUSTSEC-2026-0580 \
-                --ignore RUSTSEC-2026-0581 \
-                --ignore RUSTSEC-2026-0582
+            # $ignores is split into words on purpose: one --ignore and one ID each.
+            cargo audit --deny warnings $fetch -f "$lock" $ignores
+            fetch="--no-fetch"
         done
     else
         echo "SKIPPED: cargo-audit is not installed (brew install cargo-audit)."

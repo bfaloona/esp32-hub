@@ -1,11 +1,6 @@
 # Supply-chain checks for `just deny`. Run with `cargo deny check --config deny.toml`
 # (the justfile does this for the root and firmware workspaces).
 
-[graph]
-targets = []
-all-features = false
-no-default-features = false
-
 [advisories]
 # Unmaintained and unsound crates in dependencies fail the check too, not only in
 # this workspace's own crates, so a new one needs a look. `just audit` matches this
@@ -14,7 +9,8 @@ unmaintained = "all"
 unsound = "all"
 # An advisory is ignored only when no fixed version exists within the firmware's
 # exact pins (esp-hal, esp-radio, esp-rtos, embassy). Each entry names its chain and
-# when to review it. Keep the IDs in the `audit` recipe of the justfile in step.
+# when to review it.
+# `just audit` reads its `--ignore` IDs from this list.
 ignore = [
     # paste is unmaintained (RUSTSEC-2024-0436); no fixed version exists.
     # Chain (cargo tree -i paste, firmware/Cargo.lock):
