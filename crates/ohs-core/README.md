@@ -80,7 +80,7 @@ Run these from the repo root. They need [just](https://just.systems) and [cargo-
 | `just p4-base` | The P4 hub base: lints, host tests and a build without std | The `thumbv7em-none-eabi` target |
 | `just firmware` | `ohs-embassy`, the LoRa Hub firmware and `hello-hotspot` build for the ESP32-S3 | The esp toolchain 1.97 (espup) |
 | `just fuzz-build` | The fuzz targets build | Nightly Rust |
-| `just deny` | The licenses and the unmaintained, unsound or known-bad crates in the root and firmware dependencies (cargo-deny) | cargo-deny and the network |
+| `just deny` | The licenses, the sources and the unmaintained or unsound crates in the root and firmware dependencies (cargo-deny) | cargo-deny and the network |
 | `just audit` | Every `Cargo.lock` against the RustSec advisory database (cargo-audit) | cargo-audit and the network |
 | `just fuzz 60 http_head` | Feeds random bytes to the HTTP head and form parsers for 60 seconds. Not part of `just ci`. | Nightly Rust and cargo-fuzz |
 

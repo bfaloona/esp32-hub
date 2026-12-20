@@ -163,12 +163,12 @@ just ci
 
 `just ci` runs two supply-chain checks. Install both with `brew install cargo-deny cargo-audit`. Without them, a check prints SKIPPED, and on GitHub Actions a skipped check fails the run.
 
-- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules: the allowed licenses, and a fail on any unmaintained or unsound crate in the dependency tree.
+- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules. It names the allowed licenses and the allowed crate sources (crates.io and the meshcore-rs repository). It fails on any unmaintained or unsound crate in the dependency tree.
 - `just audit` runs cargo-audit on all six lock files (root, `firmware`, `fuzz`, `p4-hub/base`, `p4-hub/firmware`, `p4-hub/sim`). It fails on a known advisory, an unmaintained or unsound crate, and a yanked crate.
 
 Both checks need the network, for the RustSec advisory database. Offline, `just ci` fails at `deny`.
 
-A new advisory, or a yank in a dependency, can fail `just ci` with no change to the code. Update the crate if a fixed version exists within the pins. If none exists, add the advisory ID to the `ignore` list in `deny.toml`, with the dependency chain that reaches it and a point to review it again. `just audit` reads its ignored IDs from the same list.
+A new advisory, or a yank in a dependency, can fail `just ci` with no change to the code. Update the crate if a fixed version exists within the pins. If none exists, add the advisory ID to the `ignore` list in `deny.toml`. Record the dependency chain that reaches it and a point to review it again. `just audit` reads its ignored IDs from the same list.
 
 This repo follows these rules of the rustyfarian-ci conventions:
 
