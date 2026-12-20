@@ -154,7 +154,7 @@ audit:
             cargo audit --deny warnings -f "$lock" $ignores >"$out" 2>&1 || { cat "$out"; exit 1; }
             cat "$out"
             # Without the crates.io index, cargo-audit warns and exits 0, so the yank check is skipped.
-            if grep -q -e "couldn't open crates.io index" -e "couldn't check if the package is yanked" "$out"; then
+            if grep -q -e "couldn't open crates.io index" -e "couldn't check if the package is yanked" -e "couldn't update crates.io index" -e "Failed to download crates.io index" "$out"; then
                 echo "FAILED: cargo-audit could not read the crates.io index for $lock, so it skipped the yank check."
                 exit 1
             fi
