@@ -73,8 +73,10 @@ async fn connection<A: App>(
     .await;
     match answered {
         Ok(Ok(())) => {
-            // A client that stops reading would hold the task in `flush` for good.
-            let _ = timeout(config.flush_deadline, socket.inner_mut().flush()).await;
+            // tokio's `flush` does nothing on a socket; the shutdown sends a FIN right behind
+            // the answer, so the phone sees the answer end before the socket drops. A client
+            // that stops reading would hold the task in the shutdown for good.
+            let _ = timeout(config.flush_deadline, socket.inner_mut().shutdown()).await;
         }
         Ok(Err(ExchangeError::Closed)) => {}
         Ok(Err(ExchangeError::Io(e))) => eprintln!("[web   ] connection error: {e}"),

@@ -9,6 +9,10 @@ use crate::{Method, Request, Response};
 /// The hotspot's address when the firmware does not choose another.
 pub const DEFAULT_ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 
+/// The start page at [`DEFAULT_ADDRESS`]. Android takes a redirect's `Location` as the sign-in
+/// page only when it is a full URL, so a probe answer names the address, not only a path.
+pub const DEFAULT_START_PAGE: &str = "http://192.168.4.1/";
+
 /// The paths phones fetch to check for a captive network. On the board, DNS sends every name
 /// to the hub, so these requests arrive here. Android treats any status from 200 to 399 except
 /// 204 as a captive network (AOSP NetworkStack, `CaptivePortalProbeResult.isPortalCode`). The
@@ -61,7 +65,13 @@ pub fn redirect(location: &'static str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::format;
     use rstest::rstest;
+
+    #[test]
+    fn the_start_page_names_the_default_address() {
+        assert_eq!(DEFAULT_START_PAGE, format!("http://{DEFAULT_ADDRESS}/"));
+    }
 
     // The paths are written out, not read from PROBE_PATHS, so a path dropped from the list
     // fails here.

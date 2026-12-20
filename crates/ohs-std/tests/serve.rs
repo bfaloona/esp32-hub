@@ -123,3 +123,23 @@ async fn two_phones_at_once_both_get_pages() {
     let first = read_all(&mut first).await;
     assert!(first.starts_with("HTTP/1.1 200 "), "{first}");
 }
+
+#[tokio::test]
+async fn a_head_over_the_limit_gets_the_whole_413() {
+    let address = start(ServeConfig::default()).await;
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    // A head with no blank line, sent with far more than the server reads: the server refuses
+    // with bytes still unread, so the socket closes with a reset, and the answer must still
+    // arrive whole before it.
+    let head = format!("GET / HTTP/1.1\r\nX-Long: {}", "a".repeat(64 * 1024));
+    // The write may fail once the server closes; the answer is what counts.
+    let _ = stream.write_all(head.as_bytes()).await;
+    let mut bytes = Vec::new();
+    // The read may end in a reset; the bytes before it are what counts.
+    let _ = timeout(ANSWER_WAIT, stream.read_to_end(&mut bytes))
+        .await
+        .expect("the server answers");
+    let answer = String::from_utf8_lossy(&bytes);
+    assert!(answer.starts_with("HTTP/1.1 413 "), "{answer}");
+    assert!(answer.contains("\r\n\r\n"), "{answer}");
+}

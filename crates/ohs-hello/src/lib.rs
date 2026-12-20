@@ -8,8 +8,8 @@ extern crate alloc;
 use alloc::format;
 use alloc::string::String;
 
-use ohs_core::captive::{self, DEFAULT_ADDRESS};
-use ohs_core::html::{self, HTML};
+use ohs_core::captive::{self, DEFAULT_ADDRESS, DEFAULT_START_PAGE};
+use ohs_core::html;
 use ohs_core::{App, Method, Request, Response, form};
 
 /// The longest note kept, in characters.
@@ -43,19 +43,14 @@ impl Hello {
              <input name=\"text\" maxlength=\"{NOTE_CHARS}\" aria-label=\"Note\">\
              <button>Post</button></form></body></html>\n"
         );
-        Response {
-            status: 200,
-            content_type: HTML,
-            location: None,
-            body,
-        }
+        html::page(200, body)
     }
 }
 
 impl App for Hello {
     fn handle(&mut self, request: &Request) -> Response {
         if captive::classify(request, DEFAULT_ADDRESS).is_some() {
-            return captive::redirect("http://192.168.4.1/");
+            return captive::redirect(DEFAULT_START_PAGE);
         }
         match (request.method, request.path) {
             (Method::Get, "/") => self.page(),
@@ -68,12 +63,7 @@ impl App for Hello {
                 }
                 html::see_other("/")
             }
-            _ => Response {
-                status: 404,
-                content_type: HTML,
-                location: None,
-                body: String::from("<p>Not found</p>\n"),
-            },
+            _ => html::page(404, String::from("<p>Not found</p>\n")),
         }
     }
 }
@@ -121,6 +111,6 @@ mod tests {
         let mut hello = Hello::new();
         let response = hello.handle(&Request::get("/generate_204"));
         assert_eq!(response.status, 302);
-        assert_eq!(response.location, Some("http://192.168.4.1/"));
+        assert_eq!(response.location, Some(DEFAULT_START_PAGE));
     }
 }

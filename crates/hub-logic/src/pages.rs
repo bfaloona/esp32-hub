@@ -38,7 +38,7 @@ pub use ohs_core::captive::DEFAULT_ADDRESS as HOTSPOT_ADDRESS;
 /// `Location` as the sign-in page only when it is a full URL (AOSP `NetworkMonitor`,
 /// `makeURL`), and the address keeps the phone off the probe's host name. The simulator is not
 /// at that address, so it sends a probe to its own start page.
-const HOTSPOT_START_PAGE: &str = "http://192.168.4.1/";
+const HOTSPOT_START_PAGE: &str = captive::DEFAULT_START_PAGE;
 
 /// A redirect to the start page, with no body.
 fn to_start_page(simulated: bool) -> Response {

@@ -54,6 +54,16 @@ pub fn see_other(location: &'static str) -> Response {
     }
 }
 
+/// An HTML page with `status`.
+pub fn page(status: u16, body: String) -> Response {
+    Response {
+        status,
+        content_type: HTML,
+        location: None,
+        body,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,5 +82,14 @@ mod tests {
         assert_eq!(response.status, 303);
         assert_eq!(response.location, Some("/messages"));
         assert!(response.body.is_empty());
+    }
+
+    #[test]
+    fn page_is_html_with_no_location() {
+        let response = page(404, String::from("<p>Not found</p>"));
+        assert_eq!(response.status, 404);
+        assert_eq!(response.content_type, HTML);
+        assert_eq!(response.location, None);
+        assert_eq!(response.body, "<p>Not found</p>");
     }
 }
