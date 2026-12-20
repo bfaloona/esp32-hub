@@ -141,12 +141,23 @@ audit:
         # deny.toml's `ignore` list is the one list of ignored advisories, with the reason for each.
         ignores=$(sed -n 's/^ *"\(RUSTSEC-[0-9]*-[0-9]*\)",*$/--ignore \1/p' deny.toml)
         [ -n "$ignores" ] || { echo "no advisory IDs read from deny.toml"; exit 1; }
-        # The first run fetches the advisory database; the rest reuse it.
-        fetch=""
+        # A second count catches IDs the sed above drops (trailing comment, tab indent, two per line).
+        want=$(grep -v '^ *#' deny.toml | grep -o 'RUSTSEC-[0-9]*-[0-9]*' | wc -l)
+        have=$(printf '%s\n' "$ignores" | wc -l)
+        [ "$want" -eq "$have" ] || { echo "FAILED: deny.toml has $want advisory IDs outside comments, but $have were read"; exit 1; }
+        out=$(mktemp)
+        trap 'rm -f "$out"' EXIT
+        # No --no-fetch: it also skips the crates.io index update, so every lock after the first
+        # fails its yank check for crates the first lock did not have.
         for lock in Cargo.lock firmware/Cargo.lock fuzz/Cargo.lock p4-hub/base/Cargo.lock p4-hub/firmware/Cargo.lock p4-hub/sim/Cargo.lock; do
             # $ignores is split into words on purpose: one --ignore and one ID each.
-            cargo audit --deny warnings $fetch -f "$lock" $ignores
-            fetch="--no-fetch"
+            cargo audit --deny warnings -f "$lock" $ignores >"$out" 2>&1 || { cat "$out"; exit 1; }
+            cat "$out"
+            # Without the crates.io index, cargo-audit warns and exits 0, so the yank check is skipped.
+            if grep -q -e "couldn't open crates.io index" -e "couldn't check if the package is yanked" "$out"; then
+                echo "FAILED: cargo-audit could not read the crates.io index for $lock, so it skipped the yank check."
+                exit 1
+            fi
         done
     else
         echo "SKIPPED: cargo-audit is not installed (brew install cargo-audit)."
