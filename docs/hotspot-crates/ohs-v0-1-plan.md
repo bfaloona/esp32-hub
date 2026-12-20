@@ -24,7 +24,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 
 - [x] Task 0: Commit the plan and make the worktree
 - [x] Task 1: Vision page in the repo
-- [ ] Task 2: `ohs-core` crate with the request types, HTTP head and form parsers
+- [x] Task 2: `ohs-core` crate with the request types, HTTP head and form parsers
 - [ ] Task 3: Captive-portal rules, the HTML escape and the `App` trait
 - [ ] Task 4: Password and flash record
 - [ ] Task 5: DNS answer and lease list
@@ -109,10 +109,10 @@ Out (later versions):
 - Produces `ohs_core::http::{Head, HeadError, parse_head, response_head, MAX_HEAD_BYTES, MAX_BODY_BYTES}` and `ohs_core::form::{field, FormError}`, unchanged. Update the module comment at the top of `http.rs` (lines 5-6 today), which names the hub.
 - hub-logic: `pub use ohs_core::{http, form};` in `lib.rs`; `pub use ohs_core::{Method, Request, Response};` in `pages.rs` (and the crate root as today); `pub use ohs_core::PhoneKey;` in `send_rules.rs`.
 
-- [ ] **Step 1:** Create the crate with the Global Constraints manifest; `ohs-core` has no dependencies yet. Move the two files and the four types.
-- [ ] **Step 2: Run** `just test -p ohs-core`. Expected: the moved tests pass, among them `get_with_query_and_headers`, `refuses_what_the_hub_does_not_answer` and `form_plus_and_escapes_decode`.
-- [ ] **Step 3: Run** `just ci`. Expected: "All checks passed.", with the firmware and the fuzz target built on the old paths.
-- [ ] **Step 4: Commit** `refactor(ohs-core): move the request types, HTTP head and form parsers out of hub-logic`.
+- [x] **Step 1:** Create the crate with the Global Constraints manifest; `ohs-core` has no dependencies yet. Move the two files and the four types.
+- [x] **Step 2: Run** `just test -p ohs-core`. Expected: the moved tests pass, among them `get_with_query_and_headers`, `refuses_what_the_hub_does_not_answer` and `form_plus_and_escapes_decode`.
+- [x] **Step 3: Run** `just ci`. Expected: "All checks passed.", with the firmware and the fuzz target built on the old paths.
+- [x] **Step 4: Commit** `refactor(ohs-core): move the request types, HTTP head and form parsers out of hub-logic`.
 
 ### Task 3: Captive-portal rules, the HTML escape and the `App` trait
 

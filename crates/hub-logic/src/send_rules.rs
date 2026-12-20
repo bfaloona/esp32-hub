@@ -103,12 +103,7 @@ pub const HUB_WINDOW_S: u32 = 600;
 /// Posts the hub sends inside [`HUB_WINDOW_S`].
 pub const HUB_MAX_POSTS: usize = 10;
 
-/// Who posted: the phone's Wi-Fi MAC from its DHCP lease, or its address without a lease.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PhoneKey {
-    Mac([u8; 6]),
-    Ip([u8; 4]),
-}
+pub use ohs_core::PhoneKey;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Refusal {

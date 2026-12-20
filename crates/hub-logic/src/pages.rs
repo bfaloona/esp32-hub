@@ -11,7 +11,7 @@ use crate::board::{self, BATTERY_MAH, Part};
 use crate::events::Area;
 use crate::meshcore::us_radio_settings;
 use crate::send_rules::{
-    HUB_NODE_NAME, MAX_TYPED_NAME_BYTES, MIN_TEXT_BUDGET, PhoneKey, PostError, Refusal, check_post,
+    HUB_NODE_NAME, MAX_TYPED_NAME_BYTES, MIN_TEXT_BUDGET, PostError, Refusal, check_post,
     normalize_text,
 };
 use crate::{Hub, QueueRefusal, form, http};
@@ -30,44 +30,7 @@ const INFO_PAGES: [(&str, &str); 3] = [
     ),
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Method {
-    Get,
-    Post,
-}
-
-pub struct Request<'a> {
-    pub method: Method,
-    /// The path without a query string, for example `/messages`.
-    pub path: &'a str,
-    /// The form body of a POST (`name=value&name=value`). Empty for a GET.
-    pub body: &'a str,
-    /// The `Host` header. `None` when the request has none, and in the simulator, which
-    /// serves every host name.
-    pub host: Option<&'a str>,
-    /// Who sent the request, for the rate limit on posts.
-    pub phone: PhoneKey,
-}
-
-impl<'a> Request<'a> {
-    pub fn get(path: &'a str) -> Self {
-        Request {
-            method: Method::Get,
-            path,
-            body: "",
-            host: None,
-            phone: PhoneKey::Ip([0, 0, 0, 0]),
-        }
-    }
-}
-
-pub struct Response {
-    pub status: u16,
-    pub content_type: &'static str,
-    /// Set for a redirect.
-    pub location: Option<&'static str>,
-    pub body: String,
-}
+pub use ohs_core::{Method, Request, Response};
 
 /// The paths phones fetch to check for a captive network. On the board, DNS sends every name
 /// to the hub, so these requests arrive here. Android treats any status from 200 to 399 except

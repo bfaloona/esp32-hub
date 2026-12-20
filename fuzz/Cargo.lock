@@ -146,6 +146,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "aes",
  "hmac",
+ "ohs-core",
  "sha2",
 ]
 
@@ -192,6 +193,10 @@ dependencies = [
  "arbitrary",
  "cc",
 ]
+
+[[package]]
+name = "ohs-core"
+version = "0.1.0"
 
 [[package]]
 name = "r-efi"

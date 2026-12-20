@@ -1,14 +1,14 @@
-//! HTTP/1.x for the firmware's web server: the request head a phone sends, and the response
-//! head the hub sends back.
+//! HTTP/1.x for a hotspot's web server: the request head a phone sends, and the response
+//! head the server sends back.
 //!
-//! The firmware has no HTTP library. The parser reads only what the router needs: the
-//! method, the path without its query string, and the body length. The simulator uses
-//! `tiny_http` and calls neither.
+//! A board has no HTTP library. The parser reads only what the router needs: the
+//! method, the path without its query string, and the body length. The Mac simulator
+//! uses `tiny_http` and calls neither.
 
 use alloc::format;
 use alloc::string::String;
 
-use crate::pages::Method;
+use crate::Method;
 
 /// The most bytes of a request head the hub reads. A longer head is refused.
 pub const MAX_HEAD_BYTES: usize = 1024;

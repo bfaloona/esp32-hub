@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hub-link", "crates/hub-logic", "crates/hub-meshcore-rs", "crates/hub-sim"]
+members = ["crates/hub-link", "crates/hub-logic", "crates/hub-meshcore-rs", "crates/hub-sim", "crates/ohs-core"]
 # The firmware needs the esp toolchain and an Xtensa target, so it is its own project.
 # The P4 hub crates have their own toolchains and C builds (p4-hub/README.md).
 exclude = ["firmware", "p4-hub"]

@@ -293,6 +293,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "aes",
  "hmac",
+ "ohs-core",
  "rstest",
  "sha2",
 ]
@@ -398,6 +399,13 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys",
+]
+
+[[package]]
+name = "ohs-core"
+version = "0.1.0"
+dependencies = [
+ "rstest",
 ]
 
 [[package]]
