@@ -4,3 +4,8 @@ target/
 p4-hub/fonts/download/
 p4-hub/fonts/subset/
 p4-hub/fonts/fonts-*.bin
+
+# Bench logs hold the hotspot password line and the board MAC (bench/README.md).
+bench/*/logs/
+bench/*/results.jsonl
+bench/bench.local.toml
