@@ -5,7 +5,7 @@
 //! Copied from meshcore-rs (github.com/bfaloona/meshcore-rs, a fork of cm4ker/meshcore-rs, commit 2d79a81,
 //! `firmware/models/heltec/v4/src/fem.rs`), Copyright (c) 2026 cm4ker, under the MIT License in
 //! `firmware/LICENSE-meshcore-rs`. Changes: no LNA setting (the KCT8103L keeps
-//! meshcore-rs's default, bypassed), and no power-off.
+//! meshcore-rs's default, bypassed).
 //!
 //! GPIO2 floats low on a V4.2 (GC1109, mode pin GPIO46) and high on a V4.3 (KCT8103L, pin GPIO5).
 
@@ -23,7 +23,7 @@ enum FemType {
 
 /// Holds the front end's pins: dropping it would let the pins float.
 pub struct Fem<'d> {
-    _ldo: Output<'d>,
+    ldo: Output<'d>,
     csd: Flex<'d>,
     /// GC1109 CPS or KCT8103L CTX, whichever this board has.
     ctl: Output<'d>,
@@ -63,7 +63,7 @@ impl<'d> Fem<'d> {
             FemType::Kct8103l => Output::new(kct_ctx, Level::High, OutputConfig::default()),
         };
         Self {
-            _ldo: ldo,
+            ldo,
             csd,
             ctl,
             kind,
@@ -75,6 +75,14 @@ impl<'d> Fem<'d> {
     pub fn tx_mode(&mut self) {
         self.csd.set_high();
         self.ctl.set_high();
+    }
+
+    /// Unpowered until the next start: the LDO stays off through deep sleep.
+    pub fn power_off(&mut self) {
+        self.csd.set_low();
+        self.ctl.set_low();
+        self.ldo.set_low();
+        self.ldo.set_pad_hold(true);
     }
 
     /// After a transmission: back to receive, the KCT8103L's low-noise amplifier bypassed.

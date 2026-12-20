@@ -14,6 +14,8 @@ pub mod fem;
 pub mod heap;
 pub mod kept;
 pub mod mesh;
+#[cfg(feature = "board-heltec-v4")]
+pub mod power;
 pub mod radio;
 pub mod screen;
 #[rustfmt::skip]

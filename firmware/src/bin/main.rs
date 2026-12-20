@@ -6,7 +6,8 @@
 //!
 //! State: the meshcore-rs companion runs the radio, the board opens its own hotspot and
 //! serves the hub's pages, and the OLED shows the hub's status lines. The Heltec V4 reads its
-//! battery; the M2 reports none.
+//! battery; the M2 reports none. On the Heltec V4 a 2 s hold of PRG puts the board into deep
+//! sleep, and a press of PRG wakes it (`hub_firmware::power`).
 
 #![no_std]
 #![no_main]
@@ -22,6 +23,8 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use embassy_executor::Spawner;
+#[cfg(feature = "board-heltec-v4")]
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
@@ -142,7 +145,8 @@ async fn main(spawner: Spawner) -> ! {
                 peripherals.GPIO10.into(),
                 peripherals.GPIO11.into(),
             ),
-            nss: Output::new(peripherals.GPIO8, Level::High, out),
+            // A deep sleep leaves NSS held high (`HubBoard::power_off`); `held` releases it.
+            nss: held(Output::new(peripherals.GPIO8, Level::High, out)),
             reset: Output::new(peripherals.GPIO12, Level::High, out),
             busy: Input::new(peripherals.GPIO13, InputConfig::default()),
             dio1: Input::new(
@@ -192,8 +196,9 @@ async fn main(spawner: Spawner) -> ! {
     // The Heltec V4: SSD1306 on SDA 17, SCL 18; GPIO36 LOW powers it (Vext), GPIO21 resets it.
     // The timing is meshcore-rs's `models/heltec/shared/src/display.rs`.
     #[cfg(feature = "board-heltec-v4")]
-    let (i2c, controller, _screen_power) = {
-        let vext = Output::new(peripherals.GPIO36, Level::Low, out);
+    let (i2c, controller, mut screen_power) = {
+        // A deep sleep leaves Vext held high (screen off); `held` releases it.
+        let vext = held(Output::new(peripherals.GPIO36, Level::Low, out));
         Timer::after(Duration::from_millis(10)).await;
         let mut reset = Output::new(peripherals.GPIO21, Level::Low, out);
         Timer::after(Duration::from_millis(1)).await;
@@ -218,6 +223,17 @@ async fn main(spawner: Spawner) -> ! {
                 peripherals.GPIO37,
             ),
         )
+        .expect("task slot"),
+    );
+    // PRG: a 2 s hold puts the board into deep sleep. The pull-up keeps the pad high in sleep.
+    #[cfg(feature = "board-heltec-v4")]
+    let lpwr = peripherals.LPWR;
+    #[cfg(feature = "board-heltec-v4")]
+    spawner.spawn(
+        hub_firmware::power::watch_button(Input::new(
+            peripherals.GPIO0,
+            InputConfig::default().with_pull(Pull::Up),
+        ))
         .expect("task slot"),
     );
     log_heap();
@@ -258,8 +274,43 @@ async fn main(spawner: Spawner) -> ! {
             log_heap();
             next_heap_log = uptime_s + 60;
         }
+        #[cfg(not(feature = "board-heltec-v4"))]
         Timer::after(Duration::from_secs(1)).await;
+        #[cfg(feature = "board-heltec-v4")]
+        if let Either::Second(prg) = select(
+            Timer::after(Duration::from_secs(1)),
+            hub_firmware::power::SLEEP_REQUESTED.wait(),
+        )
+        .await
+        {
+            use hub_firmware::power;
+            info!("[power ] PRG held: going to sleep");
+            if let Some(screen) = screen.as_mut() {
+                let lines = ["Going to sleep", "Let go of PRG", "", "Press PRG to wake"];
+                screen.show(lines.map(Into::into).into()).await;
+            }
+            power::stop_radio().await;
+            power::wait_for_release(&prg).await;
+            if let Some(screen) = screen.as_mut() {
+                screen.show(Vec::new()).await;
+            }
+            let vext = &mut screen_power.0;
+            vext.set_high();
+            vext.set_pad_hold(true);
+            info!("[power ] asleep until PRG is pressed");
+            // Time for the log line to leave the USB port.
+            Timer::after(Duration::from_millis(200)).await;
+            power::sleep_until_pressed(lpwr, prg);
+        }
     }
+}
+
+/// Release the hold that a deep sleep left on the pad. A held pad ignores its driver, so the
+/// level set at creation takes effect only now.
+#[cfg(feature = "board-heltec-v4")]
+fn held(mut pin: Output<'static>) -> Output<'static> {
+    pin.set_pad_hold(false);
+    pin
 }
 
 /// The radio's SPI bus: 8 MHz, mode 0, on the board's clock and data pins.

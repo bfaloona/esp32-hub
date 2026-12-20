@@ -1,5 +1,6 @@
 //! What the meshcore-rs companion asks of the board: its name, its transmit power and, on the
-//! Heltec V4, the front-end switching around each transmission.
+//! Heltec V4, the front-end switching around each transmission and the power-off before deep
+//! sleep.
 
 use meshcore_fw_core::companion::Board;
 
@@ -53,5 +54,24 @@ impl Board for HubBoard {
     #[cfg(feature = "board-heltec-v4")]
     fn on_tx_end(&mut self) {
         self.fem.rx_mode();
+    }
+
+    /// After the companion put the radio to sleep (`crate::power::stop_radio`). The main loop
+    /// then turns the screen off and puts the chip into deep sleep.
+    #[cfg(feature = "board-heltec-v4")]
+    fn power_off(&mut self) {
+        use esp_hal::gpio::{Level, Output, OutputConfig};
+        self.fem.power_off();
+        // The radio sleeps until NSS goes low, so NSS stays high and held through deep sleep
+        // (meshcore-rs `models/heltec/shared/src/companion.rs`).
+        // SAFETY: the companion task owns the radio's NSS pin, calls this and never uses the
+        // radio again.
+        let mut nss = Output::new(
+            unsafe { esp_hal::peripherals::GPIO8::steal() },
+            Level::High,
+            OutputConfig::default(),
+        );
+        nss.set_pad_hold(true);
+        crate::power::RADIO_OFF.signal(());
     }
 }

@@ -54,6 +54,10 @@ embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
 # Text for the OLED (src/screen.rs). Already in the lock through meshcore-fw-core.
 embedded-graphics = "0.8.2"
+# Deep sleep on the Heltec V4 (src/power.rs). Pins esp-hal 1.2.3, as this crate does.
+rustyfarian-esp-hal-power = { version = "0.5.0", default-features = false, features = ["esp32s3", "unstable"] }
+# select() in the main loop: the next frame or a sleep request, whichever comes first.
+embassy-futures = "0.1.2"
 
 # Version set from esp-generate 2.0.0 (2026-12-12).
 # Exactly 1.2.3, built with the esp toolchain 1.97.0.0: with toolchain 1.100.0.0 a 1.2.3 image did not
