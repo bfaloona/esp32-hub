@@ -29,7 +29,7 @@ The board starts, draws a demo UI with three pages, recovers from the faults tha
 
 A small Wi-Fi hub that works with no internet. Phones join the hub's hotspot and open its pages in a browser to read the public channel messages it heard on the MeshCore radio network. No app is needed.
 
-On the Heltec V4, the firmware receives on the US radio preset, keeps the messages it heard across a restart, opens its hotspot (open, or with a password as a build option) and serves its pages to a phone. The screen and the battery reading run too. Posts from a phone are built and tested on the Mac, but no board has sent one yet. The current firmware has not run on the M2; an older firmware received messages and served pages on it on 2026-12-15. The [LoRa Hub tracker](docs/lora-hub/lora-hub-tracker.md) has the state of each feature on each board.
+On the Heltec V4, the firmware receives on the US radio preset, keeps the messages it heard across a restart, opens its hotspot (WPA2 with a password by default, or open as a build option) and serves its pages to a phone. The screen and the battery reading run too. Posts from a phone are built and tested on the Mac, but no board has sent one yet. The current firmware has not run on the M2; an older firmware received messages and served pages on it on 2026-12-15. The [LoRa Hub tracker](docs/lora-hub/lora-hub-tracker.md) has the state of each feature on each board.
 
 The hub does not create a new MeshCore client type (owner, 2026-12-13): it runs an existing role, a companion, and adds its features on top. On the board it reads packets with `meshcore`, the protocol crate of the Rust port meshcore-rs. The packet parser in `crates/hub-logic` serves the simulator and the tests.
 
@@ -54,7 +54,7 @@ Options: `--port 8090` for another port, `--quiet` to turn the teaching output o
 just ci
 ```
 
-This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`brew install just cargo-nextest`). A successful run ends with "All checks passed." Setup, the checks, the fuzz target, the tests and how to change the code are in the [development guide](docs/development.md).
+This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`brew install just cargo-nextest`). A successful run ends with "All checks passed." Setup, the checks, the fuzz targets, the tests and how to change the code are in the [development guide](docs/development.md).
 
 ## Crates
 
@@ -64,9 +64,13 @@ This needs [just](https://just.systems) and [cargo-nextest](https://nexte.st) (`
 | `crates/hub-link` | The control commands of the P4 hub's serial link to another board: parser, replies, line reader. `no_std`. Only the P4 hub firmware uses it. |
 | `crates/hub-logic` | Everything the LoRa Hub decides: MeshCore packet parsing, the message store, the pages, the board state model, the small-screen text, the event log. `no_std`, no hardware code. |
 | `crates/hub-sim` | The LoRa Hub's Mac simulator. Serves the logic crate's pages and feeds it scripted fake packets. |
-| `fuzz` | The fuzz target for the packet parser, with the valid packets it starts from. |
+| `fuzz` | The fuzz targets for the packet parser and for the HTTP head and form parsers, with the valid inputs each one starts from. |
 | `firmware` | The LoRa Hub firmware, for the ThinkNode M2 or, with the cargo feature `board-heltec-v4`, the Heltec V4. Hardware code only; it calls the same logic crate. |
 | `crates/hub-meshcore-rs` | Reads MeshCore packets on the board with `meshcore`, the protocol crate of the Rust port meshcore-rs, into the hub's values. |
+| `crates/ohs-core` | The offline hotspot crates' shared part (working name `ohs`): the HTTP head and form parsers, the captive-portal rules, the DNS answer, the lease list, the hotspot password and the request exchange. `no_std`, no hardware code. See [crates/ohs-core/README.md](crates/ohs-core/README.md). |
+| `crates/ohs-std` | Serves an `ohs` app on the Mac over tokio. The LoRa Hub simulator runs on it. |
+| `crates/ohs-embassy` | Runs the hotspot on the ESP32-S3: the Wi-Fi network, DHCP, the captive DNS and the web tasks. Both firmwares in `firmware` use it. |
+| `crates/ohs-hello` | A one-page app for trying the hotspot crates on the Mac or a board (`hello-hotspot` in `firmware`). |
 
 ## Documents
 

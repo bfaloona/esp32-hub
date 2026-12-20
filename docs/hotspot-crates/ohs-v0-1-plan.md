@@ -312,15 +312,15 @@ Out (later versions):
 - Create: `crates/ohs-core/README.md`
 - Modify: `CHANGELOG.md`; `docs/lora-hub/lora-hub-tracker.md` (the backlog row of the hotspot crates); `docs/p4-hub/p4-hub-tracker.md` (the R3-1 (Wi-Fi hotspot) plan line names `ohs-core`); `docs/development.md:200` (names the moved code); `docs/lora-hub/two-board-hub/two-board-hub-architecture.md:73, 89, 136, 178` (lines 89, 136 and 178 name `tiny_http`)
 
-- [ ] **Step 1:** Write the README with these parts:
+- [x] **Step 1:** Write the README with these parts:
   - What the four crates are.
   - The `App` trait in five lines.
   - "Start a hotspot": the steps to serve one page, pointing at `firmware/src/bin/hello-hotspot.rs` for the board and `crates/ohs-std/examples/hello.rs` for the Mac. WPA2 is shown first, and open is "available".
   - How to run each check.
   - A "Release proof" table with the columns: check, command, result, date. It has one row per no-board check (`just ci` lines) and one board row per stack. The esp-hal row stays empty until Task 12, and the ESP-IDF row says "not in 0.1".
-- [ ] **Step 2:** Update the changelog (the crates, and the LoRa Hub password now on by default), the trackers and the two docs.
-- [ ] **Step 3:** Run the `copy-review` skill on the README, using its path register (`page`), and on the changed doc lines with theirs.
-- [ ] **Step 4: Commit** `docs: describe the ohs crates and their release proof`.
+- [x] **Step 2:** Update the changelog (the crates, and the LoRa Hub password now on by default), the trackers and the two docs.
+- [x] **Step 3:** Run the `copy-review` skill on the README, using its path register (`page`), and on the changed doc lines with theirs.
+- [x] **Step 4: Commit** `docs: describe the ohs crates and their release proof`.
 
 ### Task 12: Board run on the Heltec V4
 

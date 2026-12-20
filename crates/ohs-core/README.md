@@ -31,10 +31,10 @@ pub trait App {
 
 ### On a board
 
-[`firmware/src/bin/hello-hotspot.rs`](../../firmware/src/bin/hello-hotspot.rs) is a whole firmware with nothing but a hotspot and the `ohs-hello` page. The steps it takes:
+[`firmware/src/bin/hello-hotspot.rs`](../../firmware/src/bin/hello-hotspot.rs) is a whole firmware with nothing but a hotspot and the `ohs-hello` page. It is a binary of the LoRa Hub's firmware crate and takes its heap log from that crate (`hub_firmware::heap`). The steps it takes:
 
 1. Put the app in a `static` `SharedApp`, so the web tasks can share it.
-2. Make a password from 16 random bytes with `ohs_core::password::generate`.
+2. Make a password from 16 random bytes with `ohs_core::password::generate`. Read the bytes while a `TrngSource` runs ([lines 62-73](../../firmware/src/bin/hello-hotspot.rs#L62-L73)): before Wi-Fi is up, `Rng` alone does not give true random numbers.
 3. Build a `HotspotConfig` with the network's name, `Security::Wpa2(&password)` and `captive::DEFAULT_ADDRESS` (192.168.4.1).
 4. Call `ohs_embassy::start` with the spawner, the Wi-Fi peripheral, a random seed and the config. It opens the network, starts DHCP and the captive DNS, and returns the network stack.
 5. Spawn `WEB_TASKS` web tasks. Each one calls `ohs_embassy::serve(stack, &APP)`. An embassy task cannot be generic, so each firmware writes this small task for its own app.
@@ -90,7 +90,7 @@ Each release passes the checks that need no board, and runs on a board for each 
 |---|---|---|---|
 | Format | `just fmt` | Pass | 2026-12-19 |
 | Lints | `just lint` | Pass | 2026-12-19 |
-| Host tests | `just test` | Pass: 289 passed, 0 skipped | 2026-12-19 |
+| Host tests | `just test` | Pass: 296 passed, 0 skipped | 2026-12-19 |
 | Simulator build | `just sim-build` | Pass | 2026-12-19 |
 | Build without std | `just no-std` | Pass | 2026-12-19 |
 | P4 hub base | `just p4-base` | Pass: 199 passed | 2026-12-19 |

@@ -45,7 +45,7 @@ flowchart TB
     subgraph core["Core board"]
         lora["SX1262 LoRa radio<br/>BUILT: receive and send<br/>(send not yet run on a board)"]
         s3["ESP32-S3 processor<br/>(Elecrow ThinkNode M2)<br/>runs the firmware<br/>BUILT: runs on the M2"]
-        wifi["Wi-Fi hotspot<br/>BUILT: open network"]
+        wifi["Wi-Fi hotspot<br/>BUILT: WPA2 by default"]
         oled["1.3 inch OLED<br/>STUB"]:::stub
         batt["Battery reading<br/>STUB"]:::stub
     end
@@ -107,7 +107,7 @@ flowchart TB
     subgraph fw["firmware"]
         mainloop["main loop<br/>BUILT"]
         radio["bridge::run<br/>(companion frames)<br/>BUILT"]
-        web["web::serve<br/>BUILT"]
+        web["ohs_embassy::serve<br/>BUILT"]
         screen["draw_screen<br/>STUB"]:::stub
         battery["battery_percent<br/>STUB"]:::stub
         serial["serial port<br/>BUILT"]
@@ -146,7 +146,7 @@ flowchart TB
 | `Hub` | `crates/hub-logic/src/lib.rs` | The one type that holds all state. Also builds the small-screen text. |
 | `meshcore` | `crates/hub-logic/src/meshcore.rs` | Parses group text and advert packets from real MeshCore bytes. Holds the public channel key and the US radio settings. An encoder for the simulator is behind the `sim` feature. |
 | `heard` | `crates/hub-logic/src/heard.rs` | What the hub heard in one packet: a message, a node, another packet type, or a dropped packet. Both parsers build these values with the same cleanup of names and texts. |
-| `http` | `crates/hub-logic/src/http.rs` | Reads the head of an HTTP request (method, path, body length) for the firmware's web server. |
+| `http` | `crates/ohs-core/src/http.rs` (`ohs_core::http`, re-exported here) | Reads the head of an HTTP request (method, path, body length) for the firmware's web server. |
 | `store` | `crates/hub-logic/src/store.rs` | The last 50 public channel messages and up to 32 nodes heard. In memory: a restart clears it. |
 | `pages` | `crates/hub-logic/src/pages.rs` | The page router and the HTML for each page. Plain HTML, one stylesheet, no JavaScript. |
 | `board` | `crates/hub-logic/src/board.rs` | The board state model: parts, on or off, estimated current with a source, and the mode. |
