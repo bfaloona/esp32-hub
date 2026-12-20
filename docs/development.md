@@ -17,7 +17,7 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
 3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3 --toolchain-version 1.97.0.0 --name esp-1.97 --export-file ~/export-esp-1.97.sh`, the version CI uses. This installs the `esp-1.97` toolchain that `firmware/rust-toolchain.toml` names. Firmware built with version 1.100.0.0 did not start on the ThinkNode M2.
 4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
-5. Install [just](https://just.systems), the command runner for the tasks of this repo, [cargo-nextest](https://nexte.st), the test runner, and the dependency checkers [cargo-deny](https://embarkstudios.github.io/cargo-deny/) and [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit): `brew install just cargo-nextest cargo-deny cargo-audit`.
+5. Install [just](https://just.systems) (the command runner for the tasks of this repo), [cargo-nextest](https://nexte.st) (the test runner), and the dependency checkers [cargo-deny](https://embarkstudios.github.io/cargo-deny/) and [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit). One command installs all four: `brew install just cargo-nextest cargo-deny cargo-audit`.
 6. For the coverage report, run `brew install cargo-llvm-cov`.
 
 Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine, and without step 4 it skips the fuzz build. Without cargo-deny or cargo-audit from step 5, `just ci` skips `deny` or `audit`.
@@ -165,7 +165,7 @@ just ci
 
 `just ci` runs two supply-chain checks. Install both with `brew install cargo-deny cargo-audit`. Without them, a check prints SKIPPED, and on GitHub Actions a skipped check fails the run.
 
-- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules. It names the allowed licenses and the allowed crate sources (crates.io and the meshcore-rs repository). It fails on any unmaintained or unsound crate and on any vulnerability advisory in the dependency tree.
+- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules. It names the allowed licenses and the allowed crate sources (crates.io and the meshcore-rs repository). It fails on an unmaintained or unsound crate and on a vulnerability advisory in the dependency tree. The `ignore` list in `deny.toml` names the advisories it skips.
 - `just audit` runs cargo-audit on all six lock files (root, `firmware`, `fuzz`, `p4-hub/base`, `p4-hub/firmware`, `p4-hub/sim`). It fails on a known advisory, an unmaintained or unsound crate, and a yanked crate.
 
 Both checks need the network, for the RustSec advisory database. Offline, `just ci` fails at `deny`.
