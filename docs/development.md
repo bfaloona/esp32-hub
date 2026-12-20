@@ -17,10 +17,10 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
 3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3 --toolchain-version 1.97.0.0 --name esp-1.97 --export-file ~/export-esp-1.97.sh`, the version CI uses. This installs the `esp-1.97` toolchain that `firmware/rust-toolchain.toml` names. Firmware built with version 1.100.0.0 did not start on the ThinkNode M2.
 4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
-5. Install [just](https://just.systems), the command runner for the tasks of this repo, and [cargo-nextest](https://nexte.st), the test runner: `brew install just cargo-nextest`.
+5. Install [just](https://just.systems), the command runner for the tasks of this repo, [cargo-nextest](https://nexte.st), the test runner, and the dependency checkers [cargo-deny](https://embarkstudios.github.io/cargo-deny/) and [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit): `brew install just cargo-nextest cargo-deny cargo-audit`.
 6. For the coverage report, run `brew install cargo-llvm-cov`.
 
-Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine, and without step 4 it skips the fuzz build.
+Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine, and without step 4 it skips the fuzz build. Without cargo-deny or cargo-audit from step 5, `just ci` skips `deny` or `audit`.
 
 The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp-1.97.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp-1.97.sh` first. The firmware turns the teaching output (event lines and `/debug`) on only with `--features teaching`, for example `cargo run --release --features teaching`.
 
@@ -44,7 +44,7 @@ The `justfile` at the repo root holds the tasks. Run `just` to list them.
 |---|---|
 | `just sim` | Runs the simulator (`scripts/sim.sh`). Open http://localhost:8080/ in a browser. |
 | `just ci` | Runs all checks. A successful run ends with "All checks passed." |
-| `just fmt`, `just lint`, `just test`, `just sim-build`, `just no-std`, `just firmware`, `just fuzz-build` | Runs one check. See [The checks](#the-checks). |
+| `just fmt`, `just lint`, `just test`, `just sim-build`, `just no-std`, `just firmware`, `just fuzz-build`, `just deny`, `just audit` | Runs one check. See [The checks](#the-checks). |
 | `just test-summary` | Prints a Markdown summary of the last test run. |
 | `just coverage` | Runs the tests and shows which lines they reach. See [Tests](#tests). |
 | `just fuzz` | Fuzzes the packet parser for 60 seconds (`scripts/fuzz.sh`). |
@@ -88,6 +88,8 @@ These pages are for developers:
 5. `just no-std`: a build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
 6. `just firmware`: the firmware format check, lints and build.
 7. `just fuzz-build`: a build check of the fuzz target with nightly Rust. It fails when a change to `hub-logic` or a Dependabot update of the fuzz project breaks the target.
+8. `just deny`: the license, source and unmaintained-crate check (cargo-deny). See [Dependency checks](#dependency-checks).
+9. `just audit`: the check of every `Cargo.lock` against the RustSec advisory database (cargo-audit). See [Dependency checks](#dependency-checks).
 
 A task prints "SKIPPED" for a check that cannot run on your machine, for example the firmware build without the `esp` toolchain. On GitHub Actions a skipped check fails the run.
 
@@ -144,7 +146,7 @@ Rules for test data:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the stable, nightly and `esp` toolchains, `just` and cargo-nextest, and skips no check. A test that runs for 60 seconds fails (`.config/nextest.toml`), and the run stops after 30 minutes. A new push to a branch cancels the older run on that branch that is still going.
+`.github/workflows/ci.yml` runs `just ci` on each push to any branch. You can also start a run by hand from the Actions tab. The workflow installs the stable, nightly and `esp` toolchains, `just`, cargo-nextest, cargo-deny and cargo-audit, and skips no check. A test that runs for 60 seconds fails (`.config/nextest.toml`), and the run stops after 30 minutes. A new push to a branch cancels the older run on that branch that is still going.
 
 The page of a run shows a test summary: the counts for each test program, and each failed test with its output. Each test run writes `target/nextest/default/junit.xml`. `just test-summary` prints the summary from that file (`scripts/test-summary.py`), and the workflow adds it to the page of the run. When a check fails before the tests run, the summary says that there is no test report.
 
@@ -163,7 +165,7 @@ just ci
 
 `just ci` runs two supply-chain checks. Install both with `brew install cargo-deny cargo-audit`. Without them, a check prints SKIPPED, and on GitHub Actions a skipped check fails the run.
 
-- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules. It names the allowed licenses and the allowed crate sources (crates.io and the meshcore-rs repository). It fails on any unmaintained or unsound crate in the dependency tree.
+- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules. It names the allowed licenses and the allowed crate sources (crates.io and the meshcore-rs repository). It fails on any unmaintained or unsound crate and on any vulnerability advisory in the dependency tree.
 - `just audit` runs cargo-audit on all six lock files (root, `firmware`, `fuzz`, `p4-hub/base`, `p4-hub/firmware`, `p4-hub/sim`). It fails on a known advisory, an unmaintained or unsound crate, and a yanked crate.
 
 Both checks need the network, for the RustSec advisory database. Offline, `just ci` fails at `deny`.

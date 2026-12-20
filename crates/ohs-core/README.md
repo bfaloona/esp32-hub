@@ -67,7 +67,7 @@ Then open http://127.0.0.1:8091/ in a browser. The Mac has no hotspot, so there 
 
 ## Run the checks
 
-Run these from the repo root. They need [just](https://just.systems) and [cargo-nextest](https://nexte.st). A check that needs a tool this machine lacks prints SKIPPED and goes on.
+Run these from the repo root. They need [just](https://just.systems) and [cargo-nextest](https://nexte.st). `just ci` also runs `just deny` and `just audit`, which need cargo-deny and cargo-audit. A check that needs a tool this machine lacks prints SKIPPED and goes on.
 
 | Command | What it checks | Needs |
 |---|---|---|
