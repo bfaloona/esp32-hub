@@ -32,10 +32,13 @@ pub use web::serve;
 /// Two phones can load a page at the same time; a third waits for a free task.
 pub const WEB_TASKS: usize = 2;
 
-// The sockets here are the web tasks, DHCP and DNS. embassy-net's `dns` feature would add a fifth
+/// The sockets of this crate's own tasks: DHCP and DNS.
+const SERVICE_SOCKETS: usize = 2;
+
+// The sockets here are the web tasks, DHCP and DNS. embassy-net's `dns` feature would add one more
 // at start, and the board would panic ("adding a socket to a full SocketSet").
 const _: () = assert!(
-    WEB_TASKS + 2 <= SUBSTRATE_SOCKET_COUNT,
+    WEB_TASKS + SERVICE_SOCKETS <= SUBSTRATE_SOCKET_COUNT,
     "the web tasks, DHCP and DNS need more sockets than rustyfarian's stack has"
 );
 // The apps classify a request to any other address as another host and redirect it.
@@ -62,10 +65,10 @@ pub struct HotspotConfig<'a> {
 ///
 /// # Panics
 ///
-/// - The SSID is longer than 32 bytes.
-/// - A WPA2 password is shorter than 8 bytes.
+/// - The SSID is empty or longer than 32 bytes.
+/// - A WPA2 password is shorter than 8 or longer than 64 bytes.
 /// - The country does not allow channel 1.
-/// - Wi-Fi does not start.
+/// - Wi-Fi does not start, or the radio refuses the country.
 /// - It is called a second time: its network resources and tasks exist once.
 pub fn start(spawner: &Spawner, wifi: WIFI<'static>, config: &HotspotConfig) -> Stack<'static> {
     let ssid = config.ssid;
@@ -78,7 +81,7 @@ pub fn start(spawner: &Spawner, wifi: WIFI<'static>, config: &HotspotConfig) -> 
         Security::Open => (ApConfig::open(ssid), "open", None),
     };
     // 10 is the most stations esp-radio can hold with ESP-NOW's key slots reserved. `Low` is
-    // 8.5 dBm: at least the 5 dBm the radio used before, and rustyfarian's validated default.
+    // 8.5 dBm, the level rustyfarian validated for its station default.
     let SoftApHandle {
         controller,
         stack,

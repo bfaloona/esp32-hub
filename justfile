@@ -109,7 +109,7 @@ firmware:
         esac
         case "$tree" in
             *'embassy-net feature "dns"'*)
-                echo "FAILED: embassy-net's dns feature is on. It adds a socket that panics the board at start. Find the dependency that turns it on: cargo tree -e features -i embassy-net" >&2
+                echo "FAILED: embassy-net's dns feature is on. It adds a socket that panics the board at start. Find the dependency that turns it on, in firmware/: cargo tree -e features -i embassy-net --target xtensa-esp32s3-none-elf" >&2
                 exit 1 ;;
         esac
     else

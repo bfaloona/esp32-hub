@@ -19,7 +19,7 @@ const FLUSH_DEADLINE: Duration = Duration::from_secs(5);
 /// Answer one request per connection, then close it.
 ///
 /// Spawn exactly [`WEB_TASKS`](crate::WEB_TASKS) tasks that run this: the socket set has room
-/// for `WEB_TASKS + 2` (the other two are DHCP and DNS), and one more panics at start
+/// for these, DHCP and DNS, and one more panics at start
 /// ('adding a socket to a full SocketSet').
 pub async fn serve<A: App>(stack: Stack<'static>, app: &'static SharedApp<A>) -> ! {
     // `answer` copies a request out at once, so the receive ring can be small.
