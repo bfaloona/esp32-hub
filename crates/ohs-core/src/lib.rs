@@ -9,6 +9,7 @@ extern crate alloc;
 mod app;
 pub mod captive;
 pub mod dns;
+pub mod exchange;
 pub mod flash;
 pub mod form;
 pub mod html;

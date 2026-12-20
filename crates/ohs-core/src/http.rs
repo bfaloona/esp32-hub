@@ -87,17 +87,22 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// Read the request head from the start of `bytes`.
+/// Read the request head from the start of `bytes`, with a head of at most [`MAX_HEAD_BYTES`].
 pub fn parse_head(bytes: &[u8]) -> Result<Head<'_>, HeadError> {
+    parse_head_within(bytes, MAX_HEAD_BYTES)
+}
+
+/// Read the request head from the start of `bytes`, with a head of at most `max_head` bytes.
+pub fn parse_head_within(bytes: &[u8], max_head: usize) -> Result<Head<'_>, HeadError> {
     let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return Err(if bytes.len() >= MAX_HEAD_BYTES {
+        return Err(if bytes.len() >= max_head {
             HeadError::TooLarge
         } else {
             HeadError::Incomplete
         });
     };
-    // The head counts with its blank line, so head and body fit MAX_HEAD_BYTES + MAX_BODY_BYTES.
-    if end + 4 > MAX_HEAD_BYTES {
+    // The head counts with its blank line, so head and body fit max_head + MAX_BODY_BYTES.
+    if end + 4 > max_head {
         return Err(HeadError::TooLarge);
     }
     let head = core::str::from_utf8(&bytes[..end]).map_err(|_| HeadError::Bad)?;

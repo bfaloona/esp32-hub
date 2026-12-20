@@ -1838,6 +1838,7 @@ version = "0.1.0"
 dependencies = [
  "edge-captive",
  "edge-dhcp",
+ "embedded-io-async 0.7.0",
  "heapless 0.9.4",
 ]
 

@@ -28,7 +28,7 @@ Task 0 commits this plan on `main` and makes the worktree `W` on the branch `hot
 - [x] Task 3: Captive-portal rules, the HTML escape and the `App` trait
 - [x] Task 4: Password and flash record
 - [x] Task 5: DNS answer and lease list
-- [ ] Task 6: The request exchange over `embedded-io-async`
+- [x] Task 6: The request exchange over `embedded-io-async`
 - [ ] Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
 - [ ] Task 8: hub-sim on `ohs-std`
 - [ ] Task 9: `ohs-embassy`, the esp-hal runtime, and the LoRa Hub on it
@@ -185,7 +185,7 @@ Out (later versions):
   - `pub async fn write_status<S: embedded_io_async::Write>(socket: &mut S, status: u16) -> Result<(), S::Error>`.
 - Consumes: `http::parse_head`, `http::response_head` (Task 2).
 
-- [ ] **Step 1: Write the failing tests** with a test socket of the module's own: it reads from a list of byte chunks, one chunk per `read`, and it records writes. Run each test with `embassy_futures::block_on`, and pass `MAX_HEAD_BYTES` and a buffer of `BUFFER_BYTES` unless the test says otherwise. Tests:
+- [x] **Step 1: Write the failing tests** with a test socket of the module's own: it reads from a list of byte chunks, one chunk per `read`, and it records writes. Run each test with `embassy_futures::block_on`, and pass `MAX_HEAD_BYTES` and a buffer of `BUFFER_BYTES` unless the test says otherwise. Tests:
   - `a_head_split_over_three_reads_is_read_whole`: `GET /messages HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n` in 3 chunks gives path `/messages` and host `192.168.4.1`.
   - `a_post_body_in_two_chunks_is_read_whole`: `Content-Length: 11`, body `name=a&x=bc`.
   - `a_body_cut_short_is_closed`.
@@ -195,11 +195,11 @@ Out (later versions):
   - `a_buffer_that_fills_gets_413`: a 64-byte buffer and a 100-byte head.
   - `a_long_head_within_the_set_limit_parses`: a 3000-byte head, `max_head` 8192, a buffer of `8192 + MAX_BODY_BYTES`.
   - `write_response_writes_head_then_body`: status line `HTTP/1.1 200`, `Content-Length` equal to the body length.
-- [ ] **Step 2: Run** `just test -p ohs-core exchange`. Expected: FAIL to compile.
-- [ ] **Step 3:** Implement `parse_head_within` and the three functions.
-- [ ] **Step 4:** Add the fuzz target `http_head`. It feeds the input to `parse_head`. When a head parses, it takes the body with `input.get(head.body_start..head.body_start + head.body_len)`, reads it with `from_utf8(..).unwrap_or("")`, and passes it to `form::field(body, "text")`. A plain slice could panic in the target itself.
-- [ ] **Step 5: Run** `just test -p ohs-core`, `just fuzz-build` and `just fuzz 60 http_head`. Expected: PASS; the fuzz run ends with no crash.
-- [ ] **Step 6: Commit** `feat(ohs-core): add the request exchange and an HTTP head fuzz target`.
+- [x] **Step 2: Run** `just test -p ohs-core exchange`. Expected: FAIL to compile.
+- [x] **Step 3:** Implement `parse_head_within` and the three functions.
+- [x] **Step 4:** Add the fuzz target `http_head`. It feeds the input to `parse_head`. When a head parses, it takes the body with `input.get(head.body_start..head.body_start + head.body_len)`, reads it with `from_utf8(..).unwrap_or("")`, and passes it to `form::field(body, "text")`. A plain slice could panic in the target itself.
+- [x] **Step 5: Run** `just test -p ohs-core`, `just fuzz-build` and `just fuzz 60 http_head`. Expected: PASS; the fuzz run ends with no crash.
+- [x] **Step 6: Commit** `feat(ohs-core): add the request exchange and an HTTP head fuzz target`.
 
 ### Task 7: `ohs-std` (the Mac runtime) and `ohs-hello` (the hello app)
 

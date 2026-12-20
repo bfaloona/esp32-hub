@@ -1,6 +1,6 @@
 [package]
 name = "hub-fuzz"
-description = "Fuzz targets for the code that reads untrusted radio bytes."
+description = "Fuzz targets for the code that reads untrusted radio and network bytes."
 edition = "2024"
 version = "0.0.0"
 publish = false
@@ -15,10 +15,18 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 hub-logic = { path = "../crates/hub-logic", features = ["sim"] }
+ohs-core = { path = "../crates/ohs-core" }
 
 [[bin]]
 name = "packet"
 path = "fuzz_targets/packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_head"
+path = "fuzz_targets/http_head.rs"
 test = false
 doc = false
 bench = false

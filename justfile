@@ -100,7 +100,7 @@ firmware:
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 
-# Build the fuzz target, so a hub-logic change or a Dependabot update cannot break it unseen
+# Build the fuzz targets, so a hub-logic or ohs-core change or a Dependabot update cannot break it unseen
 fuzz-build:
     #!/bin/sh
     set -eu
@@ -118,9 +118,9 @@ fuzz-build:
 sim *args:
     @scripts/sim.sh {{ args }}
 
-# Fuzz the packet parser for a number of seconds
-fuzz seconds="60":
-    @scripts/fuzz.sh {{ seconds }}
+# Fuzz a target for a number of seconds: packet (default) or http_head
+fuzz seconds="60" target="packet":
+    @scripts/fuzz.sh {{ seconds }} {{ target }}
 
 # Tag the commit on main and create the GitHub release; --check does the checks only
 release *args:
