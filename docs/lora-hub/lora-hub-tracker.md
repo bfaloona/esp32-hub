@@ -80,6 +80,9 @@ None of these crates was checked against esp-hal 1.2.2.
 | LF-9 Q1 (what turns the hotspot password on) | | Delegated to Claude by the owner on 2026-12-17 ("You choose answers"): the build feature `hotspot-password`. A build without it has an open hotspot. Owner, 2026-12-19, PD-8 (hotspot password, two-board hub roadmap): "secure WPA2 is the default", so `hotspot-password` is a default feature; an open build needs `--no-default-features`. |
 | LF-9 Q2 (a lost hotspot password) | | Delegated to Claude: the screen and the serial log show it at every start. Erasing its sector makes a new one: `espflash erase-region --chip esp32s3 --port PORT 0x3FF000 0x1000` (the kept messages stay). No reset button. |
 | LF-9 Q3 (a board with no working screen) | | Delegated to Claude: the serial log shows the password; the build still works. |
+| RM-Q1 (the LoRa Hub and the ohs crates) | Is the LoRa Hub firmware the crates' sample app? | Owner, 2026-12-21: no. The LoRa Hub firmware is a project that uses the ohs crates as a dependency. `hello-hotspot` is the crates' example app. |
+| RM-Q2 (mesh shape) | Prove posting on today's companion, or reshape the mesh side first? | Owner, 2026-12-21: posting first. Later, the mesh side becomes an ohs add-on crate (roadmap step 4 in [`../projects.md`](../projects.md)). |
+| RM-Q4 (proofs before the restructure) | Run the LF-7 (post from a phone) proof and the open Heltec V4 checks before the rustyfarian restructure? | Owner, 2026-12-21: yes, first. |
 
 ## Rules across the repositories
 

@@ -12,7 +12,7 @@ Any ESP32 firmware starts an offline Wi-Fi hotspot that serves its own pages to 
 - **A host-tested core.** A pure `no_std` crate holds the page router, the forms, the posting rules, the message log and the hotspot settings. Host tests cover it, and fuzz tests cover the HTTP parser and the form parser.
 - **One crate per runtime.** An esp-hal crate, an ESP-IDF crate, and a std crate for the Mac. The std crate runs the same pages on a Mac, for tests and for a look at the pages on a phone without a board.
 - **As much auth as the boards give, with no large work.** An open hotspot is an option. WPA2 with a password made by the board is the default. WPA3 comes when esp-radio supports it. Steps that need no cryptography are welcome, such as a password shown on the screen or a hotspot that starts on a button press.
-- **Control at the device.** The person at the board opens uploads or changes settings at its screen or button, for a short time. No admin password crosses the network.
+- **Control at the device.** The person at the board opens uploads or changes settings at its screen or button, for a short time. No admin password crosses the network. A later goal: admin from a phone over a Bluetooth LE link, paired at the device (owner, 2026-12-21).
 - **Fits a small heap.** A test holds the core to the heap of the smallest reference board.
 - **Driven by two real firmwares.** The LoRa Hub (esp-hal, Heltec V4 and ThinkNode M2) and the P4 hub (ESP-IDF, CrowPanel P4) are the reference applications. A new feature comes when one of them needs it.
 
@@ -25,10 +25,10 @@ Any ESP32 firmware starts an offline Wi-Fi hotspot that serves its own pages to 
 
 - **Guest privacy from other guests, at first.** Over WPA2 with one shared password, a joined guest can likely read other phones' traffic. WPA3 or per-guest keys may change this later.
 - **Accounts, roles and admin logins over the network.**
-- **Internet, cloud or app-store features.** The hotspot works with no internet.
+- **Cloud or app-store features.** The hotspot works with no internet. A later phase may fetch content when a network appears, such as a list of pages to keep for offline use (owner, 2026-12-21).
 - **A mesh client.** MeshCore stays in its own crates; the ohs crates only show and post messages that a firmware hands them.
 - **A general-purpose HTTP library.** The HTTP code serves the firmware's own pages and forms.
-- **BLE.**
+- **BLE for guests.** Guests join over Wi-Fi only. The later admin link is the one BLE use.
 
 ## Success signals
 
@@ -52,5 +52,6 @@ None at present.
 
 ## Vision history
 
+- 2026-12-21: Owner set the roadmap order (see `docs/projects.md`, "Roadmap"), allowed a later phase that fetches content when a network appears, and named admin over Bluetooth LE as a later goal.
 - 2026-12-19: Owner answered the five open questions in an interview: own name, keep edge-net, esp-hal first, add-ons are hardware first and page bundles later, no Wokwi tier.
 - 2026-12-19: First draft, from the owner's answers to the Fable review questions (library first, copy the rustyfarian layering, uploads opened at the device, crates start inside esp32-hub, release proof, dual license MIT OR Apache-2.0, auth as strong as feasible without large work, guest privacy out of scope at first).

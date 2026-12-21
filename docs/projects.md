@@ -30,7 +30,15 @@ These decisions replace the 2026-12-15 rule that no other repo is created now.
 
 ## Under all three (owner, 2026-12-19)
 
-A set of Rust crates for embedded firmware that give an offline Wi-Fi hotspot with auth and sharing. The owner says it lies under every plan in this repo. Decided: the P4 hub's R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on it. Open: when the crates get a repo of their own. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). Vision: [`hotspot-crates/VISION.md`](hotspot-crates/VISION.md). First version, ohs 0.1: [`hotspot-crates/ohs-v0-1-plan.md`](hotspot-crates/ohs-v0-1-plan.md).
+A set of Rust crates for embedded firmware that give an offline Wi-Fi hotspot with auth and sharing. The owner says it lies under every plan in this repo. Decided: the P4 hub's R3-1 (Wi-Fi hotspot) and R3-1a (the admin) are built on it. Decided (owner, 2026-12-21): `hello-hotspot` is the crates' example app, and the LoRa Hub firmware is a project of its own that takes the crates as a dependency. Open: when the crates get a repo of their own. Sketch: `local/offline-hotspot-auth/offline-hotspot-auth-sketch.md` (git-ignored). Vision: [`hotspot-crates/VISION.md`](hotspot-crates/VISION.md). First version, ohs 0.1: [`hotspot-crates/ohs-v0-1-plan.md`](hotspot-crates/ohs-v0-1-plan.md).
+
+### Roadmap (owner, 2026-12-21, no dates)
+
+1. **Proofs on today's code.** The LF-7 (post from a phone) board proof on the Heltec V4, over the companion that already runs in the LoRa Hub firmware, and the owner's open Heltec V4 checks. These give a baseline before the code moves. Deferred (owner, 2026-12-21): this step needs the board and the owner at it, so step 2 starts first.
+2. **The rustyfarian layout.** Shape the ohs crates to the rustyfarian family's layout: a `no_std` core, one crate per runtime, example firmwares in an examples folder, the VISION page, the bench and its test levels.
+3. **The hub library and `hello-hotspot`.** Wi-Fi, captive portal, web pages, content libraries that need no firmware (a survival reference bundle, user uploads), who's connected, and admin basics at the device.
+4. **Mesh as an add-on crate.** The LoRa Hub's mesh side becomes an ohs add-on crate.
+5. **Later phase.** Messages without the mesh, a wiki or posts, apps, storage, fetching content when a network appears, and admin over Bluetooth LE.
 
 ## Priorities and where work goes
 
