@@ -82,7 +82,7 @@ None of these crates was checked against esp-hal 1.2.2.
 | LF-9 Q3 (a board with no working screen) | | Delegated to Claude: the serial log shows the password; the build still works. |
 | RM-Q1 (the LoRa Hub and the ohs crates) | Is the LoRa Hub firmware the crates' sample app? | Owner, 2026-12-21: no. The LoRa Hub firmware is a project that uses the ohs crates as a dependency. `hello-hotspot` is the crates' example app. |
 | RM-Q2 (mesh shape) | Prove posting on today's companion, or reshape the mesh side first? | Owner, 2026-12-21: posting first. Later, the mesh side becomes an ohs add-on crate (roadmap step 4 in [`../projects.md`](../projects.md)). |
-| RM-Q4 (proofs before the restructure) | Run the LF-7 (post from a phone) proof and the open Heltec V4 checks before the rustyfarian restructure? | Owner, 2026-12-21: yes, first. |
+| RM-Q4 (proofs before the restructure) | Run the LF-7 (post from a phone) proof and the open Heltec V4 checks before the rustyfarian restructure? | Owner, 2026-12-21: yes, first. Later the same day the owner deferred them, because they need the board; the rustyfarian layout (roadmap step 2) starts first. |
 
 ## Rules across the repositories
 
