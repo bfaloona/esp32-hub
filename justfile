@@ -73,15 +73,18 @@ p4-base:
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 
+# espup writes a file that puts the Xtensa compiler on PATH. The xtensa-toolchain action names
+# that file in ESPUP_EXPORT_FILE. A local install of version 1.97.0.0 under the name esp-1.97
+# (see firmware/rust-toolchain.toml) writes ~/export-esp-1.97.sh.
+esp_exports := env("ESPUP_EXPORT_FILE", home_directory() / "export-esp-1.97.sh")
+
 # Format-check, lint and build the example firmware and ohs-esp-hal for the ESP32-S3; the one check of ohs-esp-hal's lints and format
 build-all-examples:
     #!/bin/sh
     set -eu
     printf '\n== %s\n' "Example firmware build for the ESP32-S3"
-    # The same toolchain file the firmware recipe uses.
-    esp_exports="${ESPUP_EXPORT_FILE:-$HOME/export-esp-1.97.sh}"
-    if rustup toolchain list | grep -q '^esp' && [ -f "$esp_exports" ]; then
-        . "$esp_exports"
+    if rustup toolchain list | grep -q '^esp' && [ -f "{{ esp_exports }}" ]; then
+        . "{{ esp_exports }}"
         # The example is its own project: its folder picks the esp toolchain and the Xtensa target.
         cd examples/hello-hotspot
         # `cargo fmt` here checks only the example, so ohs-esp-hal needs its own line.
@@ -101,12 +104,8 @@ firmware:
     #!/bin/sh
     set -eu
     printf '\n== %s\n' "Firmware build for the ESP32-S3"
-    # espup writes a file that puts the Xtensa compiler on PATH. The xtensa-toolchain action names
-    # that file in ESPUP_EXPORT_FILE. A local install of version 1.97.0.0 under the name esp-1.97
-    # (see firmware/rust-toolchain.toml) writes ~/export-esp-1.97.sh.
-    esp_exports="${ESPUP_EXPORT_FILE:-$HOME/export-esp-1.97.sh}"
-    if rustup toolchain list | grep -q '^esp' && [ -f "$esp_exports" ]; then
-        . "$esp_exports"
+    if rustup toolchain list | grep -q '^esp' && [ -f "{{ esp_exports }}" ]; then
+        . "{{ esp_exports }}"
         # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
         cd firmware
         cargo fmt --check
@@ -213,27 +212,29 @@ bench-list:
 bench-detect:
     {{ bench_tool }} detect
 
+# Print the project folder of a bench example
+_bench-dir example:
+    #!/bin/sh
+    case "{{ example }}" in
+        hello-hotspot) echo examples/hello-hotspot ;;
+        hub-firmware) echo firmware ;;
+        *) echo "unknown bench example: {{ example }} (hello-hotspot or hub-firmware)" >&2; exit 2 ;;
+    esac
+
 # Build the release image of a bench example: hello-hotspot or hub-firmware (for the bench tool)
 bench-build example:
     #!/bin/sh
     set -eu
-    case "{{ example }}" in
-        hello-hotspot) dir=examples/hello-hotspot features= ;;
-        hub-firmware) dir=firmware features=teaching,board-heltec-v4 ;;
-        *) echo "unknown bench example: {{ example }} (hello-hotspot or hub-firmware)" >&2; exit 2 ;;
-    esac
-    # The same toolchain file the firmware recipe uses.
-    . "${ESPUP_EXPORT_FILE:-$HOME/export-esp-1.97.sh}"
+    dir=$("{{ just_executable() }}" --justfile "{{ justfile() }}" _bench-dir "{{ example }}")
+    features=
+    [ "{{ example }}" != hub-firmware ] || features=teaching,board-heltec-v4
+    . "{{ esp_exports }}"
     cargo +esp-1.97 build --release --locked --manifest-path "$dir/Cargo.toml" --config "$dir/.cargo/config.toml" --bin {{ example }} --features "$features"
 
 # Flash a built bench example to a port, without a monitor (for the bench tool)
 bench-flash example port:
     #!/bin/sh
     set -eu
-    case "{{ example }}" in
-        hello-hotspot) dir=examples/hello-hotspot ;;
-        hub-firmware) dir=firmware ;;
-        *) echo "unknown bench example: {{ example }} (hello-hotspot or hub-firmware)" >&2; exit 2 ;;
-    esac
+    dir=$("{{ just_executable() }}" --justfile "{{ justfile() }}" _bench-dir "{{ example }}")
     # The LoRa Hub's partition table for both, so the saved data on the bench board stays reachable.
     espflash flash --chip esp32s3 --port {{ port }} --partition-table firmware/partitions.csv "$dir/target/xtensa-esp32s3-none-elf/release/{{ example }}"
