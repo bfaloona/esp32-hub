@@ -210,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_what_the_hub_does_not_answer() {
+    fn refuses_what_the_board_does_not_answer() {
         assert_eq!(
             parse_head(b"PUT / HTTP/1.1\r\n\r\n"),
             Err(HeadError::Method)

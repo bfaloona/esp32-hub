@@ -1,6 +1,6 @@
 //! Each phone's address on the hotspot and its Wi-Fi address, from the DHCP server's
-//! acknowledgements. The rate limit keys a phone by its Wi-Fi address, which a new address
-//! does not change.
+//! acknowledgements. An app that limits posts can key a phone by its Wi-Fi address, which a
+//! new address does not change.
 
 use core::net::Ipv4Addr;
 
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn a_full_list_drops_the_first_entry_for_a_new_phone() {
         let mut leases = Leases::<16>::new();
-        // From .2: .1 is the hub's own address.
+        // From .2: .1 is the hotspot's own address.
         for n in 2..=18 {
             leases.record(ip(n), mac(n));
         }

@@ -12,10 +12,10 @@ pub struct Request<'a> {
     pub path: &'a str,
     /// The form body of a POST (`name=value&name=value`). Empty for a GET.
     pub body: &'a str,
-    /// The `Host` header. `None` when the request has none, and in the simulator, which
+    /// The `Host` header. `None` when the request has none, and in a Mac runtime that
     /// serves every host name.
     pub host: Option<&'a str>,
-    /// Who sent the request, for the rate limit on posts.
+    /// Who sent the request, for an app that limits posts.
     pub phone: PhoneKey,
 }
 

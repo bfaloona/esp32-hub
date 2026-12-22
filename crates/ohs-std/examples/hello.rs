@@ -8,8 +8,7 @@ use ohs_std::{ServeConfig, serve};
 use tokio::net::TcpListener;
 
 /// A browser on the Mac sends `Host: 127.0.0.1:8091`, which the captive rules treat as another
-/// host and redirect to the hotspot's address. The Mac has no hotspot, so the host is dropped,
-/// as the simulator does.
+/// host and redirect to the hotspot's address. The Mac has no hotspot, so the host is dropped.
 struct AnyHost(Hello);
 
 impl App for AnyHost {

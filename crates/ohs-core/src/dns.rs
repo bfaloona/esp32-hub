@@ -1,14 +1,14 @@
-//! The captive-portal DNS answer: every name a phone looks up resolves to the hub, so the
-//! phone's check for a captive network reaches the hub's web server, which redirects it to the
+//! The captive-portal DNS answer: every name a phone looks up resolves to the hotspot, so the
+//! phone's check for a captive network reaches the hotspot's web server, which redirects it to the
 //! start page.
 //!
-//! `edge_captive::reply` builds each answer: an A question gets the hub's address, any other
+//! `edge_captive::reply` builds each answer: an A question gets the hotspot's address, any other
 //! type gets no records, and a packet that is not DNS gets no answer.
 
 use core::net::Ipv4Addr;
 use core::time::Duration;
 
-/// A short time to live: a phone that leaves the hotspot should not keep the hub's address
+/// A short time to live: a phone that leaves the hotspot should not keep the hotspot's address
 /// for real names for long.
 pub const TTL: Duration = Duration::from_secs(30);
 /// A plain DNS message over UDP is at most 512 bytes (RFC 1035 § 4.2.1).
@@ -31,7 +31,7 @@ mod tests {
     use super::*;
     use alloc::vec::Vec;
 
-    const HUB: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
+    const ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 
     /// A query for `connectivitycheck.gstatic.com`, with the given type.
     fn query(qtype: u16) -> Vec<u8> {
@@ -51,9 +51,9 @@ mod tests {
     }
 
     #[test]
-    fn an_a_question_gets_the_hub_address() {
+    fn an_a_question_gets_the_hotspot_address() {
         let mut out = [0u8; MESSAGE_BYTES];
-        let len = answer(&query(1), HUB, &mut out).expect("an answer");
+        let len = answer(&query(1), ADDRESS, &mut out).expect("an answer");
         assert_eq!(out[..2], [0x12, 0x34]);
         assert_eq!(out[len - 4..len], [192, 168, 4, 1]);
         // The TTL is the four bytes before the data length (2) and the address (4).
@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn an_aaaa_question_gets_no_records() {
         let mut out = [0u8; MESSAGE_BYTES];
-        let len = answer(&query(28), HUB, &mut out).expect("an answer");
+        let len = answer(&query(28), ADDRESS, &mut out).expect("an answer");
         assert_eq!(out[6..8], [0, 0], "no answer records");
         assert_eq!(len, query(28).len());
     }
@@ -72,22 +72,22 @@ mod tests {
     fn a_response_gets_no_answer() {
         let mut q = query(1);
         q[2] |= 0x80; // QR set: this packet is a response
-        assert_eq!(answer(&q, HUB, &mut [0u8; MESSAGE_BYTES]), None);
+        assert_eq!(answer(&q, ADDRESS, &mut [0u8; MESSAGE_BYTES]), None);
     }
 
     #[test]
     fn a_packet_too_short_or_cut_gets_no_answer() {
         let mut out = [0u8; MESSAGE_BYTES];
-        assert_eq!(answer(&[], HUB, &mut out), None);
-        assert_eq!(answer(&[0; 3], HUB, &mut out), None);
+        assert_eq!(answer(&[], ADDRESS, &mut out), None);
+        assert_eq!(answer(&[0; 3], ADDRESS, &mut out), None);
         let q = query(1);
-        assert_eq!(answer(&q[..20], HUB, &mut out), None);
+        assert_eq!(answer(&q[..20], ADDRESS, &mut out), None);
     }
 
     #[test]
     fn a_twelve_byte_packet_with_qr_clear_still_gets_a_reply() {
         // As the firmware does today: only the QR bit and `reply` decide.
         let mut out = [0u8; MESSAGE_BYTES];
-        assert!(answer(&[0; 12], HUB, &mut out).is_some());
+        assert!(answer(&[0; 12], ADDRESS, &mut out).is_some());
     }
 }

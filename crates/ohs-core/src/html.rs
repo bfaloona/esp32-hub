@@ -16,7 +16,8 @@ fn escaped(c: char) -> Option<&'static str> {
     }
 }
 
-/// Escape text for use in HTML. Everything that arrives over the mesh goes through here.
+/// Escape text for use in HTML. Text from a phone or any other source needs this before it goes
+/// in a page.
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(escaped_len(text));
     escape_into(&mut out, text);
@@ -69,7 +70,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn escape_makes_mesh_text_safe_for_html() {
+    fn escape_makes_text_from_any_source_safe_for_html() {
         assert_eq!(
             escape("5 > 3 & <b>\"it's\"</b>"),
             "5 &gt; 3 &amp; &lt;b&gt;&quot;it&#39;s&quot;&lt;/b&gt;"

@@ -4,8 +4,9 @@ pub const SECTOR_BYTES: u32 = 4096;
 /// Writes start on a word and cover whole words: esp-storage's `WRITE_SIZE` on the ESP32-S3.
 pub const WRITE_BYTES: u32 = 4;
 
-/// Flash as the log sees it. Offsets count from the log's first byte. A write can only
-/// clear bits and covers whole [`WRITE_BYTES`] words; an erase sets a whole sector to 0xFF.
+/// Flash as a record keeper sees it. Offsets count from the first byte of the keeper's
+/// region. A write can only clear bits and covers whole [`WRITE_BYTES`] words; an erase sets a
+/// whole sector to 0xFF.
 pub trait Flash {
     type Error: core::fmt::Debug;
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error>;

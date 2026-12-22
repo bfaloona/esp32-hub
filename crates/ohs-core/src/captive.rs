@@ -14,9 +14,9 @@ pub const DEFAULT_ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 pub const DEFAULT_START_PAGE: &str = "http://192.168.4.1/";
 
 /// The paths phones fetch to check for a captive network. On the board, DNS sends every name
-/// to the hub, so these requests arrive here. Android treats any status from 200 to 399 except
-/// 204 as a captive network (AOSP NetworkStack, `CaptivePortalProbeResult.isPortalCode`). The
-/// Apple and Windows paths are in the list, but their reaction to the redirect is not tested.
+/// to the hotspot, so these requests arrive here. Android treats any status from 200 to 399
+/// except 204 as a captive network (AOSP NetworkStack, `CaptivePortalProbeResult.isPortalCode`).
+/// The Apple and Windows paths are in the list, but their reaction to the redirect is not tested.
 pub const PROBE_PATHS: [&str; 7] = [
     // Apple
     "/hotspot-detect.html",

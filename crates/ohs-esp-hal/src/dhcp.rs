@@ -14,8 +14,8 @@ use ohs_core::leases::{Leases, ack_lease};
 const MAX_LEASES: usize = 16;
 
 /// Each phone's address on the hotspot and its Wi-Fi address, from the DHCP server's
-/// acknowledgements. The rate limit keys a phone by its Wi-Fi address, which a new address
-/// does not change.
+/// acknowledgements. An app that limits posts can key a phone by its Wi-Fi address, which a
+/// new address does not change.
 pub(crate) static LEASES: Mutex<CriticalSectionRawMutex, RefCell<Leases<MAX_LEASES>>> =
     Mutex::new(RefCell::new(Leases::new()));
 
@@ -28,7 +28,7 @@ pub(crate) async fn run(stack: Stack<'static>, address: Ipv4Addr) {
 
     let mut buf = [0u8; 1500];
     let mut gateway = [Ipv4Addr::UNSPECIFIED];
-    // The hub is the phones' DNS server: its answers send their captive-network checks to
+    // The board is the phones' DNS server: its answers send their captive-network checks to
     // the web server. Option 114 (RFC 8910) is left out: it must name an HTTPS API (RFC 8908).
     let mut options = ServerOptions::new(address, Some(&mut gateway));
     let dns = [address];

@@ -1,16 +1,13 @@
-//! The hotspot password of LF-9 (hotspot password): made from hardware random bytes at the
-//! first start, kept in one flash sector, and shown on the board's screen and serial log.
-//! It never goes into `Hub`, so no page and no event line can show it.
+//! The hotspot password: made from hardware random bytes at the first start, kept in one flash
+//! sector, and shown wherever the firmware chooses. Nothing here hands it to the
+//! [`App`](crate::App) that writes the pages, and `Debug` hides it.
 
-use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
 use core::fmt;
 
 use crate::flash::{Flash, WRITE_BYTES, crc32};
 
 /// The symbols of a password: lowercase letters and digits without c, i, l, o, 0 and 1,
-/// which look alike on the screen's 6x10 font or on a phone keyboard.
+/// which look alike in a small font or on a phone keyboard.
 const ALPHABET: &[u8; 30] = b"abdefghjkmnpqrstuvwxyz23456789";
 /// 13 symbols of 30 hold 63.8 bits.
 const LENGTH: usize = 13;
@@ -135,20 +132,12 @@ fn decode(record: &[u8; RECORD_BYTES]) -> Option<HotspotPassword> {
     valid.then_some(HotspotPassword(symbols))
 }
 
-/// The screen with the password on its first line, in place of the mode line. A screen that
-/// is off (no lines) stays off.
-pub fn screen_with_password(mut lines: Vec<String>, password: &HotspotPassword) -> Vec<String> {
-    if let Some(first) = lines.first_mut() {
-        *first = format!("Pass {}", password.reveal());
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::flash::SECTOR_BYTES;
     use alloc::vec;
+    use alloc::vec::Vec;
 
     /// One sector of flash in RAM with NOR rules: a write only clears bits.
     struct RamSector {
@@ -290,21 +279,5 @@ mod tests {
         assert_eq!(password.reveal(), first().reveal());
         assert!(matches!(origin, Origin::ThisStartOnly(_)));
         assert_eq!(flash.writes, 0);
-    }
-
-    #[test]
-    fn the_password_line_fits_the_screen() {
-        let lines: Vec<String> = ["Hub core mode", "Msgs 0 new 0", "Nodes 0", "Batt --"]
-            .map(String::from)
-            .into();
-        let shown = screen_with_password(lines, &first());
-        assert_eq!(shown[0], alloc::format!("Pass {}", first().reveal()));
-        assert_eq!(&shown[1..], ["Msgs 0 new 0", "Nodes 0", "Batt --"]);
-        assert!(shown.iter().all(|line| line.chars().count() <= 21));
-    }
-
-    #[test]
-    fn an_empty_screen_stays_empty() {
-        assert!(screen_with_password(Vec::new(), &first()).is_empty());
     }
 }

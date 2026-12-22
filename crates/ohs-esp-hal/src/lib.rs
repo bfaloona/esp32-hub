@@ -105,7 +105,7 @@ pub fn start(spawner: &Spawner, wifi: WIFI<'static>, config: &HotspotConfig) -> 
     }
     info!("[web   ] hotspot \"{ssid}\" {security}; pages at http://{AP_IP}/");
     if let Some(password) = password {
-        // The one place the password is written out, besides the screen.
+        // The one place this crate writes the password out.
         info!("[web   ] hotspot password: {}", password.reveal());
     }
 

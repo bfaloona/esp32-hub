@@ -70,8 +70,8 @@ async fn answer<A: App>(
                 .map_err(ExchangeError::Io);
         }
     };
-    // The rate limit's key for this phone: its Wi-Fi address, or its address on the hotspot
-    // when it has no lease (a phone set to a fixed address).
+    // This phone's key, for an app that limits posts: its Wi-Fi address, or its address on the
+    // hotspot when it has no lease (a phone set to a fixed address).
     let phone = match socket.remote_endpoint().map(|end| end.addr) {
         Some(IpAddress::Ipv4(addr)) => LEASES.lock(|leases| leases.borrow().phone_key(addr)),
         _ => PhoneKey::Ip([0, 0, 0, 0]),
