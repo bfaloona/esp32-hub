@@ -226,7 +226,7 @@ audit:
 sim *args:
     @scripts/sim.sh {{ args }}
 
-# Fuzz a target for a number of seconds: packet (default) or http_head
+# Fuzz a target for a number of seconds: packet (default), http_head or dns_question
 fuzz seconds="60" target="packet":
     @scripts/fuzz.sh {{ seconds }} {{ target }}
 
