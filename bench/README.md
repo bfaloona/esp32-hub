@@ -20,7 +20,7 @@ just bench s3-heltec-v4 --attended --port PORT        # the join, the join page 
 
 Run the attended half yourself in a terminal: its questions read your keyboard. A full pass needs both halves. The board ends on `hub-firmware`.
 
-`hello-hotspot` makes a new password at each flash. A phone that saved `ohs-hello` before can keep sending the old password and not ask for the new one, so forget the network on the phone before the attended half.
+`hello-hotspot` makes a new password at each start. A phone that saved `ohs-hello` before can keep sending the old password and not ask for the new one, so forget the network on the phone before the attended half.
 
 The tool builds with `just bench-build` and flashes with `just bench-flash` (app only, no monitor), so the saved messages and the hotspot password stay.
 

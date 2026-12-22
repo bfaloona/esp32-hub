@@ -8,7 +8,7 @@ Your firmware picks the chip with a cargo feature:
 |---|---|
 | `esp32s3` | ESP32-S3 |
 
-No chip feature is on by default, and a build without one stops with a message that says so.
+No chip feature is on by default. A build without one stops with an error that names the chip features, from this crate or from esp-radio.
 
 [`examples/hello-hotspot`](../../examples/hello-hotspot/README.md) is a whole firmware that uses this crate. The crate builds in that example's workspace, with its lock file and toolchain.
 

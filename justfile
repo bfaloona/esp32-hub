@@ -113,7 +113,7 @@ p4-base:
 # espup writes a file that puts the Xtensa compiler on PATH. The xtensa-toolchain action names
 # that file in ESPUP_EXPORT_FILE. A local install of version 1.97.0.0 under the name esp-1.97
 # (see firmware/rust-toolchain.toml) writes ~/export-esp-1.97.sh.
-esp_exports := env("ESPUP_EXPORT_FILE", home_directory() / "export-esp-1.97.sh")
+esp_exports := if env("ESPUP_EXPORT_FILE", "") == "" { home_directory() / "export-esp-1.97.sh" } else { env("ESPUP_EXPORT_FILE") }
 
 # Format-check, lint and build the example firmware and ohs-esp-hal for the ESP32-S3; the one check of ohs-esp-hal's lints and format
 build-all-examples:

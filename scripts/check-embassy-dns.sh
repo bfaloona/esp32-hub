@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../$dir"
 PATH="$HOME/.cargo/bin:$PATH"
 
 # A variable, not a pipe: this shell has no pipefail, and a pipe would hide a failed `cargo tree`.
-tree=$(cargo tree --locked -e features -i embassy-net --target xtensa-esp32s3-none-elf)
+tree=$(cargo tree --locked --workspace -e features -i embassy-net --target xtensa-esp32s3-none-elf)
 case "$tree" in
     *'embassy-net v'*) ;;
     *) echo "FAILED: cargo tree did not list embassy-net; the dns check cannot run." >&2; exit 1 ;;
