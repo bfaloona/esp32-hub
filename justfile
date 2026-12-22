@@ -9,7 +9,7 @@ _default:
     @{{ just_executable() }} --list --unsorted
 
 # Run all checks, as GitHub Actions does
-ci: fmt lint test sim-build no-std p4-base build-all-examples firmware fuzz-build deny audit
+ci: fmt lint ohs-versions test sim-build no-std p4-base build-all-examples firmware fuzz-build deny audit
     @printf '\nAll checks passed.\n'
 
 # Check the format of the workspace
@@ -21,6 +21,43 @@ fmt:
 lint:
     @printf '\n== %s\n' "Lints (warnings are errors)"
     @cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# Check that the ohs crates and the examples have one version, and that hello-hotspot locks no other version of a crate it shares with the firmware
+ohs-versions:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "One version for the ohs crates, and the firmware's versions in the example"
+    first=
+    count=0
+    differ=
+    for manifest in crates/ohs-*/Cargo.toml examples/*/Cargo.toml; do
+        # A pattern that matches nothing stays as it is, and is no file.
+        [ -f "$manifest" ] || { echo "FAILED: no file matches $manifest"; exit 1; }
+        version=$(awk -F'"' '/^version = "/ { print $2; exit }' "$manifest")
+        [ -n "$version" ] || { echo "FAILED: $manifest has no line that starts with: version = \""; exit 1; }
+        echo "$manifest $version"
+        first=${first:-$version}
+        [ "$version" = "$first" ] || differ="$differ $manifest"
+        count=$((count + 1))
+    done
+    [ "$count" -ge 5 ] || { echo "FAILED: $count manifests found, expected 5 or more"; exit 1; }
+    [ -z "$differ" ] || { echo "FAILED: the version is not $first in:$differ"; exit 1; }
+    # Each project resolves its own lock file, so the example can move to another version unseen.
+    # A crate can be in a lock file more than once, each time with another version.
+    awk -F'"' '
+        /^name = "/ { name = $2 }
+        /^version = "/ {
+            if (FILENAME == ARGV[1]) { in_firmware[name] = 1; pinned[name, $2] = 1 }
+            else if (name in in_firmware) {
+                shared++
+                if (!((name, $2) in pinned)) { print "FAILED: " ARGV[2] " has " name " " $2 ", and " ARGV[1] " does not"; bad = 1 }
+            }
+        }
+        END {
+            if (!shared) { print "FAILED: " ARGV[1] " and " ARGV[2] " share no crate"; bad = 1 }
+            exit bad
+        }
+    ' firmware/Cargo.lock examples/hello-hotspot/Cargo.lock
 
 # Run the tests; arguments go to cargo nextest, for example: just test -p hub-logic
 test *args:
