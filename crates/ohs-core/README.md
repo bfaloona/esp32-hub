@@ -31,26 +31,26 @@ pub trait App {
 
 ### On a board
 
-[`firmware/src/bin/hello-hotspot.rs`](../../firmware/src/bin/hello-hotspot.rs) is a whole firmware with nothing but a hotspot and the `ohs-hello` page. It is a binary of the LoRa Hub's firmware crate and takes its heap log from that crate (`hub_firmware::heap`). The steps it takes:
+[`examples/hello-hotspot/src/main.rs`](../../examples/hello-hotspot/src/main.rs) is a whole firmware with nothing but a hotspot and the `ohs-hello` page. [`examples/hello-hotspot/`](../../examples/hello-hotspot/) is a project of its own, with its own lock file and build settings. The steps it takes:
 
 1. Put the app in a `static` `SharedApp`, so the web tasks can share it.
-2. Make a password from 16 random bytes with `ohs_core::password::generate`. Read the bytes while a `TrngSource` runs ([lines 61-69](../../firmware/src/bin/hello-hotspot.rs#L61-L69)): before Wi-Fi is up, `Rng` alone does not give true random numbers.
+2. Make a password from 16 random bytes with `ohs_core::password::generate`. Read the bytes while a `TrngSource` runs ([lines 70-78](../../examples/hello-hotspot/src/main.rs#L70-L78)): before Wi-Fi is up, `Rng` alone does not give true random numbers.
 3. Build a `HotspotConfig` with the network's name, `Security::Wpa2(&password)` and a `Country`. The hotspot's address is always 192.168.4.1.
 4. Call `ohs_embassy::start` with the spawner, the Wi-Fi peripheral and the config. It opens the network, starts DHCP and the captive DNS, and returns the network stack.
 5. Spawn `WEB_TASKS` web tasks. Each one calls `ohs_embassy::serve(stack, &APP)`. An embassy task cannot be generic, so each firmware writes this small task for its own app.
 
 An open network is available too: put `Security::Open` in the config. `Security` has no default, so each firmware makes that choice in its own code.
 
-Build it from the `firmware/` folder, which picks the esp toolchain (1.97) and the ESP32-S3 target:
+Build it from the `examples/hello-hotspot/` folder, which picks the esp toolchain (1.97) and the ESP32-S3 target:
 
 ```sh
-cargo build --release --locked --bin hello-hotspot
+cargo build --release --locked
 ```
 
 Then flash it with espflash, with `PORT` as the board's serial port:
 
 ```sh
-espflash flash --chip esp32s3 --port PORT --partition-table partitions.csv target/xtensa-esp32s3-none-elf/release/hello-hotspot
+espflash flash --chip esp32s3 --port PORT --partition-table ../../firmware/partitions.csv target/xtensa-esp32s3-none-elf/release/hello-hotspot
 ```
 
 The password is new at each start, and the board prints it to the serial log. Join the `ohs-hello` network with it, then open http://192.168.4.1/.

@@ -1,5 +1,5 @@
 # Supply-chain checks for `just deny`. Run with `cargo deny check --config deny.toml`
-# (the justfile does this for the root and firmware workspaces).
+# (the justfile does this for the root, firmware and example workspaces).
 
 [advisories]
 # Unmaintained and unsound crates in dependencies fail the check too, not only in

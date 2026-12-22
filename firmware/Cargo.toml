@@ -6,22 +6,13 @@ rust-version = "1.95"
 version = "0.1.0-alpha.1"
 publish = false
 license = "MIT"
-# `cargo run` with no `--bin` runs the LoRa Hub, as docs/development.md says.
-default-run = "hub-firmware"
 
 [[bin]]
 name = "hub-firmware"
 path = "./src/bin/main.rs"
 
-# The hotspot crates alone: the hello app on a WPA2 hotspot, with no radio, screen or flash.
-[[bin]]
-name = "hello-hotspot"
-path = "./src/bin/hello-hotspot.rs"
-
 # Not part of the root workspace: this crate needs the esp toolchain and an Xtensa target.
-# ohs-esp-hal builds here too, so it shares this lock file and these target settings.
 [workspace]
-members = [".", "../crates/ohs-esp-hal"]
 
 [features]
 default = ["hotspot-password"]
@@ -39,9 +30,6 @@ hub-logic = { path = "../crates/hub-logic" }
 hub-meshcore-rs = { path = "../crates/hub-meshcore-rs" }
 # The hotspot: Wi-Fi, DHCP, the captive DNS and the web tasks' accept loop.
 ohs-esp-hal = { path = "../crates/ohs-esp-hal", features = ["esp32s3"] }
-# The hello-hotspot binary: the Security type and the password, and the app it serves.
-ohs-core = { path = "../crates/ohs-core" }
-ohs-hello = { path = "../crates/ohs-hello" }
 # The radio settings type of the driver in src/sx1262.rs. The same commit as hub-meshcore-rs.
 meshcore = { git = "https://github.com/bfaloona/meshcore-rs", rev = "2d79a81da68c9eb8d3942514e62d400af358b275", default-features = false }
 # The mesh side: meshcore-rs's companion loop, its radio trait and its flash store. No `net`:

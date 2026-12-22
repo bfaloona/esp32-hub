@@ -45,6 +45,7 @@ jobs:
           workspaces: |
             . -> target
             firmware -> target
+            examples/hello-hotspot -> target
             fuzz -> target
       # just runs the checks. The justfile at the repo root holds them.
       # cargo-nextest runs the tests.

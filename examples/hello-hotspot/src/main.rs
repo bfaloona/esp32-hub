@@ -16,23 +16,33 @@
 
 extern crate alloc;
 
+use core::sync::atomic::Ordering;
+
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::rng::{Rng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
-use hub_firmware::heap::{MAIN_HEAP_BYTES, RECLAIMED_HEAP_BYTES, log_heap};
 use log::info;
 use ohs_core::Security;
 use ohs_core::password;
-use ohs_esp_hal::{HotspotConfig, SharedApp};
+use ohs_esp_hal::{Country, HotspotConfig, SharedApp};
 use ohs_hello::Hello;
 
 // The app descriptor the ESP-IDF bootloader requires.
 esp_bootloader_esp_idf::esp_app_desc!();
 
 const SSID: &str = "ohs-hello";
+
+/// The regulatory country of the hotspot's radio. US allows channels 1-11.
+const COUNTRY: Country = match Country::parse("US") {
+    Ok(country) => country,
+    Err(_) => panic!("COUNTRY is not a supported country code"),
+};
+
+const RECLAIMED_HEAP_BYTES: usize = 72 * 1024;
+const MAIN_HEAP_BYTES: usize = 64 * 1024;
 
 static HELLO: SharedApp<Hello> = SharedApp::new(None);
 
@@ -47,8 +57,7 @@ async fn main(spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let mut peripherals = esp_hal::init(config);
 
-    // Wi-Fi needs about 64 KiB of heap. The same heap as the LoRa Hub firmware, so the heap
-    // lines of the two firmwares compare.
+    // Wi-Fi needs about 64 KiB of heap.
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: RECLAIMED_HEAP_BYTES);
     esp_alloc::heap_allocator!(size: MAIN_HEAP_BYTES);
 
@@ -70,7 +79,7 @@ async fn main(spawner: Spawner) -> ! {
     let hotspot = HotspotConfig {
         ssid: SSID,
         security: Security::Wpa2(&password),
-        country: hub_firmware::web::COUNTRY,
+        country: COUNTRY,
     };
     let stack = ohs_esp_hal::start(&spawner, peripherals.WIFI, &hotspot);
     for _ in 0..ohs_esp_hal::WEB_TASKS {
@@ -83,11 +92,19 @@ async fn main(spawner: Spawner) -> ! {
     }
 }
 
+fn log_heap() {
+    info!(
+        "[power ] heap free {} bytes, used {} bytes; DNS answers {}",
+        esp_alloc::HEAP.free(),
+        esp_alloc::HEAP.used(),
+        ohs_esp_hal::DNS_ANSWERS.load(Ordering::Relaxed)
+    );
+}
+
 /// A task cannot be generic, so each firmware wraps `serve` for its own app.
 mod web {
     // The lint counts the future of `serve`, which holds the request and socket buffers,
-    // where the task macro builds it. The executor keeps that future in a static
-    // pool. The LoRa Hub's web task in src/web.rs is the same, in a crate without this lint.
+    // where the task macro builds it. The executor keeps that future in a static pool.
     #![allow(clippy::large_stack_frames)]
 
     use embassy_net::Stack;

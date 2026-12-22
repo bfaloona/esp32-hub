@@ -9,7 +9,7 @@ _default:
     @{{ just_executable() }} --list --unsorted
 
 # Run all checks, as GitHub Actions does
-ci: fmt lint test sim-build no-std p4-base firmware fuzz-build deny audit
+ci: fmt lint test sim-build no-std p4-base build-all-examples firmware fuzz-build deny audit
     @printf '\nAll checks passed.\n'
 
 # Check the format of the workspace
@@ -73,6 +73,29 @@ p4-base:
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 
+# Format-check, lint and build the example firmware and ohs-esp-hal for the ESP32-S3; the one check of ohs-esp-hal's lints and format
+build-all-examples:
+    #!/bin/sh
+    set -eu
+    printf '\n== %s\n' "Example firmware build for the ESP32-S3"
+    # The same toolchain file the firmware recipe uses.
+    esp_exports="${ESPUP_EXPORT_FILE:-$HOME/export-esp-1.97.sh}"
+    if rustup toolchain list | grep -q '^esp' && [ -f "$esp_exports" ]; then
+        . "$esp_exports"
+        # The example is its own project: its folder picks the esp toolchain and the Xtensa target.
+        cd examples/hello-hotspot
+        # `cargo fmt` here checks only the example, so ohs-esp-hal needs its own line.
+        cargo fmt --check
+        cargo fmt --check --manifest-path ../../crates/ohs-esp-hal/Cargo.toml
+        # --workspace: without it, cargo skips a member that the example does not use.
+        cargo clippy --locked --quiet --workspace -- -D warnings
+        cargo build --locked --quiet --workspace
+        ../../scripts/check-embassy-dns.sh examples/hello-hotspot
+    else
+        echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
+        [ -z "${CI_NO_SKIP:-}" ] || exit 1
+    fi
+
 # Format-check, lint and build the firmware for the ESP32-S3 (ThinkNode M2 and Heltec V4)
 firmware:
     #!/bin/sh
@@ -87,31 +110,17 @@ firmware:
         # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
         cd firmware
         cargo fmt --check
-        # ohs-esp-hal is a member of the firmware's workspace; `cargo fmt` here checks only the firmware.
-        cargo fmt --check --manifest-path ../crates/ohs-esp-hal/Cargo.toml
         # The default features include hotspot-password (LF-9): a WPA2 password kept in flash.
-        cargo clippy --quiet -- -D warnings
+        cargo clippy --locked --quiet -- -D warnings
         cargo build --locked --quiet
-        cargo clippy --quiet --features teaching -- -D warnings
+        cargo clippy --locked --quiet --features teaching -- -D warnings
         # The Heltec V4 build (board-heltec-v4) swaps the pins, the TCXO voltage and the front end.
-        cargo clippy --quiet --features teaching,board-heltec-v4 -- -D warnings
+        cargo clippy --locked --quiet --features teaching,board-heltec-v4 -- -D warnings
         cargo build --locked --quiet --features board-heltec-v4
-        cargo clippy --quiet --features teaching,board-heltec-v4,hotspot-password -- -D warnings
+        cargo clippy --locked --quiet --features teaching,board-heltec-v4,hotspot-password -- -D warnings
         # The open build: no hotspot password.
-        cargo clippy --quiet --no-default-features --features teaching -- -D warnings
-        # embassy-net's `dns` feature adds a permanent socket at start; the socket set has no room for it
-        # and the board panics ("adding a socket to a full SocketSet"). The build passes, so check the tree.
-        # A variable, not a pipe: this shell has no pipefail, and a pipe would hide a failed `cargo tree`.
-        tree=$(cargo tree --locked -e features -i embassy-net --target xtensa-esp32s3-none-elf)
-        case "$tree" in
-            *'embassy-net v'*) ;;
-            *) echo "FAILED: cargo tree did not list embassy-net; the dns check cannot run." >&2; exit 1 ;;
-        esac
-        case "$tree" in
-            *'embassy-net feature "dns"'*)
-                echo "FAILED: embassy-net's dns feature is on. It adds a socket that panics the board at start. Find the dependency that turns it on, in firmware/: cargo tree -e features -i embassy-net --target xtensa-esp32s3-none-elf" >&2
-                exit 1 ;;
-        esac
+        cargo clippy --locked --quiet --no-default-features --features teaching -- -D warnings
+        ../scripts/check-embassy-dns.sh firmware
     else
         echo "SKIPPED: the esp toolchain is not installed (espup install --targets esp32s3)."
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
@@ -131,13 +140,13 @@ fuzz-build:
         [ -z "${CI_NO_SKIP:-}" ] || exit 1
     fi
 
-# Check licenses, sources and advisories of the root and firmware workspaces (needs the network for the advisory database)
+# Check licenses, sources and advisories of the root, firmware and example workspaces (needs the network for the advisory database)
 deny:
     #!/bin/sh
     set -eu
     printf '\n== %s\n' "Dependency check (cargo-deny)"
     if command -v cargo-deny >/dev/null 2>&1; then
-        for manifest in Cargo.toml firmware/Cargo.toml; do
+        for manifest in Cargo.toml firmware/Cargo.toml examples/hello-hotspot/Cargo.toml; do
             cargo deny --locked --manifest-path "$manifest" --config deny.toml check --hide-inclusion-graph
         done
     else
@@ -162,7 +171,7 @@ audit:
         trap 'rm -f "$out"' EXIT
         # No --no-fetch: it also skips the crates.io index update, so every lock after the first
         # fails its yank check for crates the first lock did not have.
-        for lock in Cargo.lock firmware/Cargo.lock fuzz/Cargo.lock p4-hub/base/Cargo.lock p4-hub/firmware/Cargo.lock p4-hub/sim/Cargo.lock; do
+        for lock in Cargo.lock firmware/Cargo.lock examples/hello-hotspot/Cargo.lock fuzz/Cargo.lock p4-hub/base/Cargo.lock p4-hub/firmware/Cargo.lock p4-hub/sim/Cargo.lock; do
             # $ignores is split into words on purpose: one --ignore and one ID each.
             cargo audit --deny warnings -f "$lock" $ignores >"$out" 2>&1 || { cat "$out"; exit 1; }
             cat "$out"
@@ -208,10 +217,23 @@ bench-detect:
 bench-build example:
     #!/bin/sh
     set -eu
+    case "{{ example }}" in
+        hello-hotspot) dir=examples/hello-hotspot features= ;;
+        hub-firmware) dir=firmware features=teaching,board-heltec-v4 ;;
+        *) echo "unknown bench example: {{ example }} (hello-hotspot or hub-firmware)" >&2; exit 2 ;;
+    esac
     # The same toolchain file the firmware recipe uses.
     . "${ESPUP_EXPORT_FILE:-$HOME/export-esp-1.97.sh}"
-    cargo +esp-1.97 build --release --locked --manifest-path firmware/Cargo.toml --config firmware/.cargo/config.toml --bin {{ example }} --features teaching,board-heltec-v4
+    cargo +esp-1.97 build --release --locked --manifest-path "$dir/Cargo.toml" --config "$dir/.cargo/config.toml" --bin {{ example }} --features "$features"
 
 # Flash a built bench example to a port, without a monitor (for the bench tool)
 bench-flash example port:
-    espflash flash --chip esp32s3 --port {{ port }} --partition-table firmware/partitions.csv firmware/target/xtensa-esp32s3-none-elf/release/{{ example }}
+    #!/bin/sh
+    set -eu
+    case "{{ example }}" in
+        hello-hotspot) dir=examples/hello-hotspot ;;
+        hub-firmware) dir=firmware ;;
+        *) echo "unknown bench example: {{ example }} (hello-hotspot or hub-firmware)" >&2; exit 2 ;;
+    esac
+    # The LoRa Hub's partition table for both, so the saved data on the bench board stays reachable.
+    espflash flash --chip esp32s3 --port {{ port }} --partition-table firmware/partitions.csv "$dir/target/xtensa-esp32s3-none-elf/release/{{ example }}"

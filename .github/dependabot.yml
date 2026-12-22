@@ -7,8 +7,9 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
-  # No entry for /firmware: Dependabot has no esp toolchain, so it cannot resolve
-  # that project. Update its crates by hand (docs/development.md, "Continuous integration").
+  # No entry for /firmware or /examples/hello-hotspot: Dependabot has no esp toolchain, so
+  # it cannot resolve those projects. Update their crates by hand (docs/development.md,
+  # "Continuous integration").
   - package-ecosystem: cargo
     directory: /fuzz
     schedule:

@@ -1521,9 +1521,7 @@ dependencies = [
  "log",
  "meshcore",
  "meshcore-fw-core",
- "ohs-core",
  "ohs-esp-hal",
- "ohs-hello",
  "rustyfarian-esp-hal-power",
 ]
 
@@ -1868,13 +1866,6 @@ dependencies = [
  "log",
  "ohs-core",
  "rustyfarian-esp-hal-network",
-]
-
-[[package]]
-name = "ohs-hello"
-version = "0.1.0"
-dependencies = [
- "ohs-core",
 ]
 
 [[package]]

@@ -6,9 +6,9 @@ edition = "2024"
 version = "0.1.0"
 publish = false
 license = "MIT OR Apache-2.0"
-# A member of the firmware's workspace, so the firmware's lock file, toolchain and target
-# settings build it, and its lints run with the firmware's.
-workspace = "../../firmware"
+# A member of the example's workspace, so the example's lock file, toolchain and target
+# settings build it, and its lints run with the example's.
+workspace = "../../examples/hello-hotspot"
 
 # The application picks the chip, as esp-hal asks of a library.
 [features]

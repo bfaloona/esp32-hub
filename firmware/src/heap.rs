@@ -1,12 +1,11 @@
-//! The heap both firmwares log, so their `[power ]` lines compare on the board.
+//! The heap sizes and the heap log line. `examples/hello-hotspot` has the same sizes and the
+//! same line, so the `[power ]` lines of the two firmwares compare on the board.
 
 use core::sync::atomic::Ordering;
 
 use log::info;
 
-/// Both firmwares share these sizes so their heap lines compare.
 pub const RECLAIMED_HEAP_BYTES: usize = 72 * 1024;
-/// Both firmwares share these sizes so their heap lines compare.
 pub const MAIN_HEAP_BYTES: usize = 64 * 1024;
 
 pub fn log_heap() {

@@ -1,0 +1,4 @@
+[toolchain]
+# espup toolchain 1.97.0.0 (CI links it under this name). On 1.100.0.0 esp-hal 1.2.x
+# images did not start or link on one of the ESP32-S3 boards tried, the ThinkNode M2.
+channel = "esp-1.97"

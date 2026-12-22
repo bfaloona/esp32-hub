@@ -143,7 +143,7 @@ No board is used. Baseline release images at `2b5204f`, from `espflash save-imag
 | Image | Features | Baseline image | Baseline ELF text / data / bss | Expected after Task 3 |
 |---|---|---|---|---|
 | `hub-firmware` | `teaching,board-heltec-v4` | 1,038,096 bytes | 1,018,193 / 19,796 / 592,292 | the same, within the rules below |
-| `hello-hotspot` | none | 540,320 bytes | 527,973 / 12,240 / 534,316 | 540,304 bytes; text 20 to 28 lower, data 12,248, bss 534,308. Task 3 records the real numbers. |
+| `hello-hotspot` | none | 540,320 bytes | 527,973 / 12,240 / 534,316 | 540,304 bytes; text 20 to 28 lower, data 12,248, bss 534,308. Measured at Task 3: 540,304 bytes, 527,945 / 12,248 / 534,308. |
 
 The ELF numbers come from `xtensa-esp32s3-elf-size` on the built file (on `PATH` after `. ~/export-esp-1.97.sh`). They are the measure, because they show a change that the padding of the image hides. Build in W each time: the folder path is part of the image, and a build in another folder was 208 bytes larger. Rules:
 
