@@ -1,6 +1,6 @@
 # Development guide
 
-This guide covers the three Cargo projects (the repo root, `firmware/` and `fuzz/`): setup, the checks, CI and the release. Its sections on the simulator and on changing the code are for the LoRa Hub (`lora-hub`). The P4 hub firmware has its own guide: [`p4-hub/README.md`](../p4-hub/README.md).
+This guide covers four Cargo projects (the repo root, `firmware/`, `examples/hello-hotspot/` and `fuzz/`): setup, the checks, CI and the release. Its sections on the simulator and on changing the code are for the LoRa Hub (`lora-hub`). The P4 hub firmware has its own guide: [`p4-hub/README.md`](../p4-hub/README.md). So do the offline hotspot crates (the `ohs` crates): [`docs/hotspot-crates/README.md`](hotspot-crates/README.md).
 
 For the parts of the hub and how they connect, see [`docs/lora-hub/two-board-hub/two-board-hub-architecture.md`](lora-hub/two-board-hub/two-board-hub-architecture.md).
 
@@ -15,26 +15,27 @@ The project is developed on a Mac. GitHub Actions runs the checks on Linux.
 
 1. Install Rust with [rustup](https://rustup.rs).
 2. Run `rustup toolchain install` at the repo root. The `rust-toolchain.toml` file names the Rust version, the `rustfmt` and `clippy` components, and the `thumbv7em-none-eabi` target.
-3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3 --toolchain-version 1.97.0.0 --name esp-1.97 --export-file ~/export-esp-1.97.sh`, the version CI uses. This installs the `esp-1.97` toolchain that `firmware/rust-toolchain.toml` names. Firmware built with version 1.100.0.0 did not start on the ThinkNode M2.
-4. For the fuzz target, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
+3. For the firmware build, install [espup](https://github.com/esp-rs/espup). Then run `espup install --targets esp32s3 --toolchain-version 1.97.0.0 --name esp-1.97 --export-file ~/export-esp-1.97.sh`, the version CI uses. This installs the `esp-1.97` toolchain that `rust-toolchain.toml` names in `firmware/` and in `examples/hello-hotspot/`. Firmware built with version 1.100.0.0 did not start on the ThinkNode M2.
+4. For the fuzz targets, run `rustup toolchain install nightly`. Then run `cargo install cargo-fuzz`.
 5. Install [just](https://just.systems) (the command runner for the tasks of this repo), [cargo-nextest](https://nexte.st) (the test runner), and the dependency checkers [cargo-deny](https://embarkstudios.github.io/cargo-deny/) and [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit). One command installs all four: `brew install just cargo-nextest cargo-deny cargo-audit`.
 6. For the coverage report, run `brew install cargo-llvm-cov`.
 
-Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware build on your machine, and without step 4 it skips the fuzz build. Without cargo-deny or cargo-audit from step 5, `just ci` skips `deny` or `audit`.
+Steps 3, 4 and 6 are optional. Without step 3, `just ci` skips the firmware and example builds on your machine, and without step 4 it skips the fuzz build. Without cargo-deny or cargo-audit from step 5, `just ci` skips `deny` or `audit`.
 
-The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp-1.97.sh` themselves. To run `cargo` by hand in `firmware/`, run `. ~/export-esp-1.97.sh` first. The firmware turns the teaching output (event lines and `/debug`) on only with `--features teaching`, for example `cargo run --release --features teaching`.
+The tasks add `~/.cargo/bin` to `PATH` and read `~/export-esp-1.97.sh` themselves. To run `cargo` by hand in `firmware/` or `examples/hello-hotspot/`, run `. ~/export-esp-1.97.sh` first. The firmware turns the teaching output (event lines and `/debug`) on only with `--features teaching`, for example `cargo run --release --features teaching`.
 
-## The three Cargo projects
+## The four Cargo projects
 
 | Folder | Toolchain | What it is |
 |---|---|---|
-| Repo root | Stable Rust, the version in `rust-toolchain.toml` | A workspace with two crates: `crates/hub-logic` (everything the hub decides, `no_std`) and `crates/hub-sim` (the simulator). |
-| `firmware/` | `esp` (Espressif's Rust fork) | The core board firmware for the ESP32-S3. Hardware code only. |
-| `fuzz/` | Nightly Rust | The fuzz targets for the packet parser and the HTTP head and form parsers. |
+| Repo root | Stable Rust, the version in `rust-toolchain.toml` | A workspace with the crates that need no board: the LoRa Hub's logic and simulator (`crates/hub-*`) and the hotspot crates `ohs-core`, `ohs-std` and `ohs-hello`. |
+| `firmware/` | `esp` (Espressif's Rust fork) | The LoRa Hub firmware for the ESP32-S3. Hardware code only. |
+| `examples/hello-hotspot/` | `esp` | The example firmware of the hotspot crates. Its workspace also holds `crates/ohs-esp-hal`. |
+| `fuzz/` | Nightly Rust | The fuzz targets for the packet parser, the HTTP head and form parsers and the captive DNS answer. |
 
-The firmware and the fuzz target are not workspace members. Each one needs a different toolchain, and each folder has a `rust-toolchain.toml` file that selects it. With three projects, `cargo test` and `cargo clippy` at the repo root need only stable Rust.
+The firmware, the example and the fuzz project are not members of the root workspace. They need other toolchains, and each folder has a `rust-toolchain.toml` file that selects one. So `cargo test` and `cargo clippy` at the repo root need only stable Rust.
 
-Each project has its own `Cargo.lock`. All three are in git.
+Each project has its own `Cargo.lock`. All four are in git.
 
 ## Tasks
 
@@ -44,13 +45,13 @@ The `justfile` at the repo root holds the tasks. Run `just` to list them.
 |---|---|
 | `just sim` | Runs the simulator (`scripts/sim.sh`). Open http://localhost:8080/ in a browser. |
 | `just ci` | Runs all checks. A successful run ends with "All checks passed." |
-| `just fmt`, `just lint`, `just test`, `just sim-build`, `just no-std`, `just firmware`, `just fuzz-build`, `just deny`, `just audit` | Runs one check. See [The checks](#the-checks). |
+| `just fmt`, `just lint`, `just ohs-versions`, `just test`, `just sim-build`, `just no-std`, `just p4-base`, `just build-all-examples`, `just firmware`, `just fuzz-build`, `just deny`, `just audit` | Runs one check. See [The checks](#the-checks). |
 | `just test-summary` | Prints a Markdown summary of the last test run. |
 | `just coverage` | Runs the tests and shows which lines they reach. See [Tests](#tests). |
 | `just fuzz` | Fuzzes the packet parser for 60 seconds (`scripts/fuzz.sh`). |
 | `just release` | Tags the commit on `main` and creates the GitHub release (`scripts/release.sh`). See [Release](#release). |
 
-`just sim` and `just release` pass their arguments to the script, for example `just sim --port 8090`. `just fuzz` takes the number of seconds, for example `just fuzz 600`. The three scripts also run without `just`.
+`just sim` and `just release` pass their arguments to the script, for example `just sim --port 8090`. `just fuzz` takes the number of seconds and the target, for example `just fuzz 600` or `just fuzz 60 dns_question`. The three scripts also run without `just`.
 
 ### The simulator
 
@@ -83,17 +84,22 @@ These pages are for developers:
 
 1. `just fmt`: the format check (`cargo fmt`).
 2. `just lint`: the lints (`cargo clippy`, warnings are errors).
-3. `just test`: the tests (`cargo nextest run`). Arguments go to `cargo nextest`, for example `just test -p hub-logic`.
-4. `just sim-build`: the simulator build.
-5. `just no-std`: a build of `hub-logic` for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that `hub-logic` is `no_std`.
-6. `just firmware`: the firmware format check, lints and build.
-7. `just fuzz-build`: a build check of the fuzz target with nightly Rust. It fails when a change to `hub-logic` or a Dependabot update of the fuzz project breaks the target.
-8. `just deny`: the license, source and unmaintained-crate check (cargo-deny). See [Dependency checks](#dependency-checks).
-9. `just audit`: the check of every `Cargo.lock` against the RustSec advisory database (cargo-audit). See [Dependency checks](#dependency-checks).
+3. `just ohs-versions`: one version for the `ohs` crates and the example, and the firmware's version for each crate that the example shares with it.
+4. `just test`: the tests (`cargo nextest run`). Arguments go to `cargo nextest`, for example `just test -p hub-logic`.
+5. `just sim-build`: the simulator build.
+6. `just no-std`: a build of the `no_std` crates for `thumbv7em-none-eabi`. The tests link `std`, so only a bare-metal target can show that a crate is `no_std`.
+7. `just p4-base`: the lints, the tests and a build without std of the P4 hub's base.
+8. `just build-all-examples`: the format check, the lints and the build of `examples/hello-hotspot` and `crates/ohs-esp-hal`. No other check covers `ohs-esp-hal`'s format and lints.
+9. `just firmware`: the firmware format check, lints and build.
+10. `just fuzz-build`: a build check of the fuzz targets with nightly Rust. It fails when a change to `hub-logic` or `ohs-core`, or a Dependabot update of the fuzz project, breaks a target.
+11. `just deny`: the license, source and unmaintained-crate check (cargo-deny). See [Dependency checks](#dependency-checks).
+12. `just audit`: the check of every `Cargo.lock` against the RustSec advisory database (cargo-audit). See [Dependency checks](#dependency-checks).
 
 A task prints "SKIPPED" for a check that cannot run on your machine, for example the firmware build without the `esp` toolchain. On GitHub Actions a skipped check fails the run.
 
-### The fuzz target
+### The fuzz targets
+
+Two targets cover what a phone on the hotspot can send: `http_head` (the HTTP head and form parsers) and `dns_question` (the captive DNS answer). The third, `packet`, is the default.
 
 The packet parser reads bytes from anyone in radio range. The fuzz target in `fuzz/fuzz_targets/packet.rs` feeds it random bytes and stops on a crash, a panic or a hang. `scripts/fuzz.sh 600` runs it for ten minutes.
 
@@ -107,7 +113,7 @@ At the end, the message, status and debug pages must each fit in `MAX_PAGE_BYTES
 
 `fuzz/seeds/packet/` holds the valid packets it starts from. The seed `full-store` is a series that fills the message store and the node list. cargo-fuzz saves the inputs it learns from in `fuzz/corpus/`, which is not in git. When the fuzzer finds a crash, cargo-fuzz likely saves the input in `fuzz/artifacts/packet/` (its default; not in git). To repeat it, run `cargo fuzz run packet` with that file in `fuzz/`.
 
-The fuzz target runs by hand only. `just ci` only checks that it builds.
+The fuzz targets run by hand only. `just ci` only checks that they build.
 
 ## Tests
 
@@ -154,19 +160,23 @@ A pull request from a fork does not start a run.
 
 Dependabot (`.github/dependabot.yml`) opens one grouped pull request each month for the workspace, for the fuzz project and for the GitHub Actions versions.
 
-Dependabot does not cover the firmware project, because it has no esp toolchain. Update the firmware's crates by hand, then run the checks:
+Dependabot does not cover the firmware and example projects, because it has no esp toolchain. Update their crates by hand. The example takes the firmware's versions: copy the lock file, and `cargo metadata` drops the crates that the example does not use.
 
 ```sh
 cargo update --manifest-path firmware/Cargo.toml
+cp firmware/Cargo.lock examples/hello-hotspot/Cargo.lock
+cargo metadata --manifest-path examples/hello-hotspot/Cargo.toml --format-version 1 > /dev/null
 just ci
 ```
+
+An update of the firmware alone fails at `just ohs-versions`.
 
 ### Dependency checks
 
 `just ci` runs two supply-chain checks. Install both with `brew install cargo-deny cargo-audit`. Without them, a check prints SKIPPED, and on GitHub Actions a skipped check fails the run.
 
-- `just deny` runs cargo-deny on the root and firmware workspaces. `deny.toml` sets the rules. It names the allowed licenses and the allowed crate sources (crates.io and the meshcore-rs repository). It fails on an unmaintained or unsound crate and on a vulnerability advisory in the dependency tree. The `ignore` list in `deny.toml` names the advisories it skips.
-- `just audit` runs cargo-audit on all six lock files (root, `firmware`, `fuzz`, `p4-hub/base`, `p4-hub/firmware`, `p4-hub/sim`). It fails on a known advisory, an unmaintained or unsound crate, and a yanked crate.
+- `just deny` runs cargo-deny on the root, firmware and example workspaces. `deny.toml` sets the rules. It names the allowed licenses and the allowed crate sources (crates.io and the meshcore-rs repository). It fails on an unmaintained or unsound crate and on a vulnerability advisory in the dependency tree. The `ignore` list in `deny.toml` names the advisories it skips.
+- `just audit` runs cargo-audit on all seven lock files (root, `firmware`, `examples/hello-hotspot`, `fuzz`, `p4-hub/base`, `p4-hub/firmware`, `p4-hub/sim`). It fails on a known advisory, an unmaintained or unsound crate, and a yanked crate.
 
 Both checks need the network, for the RustSec advisory database. Offline, `just ci` fails at `deny`.
 
@@ -223,7 +233,7 @@ The parts, their estimated currents and the source of each figure are in `crates
 
 ### Work on the firmware
 
-`firmware/src/radio.rs` listens on the SX1262 (receive only). `crates/ohs-embassy` runs the hotspot (Wi-Fi, DHCP, the captive DNS) and the web server, and `firmware/src/web.rs` holds the web task that serves the firmware's pages through it. `firmware/src/bin/main.rs` has two stubs: `draw_screen` and `battery_percent`. Each stub has a comment that says what it needs. Build with `--features teaching` to see the event lines, such as `[store ] kept message from`, on the serial port.
+`firmware/src/radio.rs` listens on the SX1262 (receive only). `crates/ohs-esp-hal` runs the hotspot (Wi-Fi, DHCP, the captive DNS) and the web server, and `firmware/src/web.rs` holds the web task that serves the firmware's pages through it. `firmware/src/bin/main.rs` has two stubs: `draw_screen` and `battery_percent`. Each stub has a comment that says what it needs. Build with `--features teaching` to see the event lines, such as `[store ] kept message from`, on the serial port.
 
 | Topic | State |
 |---|---|
@@ -247,7 +257,7 @@ The hub uses [Semantic Versioning](https://semver.org/) with pre-release version
 
 A version with a hyphen is a pre-release. `scripts/release.sh` marks it as a pre-release on GitHub.
 
-The version is in two files: the root `Cargo.toml` (`[workspace.package]`) and `firmware/Cargo.toml`. The two must agree. The fuzz project is not released and stays at `0.0.0`.
+The version is in two files: the root `Cargo.toml` (`[workspace.package]`) and `firmware/Cargo.toml`. The two must agree. The fuzz project is not released and stays at `0.0.0`. The `ohs` crates and their example carry a version of their own, which `just ohs-versions` checks.
 
 ### Release steps
 

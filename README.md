@@ -14,6 +14,7 @@ Work on the project that the task names. [docs/projects.md](docs/projects.md), "
 | P4 hub firmware | A base firmware for the Elecrow CrowPanel Advanced 7" touchscreen board (ESP32-P4) | `p4-hub/`, `crates/hub-link`, `docs/p4-hub/`, the RT files at the top of `research/` |
 | LoRa Hub | Firmware for a LoRa board (Heltec V4 or Elecrow ThinkNode M2, both ESP32-S3) that shows MeshCore radio messages to phones over its own hotspot | `firmware/`, `crates/hub-logic`, `crates/hub-sim`, `crates/hub-meshcore-rs`, `fuzz/`, `scripts/sim.sh`, `docs/lora-hub/`, `research/lora-hub/` |
 | Two-board hub (an idea) | Both boards in one product: the LoRa board always on, the touchscreen board as its large screen | `docs/lora-hub/two-board-hub/`, `research/lora-hub/two-board-hub/` |
+| Offline hotspot crates (working name `ohs`) | Crates that give an ESP32 firmware its own Wi-Fi hotspot and pages; the LoRa Hub uses them | `crates/ohs-*`, `examples/`, `docs/hotspot-crates/` |
 | Shared | | `docs/projects.md`, `docs/development.md`, `research/topics.md` |
 
 ## P4 hub firmware
@@ -64,13 +65,14 @@ This needs [just](https://just.systems), [cargo-nextest](https://nexte.st), carg
 | `crates/hub-link` | The control commands of the P4 hub's serial link to another board: parser, replies, line reader. `no_std`. Only the P4 hub firmware uses it. |
 | `crates/hub-logic` | Everything the LoRa Hub decides: MeshCore packet parsing, the message store, the pages, the board state model, the small-screen text, the event log. `no_std`, no hardware code. |
 | `crates/hub-sim` | The LoRa Hub's Mac simulator. Serves the logic crate's pages and feeds it scripted fake packets. |
-| `fuzz` | The fuzz targets for the packet parser and for the HTTP head and form parsers, with the valid inputs each one starts from. |
+| `fuzz` | The fuzz targets for the packet parser, the HTTP head and form parsers and the captive DNS answer, with the valid inputs each one starts from. |
 | `firmware` | The LoRa Hub firmware, for the ThinkNode M2 or, with the cargo feature `board-heltec-v4`, the Heltec V4. Hardware code only; it calls the same logic crate. |
 | `crates/hub-meshcore-rs` | Reads MeshCore packets on the board with `meshcore`, the protocol crate of the Rust port meshcore-rs, into the hub's values. |
-| `crates/ohs-core` | The offline hotspot crates' shared part (working name `ohs`): the HTTP head and form parsers, the captive-portal rules, the DNS answer, the lease list, the hotspot password and the request exchange. `no_std`, no hardware code. See [crates/ohs-core/README.md](crates/ohs-core/README.md). |
+| `crates/ohs-core` | The shared part of the offline hotspot crates: the HTTP head and form parsers, the captive-portal rules, the DNS answer, the lease list, the hotspot password and the request exchange. `no_std`, no hardware code. The guide to these crates: [docs/hotspot-crates/README.md](docs/hotspot-crates/README.md). |
 | `crates/ohs-std` | Serves an `ohs` app on the Mac over tokio. The LoRa Hub simulator runs on it. |
-| `crates/ohs-embassy` | Runs the hotspot on the ESP32-S3: the Wi-Fi network, DHCP, the captive DNS and the web tasks. Both firmwares in `firmware` use it. |
-| `crates/ohs-hello` | A one-page app for trying the hotspot crates on the Mac or a board (`hello-hotspot` in `firmware`). |
+| `crates/ohs-esp-hal` | Runs the hotspot on an ESP32 with esp-hal: the Wi-Fi network, DHCP, the captive DNS and the web tasks. The LoRa Hub firmware and `hello-hotspot` use it. The one chip feature today is `esp32s3`. |
+| `crates/ohs-hello` | A one-page app for trying the hotspot crates on the Mac or a board. |
+| `examples/hello-hotspot` | The example firmware of the hotspot crates: a hotspot with the `ohs-hello` page. A project of its own. See [its README](examples/hello-hotspot/README.md). |
 
 ## Documents
 
@@ -81,6 +83,7 @@ This needs [just](https://just.systems), [cargo-nextest](https://nexte.st), carg
 | [Research topics](research/topics.md) | The research files and their numbers, the two-board hub's terms and core features |
 | [P4 hub tracker](docs/p4-hub/p4-hub-tracker.md) | The P4 hub firmware: status, next steps and decisions, in four stages with no dates |
 | [P4 hub firmware](p4-hub/README.md) | Its goal, structure and call rules, how to add an app or a board, and how to build, flash, test and simulate it |
+| [Offline hotspot crates](docs/hotspot-crates/README.md) | The crates, how to start a hotspot, what is supported, and the release proof |
 | [LoRa Hub tracker](docs/lora-hub/lora-hub-tracker.md) | The LoRa Hub: features and their state on each board, next steps, decisions and the board proof log |
 | [POC-1 design](docs/lora-hub/2026-12-12-poc-1-core-board-design.md) | The design decisions for the LoRa Hub's first proof of concept |
 | [Two-board hub roadmap](docs/lora-hub/two-board-hub/two-board-hub-roadmap.md) | The two-board hub: the phases, the next steps and the decisions that wait on the owner |
@@ -99,4 +102,4 @@ This needs [just](https://just.systems), [cargo-nextest](https://nexte.st), carg
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. The `ohs` crates and `examples/hello-hotspot` are MIT or Apache-2.0, at your choice.

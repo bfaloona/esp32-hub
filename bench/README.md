@@ -4,7 +4,7 @@ Checks for the two hotspot firmwares on the Heltec WiFi LoRa 32 V4, run with [ru
 
 | Check | Firmware | What it proves |
 |---|---|---|
-| `hello-hotspot` | the small test firmware | country US, a WPA2 hotspot, no reset in 60 s, a phone joins and leaves |
+| `hello-hotspot` | the example firmware of the hotspot crates, in `examples/hello-hotspot` | country US, a WPA2 hotspot, no reset in 60 s, a phone joins and leaves |
 | `hub-firmware` | the LoRa Hub | the same, and the hotspot password comes back from flash |
 
 ## Use
@@ -32,4 +32,4 @@ The tool builds with `just bench-build` and flashes with `just bench-flash` (app
 
 | Board | Date (both halves passed) |
 |---|---|
-| `s3-heltec-v4` | 2026-12-20 |
+| `s3-heltec-v4` | 2026-12-20, before `hello-hotspot` moved to `examples/` |

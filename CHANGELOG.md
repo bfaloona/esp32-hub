@@ -21,15 +21,16 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The core board firmware keeps the messages it shows in flash, so `/messages` still lists them after a restart or a power loss. A message from before the restart shows "heard before the restart" in place of its age. Not yet tried on a board.
 - The core board's small screen shows the hub's mode, message count, node count and battery level. The Heltec V4 build reads its battery; the M2 build shows `Batt --`. Seen on the Heltec V4.
 - The core board firmware puts a password on the `esp32-hub` hotspot (WPA2, build feature `hotspot-password`). The board makes the password at its first start, keeps it in flash, and shows it on its screen and its serial log. Erasing its flash sector makes a new one.
-- The offline hotspot crates, working name `ohs`: `ohs-core` (the request types, the HTTP and form parsers, the captive-portal rules, the DNS answer, the hotspot password and the request exchange, with no hardware), `ohs-std` (the Mac), `ohs-embassy` (the ESP32-S3 with esp-hal) and `ohs-hello` (a one-page app). See [`crates/ohs-core/README.md`](crates/ohs-core/README.md).
+- The offline hotspot crates, working name `ohs`: `ohs-core` (the request types, the HTTP and form parsers, the captive-portal rules, the DNS answer, the hotspot password and the request exchange, with no hardware), `ohs-std` (the Mac), `ohs-esp-hal` (the ESP32-S3 with esp-hal) and `ohs-hello` (a one-page app). See [`docs/hotspot-crates/README.md`](docs/hotspot-crates/README.md).
 - `hello-hotspot`, a board firmware with only a hotspot and the `ohs-hello` page, for trying the crates on any ESP32-S3 board. Seen on the Heltec V4; not yet tried on the M2.
 - A fuzz target for the HTTP head and form parsers: `just fuzz 60 http_head`.
+- `hello-hotspot` moved to `examples/hello-hotspot/`, as a project of its own. `just build-all-examples` checks and builds it, `just ohs-versions` holds the `ohs` crates to one version, and `just fuzz 60 dns_question` fuzzes the captive DNS answer. Not yet run on a board since the move.
 - `just ci` checks the dependencies with cargo-deny (licenses, crate sources, and unmaintained or unsound crates) and cargo-audit (known advisories). Both need the network. Without the tool, a check is skipped on your machine and fails on GitHub Actions.
 
 ### Changed
 
 - The hotspot password is on by default (owner, 2026-12-19: "secure WPA2 is the default"). Build with `--no-default-features` for an open hotspot. Seen on the Heltec V4; not yet tried on the M2.
-- The simulator serves its pages through `ohs-std` in place of tiny_http, and the firmware runs its hotspot through `ohs-embassy`. Seen on the Heltec V4; not yet tried on the M2.
+- The simulator serves its pages through `ohs-std` in place of tiny_http, and the firmware runs its hotspot through `ohs-esp-hal`. Seen on the Heltec V4; not yet tried on the M2.
 - The firmware builds with esp-hal 1.2.3 and the esp toolchain 1.97.0.0. With the esp toolchain 1.100.0.0, esp-hal 1.2.3 images did not start on the M2. Seen on the Heltec V4: the hub starts, keeps its messages, contacts and hotspot password, and serves its pages. Not yet tried on the M2.
 - The core board firmware no longer shows `/debug` or prints event lines by default. Build it with `--features teaching` to turn them on.
 - The checks run with `just ci`, and each check is a task of its own (`just test`, `just lint`). `scripts/ci.sh` is gone. The tasks need [just](https://just.systems).
@@ -40,7 +41,9 @@ Version numbers and release steps are in the [development guide](docs/developmen
 - The fuzz target also reads each input as a series of packets into one hub, and fails when a page passes the page size limit.
 - The board's radio driver comes from meshcore-rs, with the TCXO set to the M2's 3.3 V. This driver has not run on the M2 yet.
 - The hub's parser drops a packet with more than 64 bytes of path or 184 bytes of payload, as MeshCore does. The drop reason reads "the packet is longer than MeshCore allows".
-- The hotspot starts through rustyfarian-esp-hal-network, sets the country to `US`, sends at 8.5 dBm and is set to answer pings. `ohs_embassy::start` takes no seed, and `HotspotConfig` takes a `country` in place of `address`. Seen on the Heltec V4; the ping replies are not yet tried.
+- The hotspot starts through rustyfarian-esp-hal-network, sets the country to `US`, sends at 8.5 dBm and is set to answer pings. `ohs_esp_hal::start` takes no seed, and `HotspotConfig` takes a `country` in place of `address`. Seen on the Heltec V4; the ping replies are not yet tried.
+- `ohs-esp-hal` takes its chip from a cargo feature. Turn on `esp32s3`, the one chip so far.
+- `screen_with_password` is in `hub-logic` (`hub_logic::hotspot`) and no longer in `ohs-core`, because it writes a line of the LoRa Hub's screen.
 
 ### Fixed
 
