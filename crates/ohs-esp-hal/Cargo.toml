@@ -1,5 +1,5 @@
 [package]
-name = "ohs-embassy"
+name = "ohs-esp-hal"
 description = "Runs an ohs hotspot on an ESP32-S3 with esp-hal and embassy-net: the Wi-Fi network, DHCP, the captive DNS and the web tasks' accept loop."
 # Not inherited from a workspace: these crates carry their own version and dual license.
 edition = "2024"

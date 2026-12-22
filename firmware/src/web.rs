@@ -1,8 +1,8 @@
 //! The hotspot's web tasks. The hotspot itself (Wi-Fi, DHCP, DNS and the accept loop) is
-//! `ohs-embassy`; a task cannot be generic, so the task that serves the hub stays here.
+//! `ohs-esp-hal`; a task cannot be generic, so the task that serves the hub stays here.
 
 use embassy_net::Stack;
-use ohs_embassy::Country;
+use ohs_esp_hal::Country;
 
 use crate::SharedHub;
 
@@ -17,7 +17,7 @@ pub const COUNTRY: Country = match Country::parse("US") {
     Err(_) => panic!("COUNTRY is not a supported country code"),
 };
 
-#[embassy_executor::task(pool_size = ohs_embassy::WEB_TASKS)]
+#[embassy_executor::task(pool_size = ohs_esp_hal::WEB_TASKS)]
 pub async fn web_task(stack: Stack<'static>, hub: &'static SharedHub) {
-    ohs_embassy::serve(stack, hub).await
+    ohs_esp_hal::serve(stack, hub).await
 }

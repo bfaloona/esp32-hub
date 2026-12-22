@@ -1522,7 +1522,7 @@ dependencies = [
  "meshcore",
  "meshcore-fw-core",
  "ohs-core",
- "ohs-embassy",
+ "ohs-esp-hal",
  "ohs-hello",
  "rustyfarian-esp-hal-power",
 ]
@@ -1852,7 +1852,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ohs-embassy"
+name = "ohs-esp-hal"
 version = "0.1.0"
 dependencies = [
  "edge-dhcp",

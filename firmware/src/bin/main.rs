@@ -47,7 +47,7 @@ use hub_logic::events::Area;
 use hub_logic::hotspot::{self, Security};
 use hub_logic::{Config, Hub};
 use log::info;
-use ohs_embassy::HotspotConfig;
+use ohs_esp_hal::HotspotConfig;
 
 // The app descriptor the ESP-IDF bootloader requires.
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -105,8 +105,8 @@ async fn main(spawner: Spawner) -> ! {
         security,
         country: web::COUNTRY,
     };
-    let stack = ohs_embassy::start(&spawner, peripherals.WIFI, &hotspot);
-    for _ in 0..ohs_embassy::WEB_TASKS {
+    let stack = ohs_esp_hal::start(&spawner, peripherals.WIFI, &hotspot);
+    for _ in 0..ohs_esp_hal::WEB_TASKS {
         spawner.spawn(web::web_task(stack, &HUB).expect("task slot"));
     }
 

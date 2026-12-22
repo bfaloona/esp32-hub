@@ -87,8 +87,8 @@ firmware:
         # The firmware is its own project: its folder picks the esp toolchain and the Xtensa target.
         cd firmware
         cargo fmt --check
-        # ohs-embassy is a member of the firmware's workspace; `cargo fmt` here checks only the firmware.
-        cargo fmt --check --manifest-path ../crates/ohs-embassy/Cargo.toml
+        # ohs-esp-hal is a member of the firmware's workspace; `cargo fmt` here checks only the firmware.
+        cargo fmt --check --manifest-path ../crates/ohs-esp-hal/Cargo.toml
         # The default features include hotspot-password (LF-9): a WPA2 password kept in flash.
         cargo clippy --quiet -- -D warnings
         cargo build --locked --quiet

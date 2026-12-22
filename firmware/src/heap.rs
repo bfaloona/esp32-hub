@@ -14,6 +14,6 @@ pub fn log_heap() {
         "[power ] heap free {} bytes, used {} bytes; DNS answers {}",
         esp_alloc::HEAP.free(),
         esp_alloc::HEAP.used(),
-        ohs_embassy::DNS_ANSWERS.load(Ordering::Relaxed)
+        ohs_esp_hal::DNS_ANSWERS.load(Ordering::Relaxed)
     );
 }

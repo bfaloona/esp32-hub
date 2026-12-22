@@ -2,9 +2,9 @@
 resolver = "3"
 members = ["crates/hub-link", "crates/hub-logic", "crates/hub-meshcore-rs", "crates/hub-sim", "crates/ohs-core", "crates/ohs-hello", "crates/ohs-std"]
 # The firmware needs the esp toolchain and an Xtensa target, so it is its own project;
-# ohs-embassy is a member of the firmware's workspace.
+# ohs-esp-hal is a member of the firmware's workspace.
 # The P4 hub crates have their own toolchains and C builds (p4-hub/README.md).
-exclude = ["firmware", "p4-hub", "crates/ohs-embassy"]
+exclude = ["firmware", "p4-hub", "crates/ohs-esp-hal"]
 
 [workspace.package]
 edition = "2024"

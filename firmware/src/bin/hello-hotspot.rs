@@ -26,7 +26,7 @@ use hub_firmware::heap::{MAIN_HEAP_BYTES, RECLAIMED_HEAP_BYTES, log_heap};
 use log::info;
 use ohs_core::Security;
 use ohs_core::password;
-use ohs_embassy::{HotspotConfig, SharedApp};
+use ohs_esp_hal::{HotspotConfig, SharedApp};
 use ohs_hello::Hello;
 
 // The app descriptor the ESP-IDF bootloader requires.
@@ -72,8 +72,8 @@ async fn main(spawner: Spawner) -> ! {
         security: Security::Wpa2(&password),
         country: hub_firmware::web::COUNTRY,
     };
-    let stack = ohs_embassy::start(&spawner, peripherals.WIFI, &hotspot);
-    for _ in 0..ohs_embassy::WEB_TASKS {
+    let stack = ohs_esp_hal::start(&spawner, peripherals.WIFI, &hotspot);
+    for _ in 0..ohs_esp_hal::WEB_TASKS {
         spawner.spawn(web::web_task(stack, &HELLO).expect("task slot"));
     }
 
@@ -91,11 +91,11 @@ mod web {
     #![allow(clippy::large_stack_frames)]
 
     use embassy_net::Stack;
-    use ohs_embassy::SharedApp;
+    use ohs_esp_hal::SharedApp;
     use ohs_hello::Hello;
 
-    #[embassy_executor::task(pool_size = ohs_embassy::WEB_TASKS)]
+    #[embassy_executor::task(pool_size = ohs_esp_hal::WEB_TASKS)]
     pub async fn web_task(stack: Stack<'static>, app: &'static SharedApp<Hello>) {
-        ohs_embassy::serve(stack, app).await
+        ohs_esp_hal::serve(stack, app).await
     }
 }
