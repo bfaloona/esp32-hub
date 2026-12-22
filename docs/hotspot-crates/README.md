@@ -75,8 +75,9 @@ The words follow Rust's [target tier policy](https://doc.rust-lang.org/rustc/tar
 | Board | Runtime | Date | Commit | Result |
 |---|---|---|---|---|
 | Heltec V4 (ESP32-S3) | esp-hal | 2026-12-20 | `b219402` | Pass, for `hello-hotspot` and the LoRa Hub firmware. Each opened its WPA2 network with no resets or panics, and the radio reported country US after start. On the LoRa Hub firmware, a phone joined, the join page opened by itself, and `/messages` showed the kept messages; two devices then joined and left at once. It kept its password, messages and contacts, and its heap stayed within 1,024 bytes of the earlier build. |
+| Heltec V4 (ESP32-S3) | esp-hal | 2026-12-21 | `374a676` | Pass, for `hello-hotspot` from `examples/` and the LoRa Hub firmware, with the same checks except two devices at once, which was not run. The LoRa Hub firmware's heap was within 1,708 bytes of the image it replaced. A note posted on the `hello-hotspot` page showed there. |
 
-`hello-hotspot` has not run on a board since it moved to `examples/`. The run on the ThinkNode M2 is on hold.
+The run on the ThinkNode M2 is on hold.
 
 ## Run the checks
 
@@ -109,7 +110,7 @@ Each release passes the checks that need no board, and runs on a board for each 
 | Fuzz targets build | `just fuzz-build` | Pass | 2026-12-21 |
 | Dependencies | `just deny` | Pass | 2026-12-21 |
 | Advisories | `just audit` | Pass | 2026-12-21 |
-| Board, esp-hal | See the board record above | Pass | 2026-12-20 |
+| Board, esp-hal | See the board record above | Pass | 2026-12-21 |
 | Board, ESP-IDF | | Not in 0.1 | |
 
 ## License

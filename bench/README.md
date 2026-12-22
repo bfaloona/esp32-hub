@@ -32,4 +32,4 @@ The tool builds with `just bench-build` and flashes with `just bench-flash` (app
 
 | Board | Date (both halves passed) |
 |---|---|
-| `s3-heltec-v4` | 2026-12-20, before `hello-hotspot` moved to `examples/` |
+| `s3-heltec-v4` | 2026-12-21, at `374a676` |
