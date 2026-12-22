@@ -26,13 +26,13 @@ The plan commit lands on `main` after the owner's OK. Then W fast-forwards to it
 ## Status
 
 - [x] Task P: Plan, reviews and the owner's OK (committed on `main`)
-- [ ] Task 1: Rename the runtime crate to `ohs-esp-hal`
-- [ ] Task 2: The chip comes from a cargo feature
-- [ ] Task 3: `hello-hotspot` moves to `examples/`
-- [ ] Task 4: M-9 (LoRa Hub wording in the shared crates)
-- [ ] Task 5: One version for the family, and a fuzz target for DNS questions
-- [ ] Task 6: Docs
-- [ ] Task 7: Whole-branch review and final sizes
+- [x] Task 1: Rename the runtime crate to `ohs-esp-hal`
+- [x] Task 2: The chip comes from a cargo feature
+- [x] Task 3: `hello-hotspot` moves to `examples/`
+- [x] Task 4: M-9 (LoRa Hub wording in the shared crates)
+- [x] Task 5: One version for the family, and a fuzz target for DNS questions
+- [x] Task 6: Docs
+- [x] Task 7: Whole-branch review and final sizes
 
 ## The folders, before and after
 
@@ -140,10 +140,10 @@ The example has no `partitions.csv` and stores nothing in flash, so espflash's d
 
 No board is used. Baseline release images at `2b5204f`, from `espflash save-image --chip esp32s3`, kept in `MAIN/local/ohs-layout-sizes/` (`hub-firmware-baseline.bin` and `hello-hotspot-baseline-default.bin`). Images hold source paths, so every image in the comparison is built in W:
 
-| Image | Features | Baseline image | Baseline ELF text / data / bss | Expected after Task 3 |
-|---|---|---|---|---|
-| `hub-firmware` | `teaching,board-heltec-v4` | 1,038,096 bytes | 1,018,193 / 19,796 / 592,292 | the same, within the rules below |
-| `hello-hotspot` | none | 540,320 bytes | 527,973 / 12,240 / 534,316 | 540,304 bytes; text 20 to 28 lower, data 12,248, bss 534,308. Measured at Task 3: 540,304 bytes, 527,945 / 12,248 / 534,308. |
+| Image | Features | Baseline image | Baseline ELF text / data / bss | Expected after Task 3 | Final, after the reviews |
+|---|---|---|---|---|---|
+| `hub-firmware` | `teaching,board-heltec-v4` | 1,038,096 bytes | 1,018,193 / 19,796 / 592,292 | the same, within the rules below | 1,038,096 bytes, 1,018,193 / 19,796 / 592,292 |
+| `hello-hotspot` | none | 540,320 bytes | 527,973 / 12,240 / 534,316 | 540,304 bytes; text 20 to 28 lower, data 12,248, bss 534,308. Measured at Task 3: 540,304 bytes, 527,945 / 12,248 / 534,308. | 540,304 bytes, 527,945 / 12,248 / 534,308 |
 
 The ELF numbers come from `xtensa-esp32s3-elf-size` on the built file (on `PATH` after `. ~/export-esp-1.97.sh`). They are the measure, because they show a change that the padding of the image hides. Build in W each time: the folder path is part of the image, and a build in another folder was 208 bytes larger. Rules:
 
@@ -204,11 +204,11 @@ Main session. The search for the same work, the reviews and the copy review are 
 
 **Interfaces:** the crate `ohs_embassy` becomes `ohs_esp_hal`. Its public items (`start`, `serve`, `HotspotConfig`, `SharedApp`, `WEB_TASKS`, `DNS_ANSWERS`, `Country`) do not change.
 
-- [ ] **Step 1:** Run `git -C W mv crates/ohs-embassy crates/ohs-esp-hal`. Then replace `ohs-embassy` with `ohs-esp-hal` and `ohs_embassy` with `ohs_esp_hal` in the files above.
-- [ ] **Step 2:** Build the `hub-firmware` release image once with `--offline` in place of `--locked`, so that cargo renames the entry in `firmware/Cargo.lock`. Expected: `git -C W diff firmware/Cargo.lock` shows only the renamed package.
-- [ ] **Step 3:** `git -C W grep -nE 'ohs[-_]embassy' -- ':!docs' ':!*.md'` prints nothing. Control: the same command on `main` lists `firmware/Cargo.toml`. Markdown files wait for Task 6.
-- [ ] **Step 4:** Build both release images. Expected: the ELF numbers meet the size rules.
-- [ ] **Step 5:** Run `just ci`. Then commit `refactor(ohs-esp-hal): rename ohs-embassy after its hardware layer`.
+- [x] **Step 1:** Run `git -C W mv crates/ohs-embassy crates/ohs-esp-hal`. Then replace `ohs-embassy` with `ohs-esp-hal` and `ohs_embassy` with `ohs_esp_hal` in the files above.
+- [x] **Step 2:** Build the `hub-firmware` release image once with `--offline` in place of `--locked`, so that cargo renames the entry in `firmware/Cargo.lock`. Expected: `git -C W diff firmware/Cargo.lock` shows only the renamed package.
+- [x] **Step 3:** `git -C W grep -nE 'ohs[-_]embassy' -- ':!docs' ':!*.md'` prints nothing. Control: the same command on `main` lists `firmware/Cargo.toml`. Markdown files wait for Task 6.
+- [x] **Step 4:** Build both release images. Expected: the ELF numbers meet the size rules.
+- [x] **Step 5:** Run `just ci`. Then commit `refactor(ohs-esp-hal): rename ohs-embassy after its hardware layer`.
 
 ### Task 2: The chip comes from a cargo feature
 
@@ -217,11 +217,11 @@ Main session. The search for the same work, the reviews and the copy review are 
 
 **Interfaces:** `ohs-esp-hal` gets `[features] default = []` and `esp32s3 = ["esp-hal/esp32s3", "esp-radio/esp32s3", "rustyfarian-esp-hal-network/esp32s3"]`.
 
-- [ ] **Step 1:** Add the feature. In `lib.rs`, add `#[cfg(not(feature = "esp32s3"))] compile_error!("ohs-esp-hal needs a chip feature: turn on `esp32s3`");`. Take `esp32s3` out of the `features` lists of esp-hal, esp-radio and rustyfarian-esp-hal-network in that manifest. Replace the "esp32s3 only for now" comment with one line above `[features]`: the application picks the chip, as esp-hal asks of a library.
-- [ ] **Step 2:** In `firmware/Cargo.toml`: `ohs-esp-hal = { path = "../crates/ohs-esp-hal", features = ["esp32s3"] }`.
-- [ ] **Step 3:** Change the manifest description and the first doc line of `lib.rs` from "on an ESP32-S3" to "on an ESP32 with esp-hal". Say that the ESP32-S3 is the one chip feature today.
-- [ ] **Step 4:** Prove the guard: take the feature out of `firmware/Cargo.toml` and build. Expected: a failure that shows the "needs a chip feature" text. Put the feature back.
-- [ ] **Step 5:** Build both release images. Expected: the ELF numbers meet the size rules. Run `just ci`. Then commit `feat(ohs-esp-hal): take the chip from a cargo feature`.
+- [x] **Step 1:** Add the feature. In `lib.rs`, add `#[cfg(not(feature = "esp32s3"))] compile_error!("ohs-esp-hal needs a chip feature: turn on `esp32s3`");`. Take `esp32s3` out of the `features` lists of esp-hal, esp-radio and rustyfarian-esp-hal-network in that manifest. Replace the "esp32s3 only for now" comment with one line above `[features]`: the application picks the chip, as esp-hal asks of a library.
+- [x] **Step 2:** In `firmware/Cargo.toml`: `ohs-esp-hal = { path = "../crates/ohs-esp-hal", features = ["esp32s3"] }`.
+- [x] **Step 3:** Change the manifest description and the first doc line of `lib.rs` from "on an ESP32-S3" to "on an ESP32 with esp-hal". Say that the ESP32-S3 is the one chip feature today.
+- [x] **Step 4:** Prove the guard: take the feature out of `firmware/Cargo.toml` and build. Expected: a failure that shows the "needs a chip feature" text. Put the feature back.
+- [x] **Step 5:** Build both release images. Expected: the ELF numbers meet the size rules. Run `just ci`. Then commit `feat(ohs-esp-hal): take the chip from a cargo feature`.
 
 ### Task 3: `hello-hotspot` moves to `examples/`
 
@@ -240,26 +240,26 @@ Main session. The search for the same work, the reviews and the copy review are 
 - `scripts/check-embassy-dns.sh DIR`: the check that is now in the `firmware` recipe, for the project in `DIR`. It fails when `cargo tree` does not list embassy-net, and when embassy-net's `dns` feature is on.
 - `just build-all-examples`: format check of the example and of `ohs-esp-hal`, `cargo clippy --locked --workspace` with `-D warnings`, `cargo build --locked --workspace`, and the `dns` check. Without `--locked`, clippy rewrites a stale lock file and the build after it passes. Without `--workspace`, cargo skips a member that the example does not use, such as a later add-on crate. It skips without the esp toolchain, and fails instead under `CI_NO_SKIP`, as `firmware` does. In the `ci:` line it goes before `firmware`.
 
-- [ ] **Step 1:** Before any change in this task, save the package and feature list of the firmware: `cargo +esp-1.97 tree --locked --target xtensa-esp32s3-none-elf -e normal --prefix none -f '{p} [{f}]'` on `W/firmware/Cargo.toml` with no `--features`, through `sed -e 's/ (\*)$//' -e 's| (/[^)]*)||' | sort -u`, to `MAIN/local/ohs-layout-sizes/features-before.txt`.
-- [ ] **Step 2:** `git -C W mv` the source file. Copy `build.rs`, `rust-toolchain.toml`, `.clippy.toml` and both `.cargo` files from `firmware/`, and the license files from `crates/ohs-core/`. Reword the comment in the copied `rust-toolchain.toml`, which cites the LoRa Hub's research; the new comment does not name the LoRa Hub. Write the manifest. Point `workspace` in `crates/ohs-esp-hal/Cargo.toml` at `../../examples/hello-hotspot`. Add `examples` to the root `exclude`.
-- [ ] **Step 3:** Copy `firmware/Cargo.lock` to the example and build once with `--offline`, so that cargo prunes it. Do not let cargo resolve from nothing. The build stops at `hub_firmware` errors until Step 4. Cargo writes the lock file first, and that is all this step needs.
-- [ ] **Step 4:** In `main.rs`, replace the three uses of `hub_firmware`: a `COUNTRY` constant built as in `firmware/src/web.rs`, the two heap sizes (72 KiB reclaimed, 64 KiB main), and a `log_heap` function with the same line as `firmware/src/heap.rs`. The comments in `main.rs` describe this example only: the two that name the LoRa Hub (the heap sizes, and the web task's lint) lose the name. In `firmware/src/heap.rs`, say that the sizes match `examples/hello-hotspot`, so the heap lines compare.
-- [ ] **Step 5:** In `firmware/Cargo.toml`, remove the second `[[bin]]`, `default-run`, the `ohs-hello` dependency and the workspace member. Remove `ohs-core` too if nothing in `firmware/src` uses it. Remove or correct the comments that described these lines. Rebuild once with `--offline`. Expected: `firmware/Cargo.lock` only loses entries.
-- [ ] **Step 6: Prove the example is the same firmware.**
+- [x] **Step 1:** Before any change in this task, save the package and feature list of the firmware: `cargo +esp-1.97 tree --locked --target xtensa-esp32s3-none-elf -e normal --prefix none -f '{p} [{f}]'` on `W/firmware/Cargo.toml` with no `--features`, through `sed -e 's/ (\*)$//' -e 's| (/[^)]*)||' | sort -u`, to `MAIN/local/ohs-layout-sizes/features-before.txt`.
+- [x] **Step 2:** `git -C W mv` the source file. Copy `build.rs`, `rust-toolchain.toml`, `.clippy.toml` and both `.cargo` files from `firmware/`, and the license files from `crates/ohs-core/`. Reword the comment in the copied `rust-toolchain.toml`, which cites the LoRa Hub's research; the new comment does not name the LoRa Hub. Write the manifest. Point `workspace` in `crates/ohs-esp-hal/Cargo.toml` at `../../examples/hello-hotspot`. Add `examples` to the root `exclude`.
+- [x] **Step 3:** Copy `firmware/Cargo.lock` to the example and build once with `--offline`, so that cargo prunes it. Do not let cargo resolve from nothing. The build stops at `hub_firmware` errors until Step 4. Cargo writes the lock file first, and that is all this step needs.
+- [x] **Step 4:** In `main.rs`, replace the three uses of `hub_firmware`: a `COUNTRY` constant built as in `firmware/src/web.rs`, the two heap sizes (72 KiB reclaimed, 64 KiB main), and a `log_heap` function with the same line as `firmware/src/heap.rs`. The comments in `main.rs` describe this example only: the two that name the LoRa Hub (the heap sizes, and the web task's lint) lose the name. In `firmware/src/heap.rs`, say that the sizes match `examples/hello-hotspot`, so the heap lines compare.
+- [x] **Step 5:** In `firmware/Cargo.toml`, remove the second `[[bin]]`, `default-run`, the `ohs-hello` dependency and the workspace member. Remove `ohs-core` too if nothing in `firmware/src` uses it. Remove or correct the comments that described these lines. Rebuild once with `--offline`. Expected: `firmware/Cargo.lock` only loses entries.
+- [x] **Step 6: Prove the example is the same firmware.**
   - Its dependency list (`cargo tree --prefix none -f '{p}'`, first column only, because the folder path also holds "hub") has no `meshcore` or `hub-` name. Control: the same list has `ohs-core`.
   - Every name and version in its lock file is in `firmware/Cargo.lock` on `main`, except `hello-hotspot` and the renamed `ohs-esp-hal`.
   - Take the list of Step 1 again on the example and run `comm -13 BEFORE AFTER`. Expected, apart from the ohs crates and `hello-hotspot`: only the `esp-storage` and `digest` differences named under "Proof that behavior did not change". Any other difference needs a reason in the task report, or the feature goes back into the manifest.
   - `git -C W diff -M main -- firmware/src/bin/hello-hotspot.rs examples/hello-hotspot/src/main.rs` (after `git add`) has only these changes: the `use` lines, `COUNTRY`, the two heap sizes, `log_heap`, the `country:` field, the renamed crate, and the two comments. Read each value against `firmware/src/web.rs` and `firmware/src/heap.rs`: country `US`, 72 KiB, 64 KiB, and the same heap line. The reviewer of this task repeats this step.
   - Record the image size and the ELF numbers in the table. Expected: the last column of the table.
   - `strings IMAGE | grep -cF TEXT` gives the same count above 0 in the baseline and the new image for: `with a password (WPA2)`, `a phone joined the hotspot`, `a phone left the hotspot`, `[power ] heap free`, `radio country after start`, `ohs-hello`. The line `country US, channels 1-11` is put together at run time, so an image does not hold it.
-- [ ] **Step 7: The recipes.** Move the `dns` check to the script and call it from both recipes. Write `build-all-examples`. Remove the `ohs-esp-hal` format line and its comment from `firmware`, and add `--locked` to its five `cargo clippy` lines. `bench-build` and `bench-flash` choose the folder and the features by example name (`hello-hotspot`: `examples/hello-hotspot`, no features; `hub-firmware`: `firmware`, `teaching,board-heltec-v4`) and refuse any other name. `bench-flash` passes `firmware/partitions.csv` for both. Then prove:
+- [x] **Step 7: The recipes.** Move the `dns` check to the script and call it from both recipes. Write `build-all-examples`. Remove the `ohs-esp-hal` format line and its comment from `firmware`, and add `--locked` to its five `cargo clippy` lines. `bench-build` and `bench-flash` choose the folder and the features by example name (`hello-hotspot`: `examples/hello-hotspot`, no features; `hub-firmware`: `firmware`, `teaching,board-heltec-v4`) and refuse any other name. `bench-flash` passes `firmware/partitions.csv` for both. Then prove:
   - `just bench-build hello-hotspot`, `just bench-build hub-firmware` and `just bench-list` pass.
   - A dependency added to the example's manifest, with no lock file update, fails `just build-all-examples`. Undo it.
   - An unused function planted in `crates/ohs-esp-hal/src/dns.rs` fails the lints in `just build-all-examples`. A badly formatted line there fails its format check. Undo both.
   - edge-nal-embassy's `dns` feature turned on in `crates/ohs-esp-hal/Cargo.toml` fails both `build-all-examples` and `firmware` with the script's own message about the `dns` feature. Undo it.
-- [ ] **Step 8:** Add the example's manifest to the `deny` loop and its lock file to the `audit` list. In `ci.yml`, add `examples/hello-hotspot -> target` to the rust-cache list. In `dependabot.yml`, name the example in the comment about projects with no entry.
-- [ ] **Step 9:** In `crates/ohs-core/README.md`, correct what the move makes false: the two links to the old path (the second has line numbers), the sentence that calls it a binary of the LoRa Hub's crate, the folder to build from, `--bin hello-hotspot`, and the flash command (`--partition-table ../../firmware/partitions.csv`, run from `examples/hello-hotspot`). Task 6 moves the text.
-- [ ] **Step 10:** Run `just ci`. Then commit `refactor(examples): make hello-hotspot a firmware project of its own`.
+- [x] **Step 8:** Add the example's manifest to the `deny` loop and its lock file to the `audit` list. In `ci.yml`, add `examples/hello-hotspot -> target` to the rust-cache list. In `dependabot.yml`, name the example in the comment about projects with no entry.
+- [x] **Step 9:** In `crates/ohs-core/README.md`, correct what the move makes false: the two links to the old path (the second has line numbers), the sentence that calls it a binary of the LoRa Hub's crate, the folder to build from, `--bin hello-hotspot`, and the flash command (`--partition-table ../../firmware/partitions.csv`, run from `examples/hello-hotspot`). Task 6 moves the text.
+- [x] **Step 10:** Run `just ci`. Then commit `refactor(examples): make hello-hotspot a firmware project of its own`.
 
 ### Task 4: M-9 (LoRa Hub wording in the shared crates)
 
@@ -269,8 +269,8 @@ Main session. The search for the same work, the reviews and the copy review are 
 
 **Interfaces:** `screen_with_password` leaves `ohs_core::password`: it writes one line of the LoRa Hub's 21-column screen. It moves to `hub_logic::hotspot`, which also re-exports `ohs_core::password::*`. `hub_logic::hotspot::screen_with_password` and the other callers keep their paths.
 
-- [ ] **Step 1:** Replace `pub use ohs_core::password as hotspot;` with `pub mod hotspot;`. Move the function and its two tests (`the_password_line_fits_the_screen`, `an_empty_screen_stays_empty`). The tests use a private helper of `password.rs`; in `hub-logic` they call `generate` with invented bytes. Remove the `alloc` imports that `password.rs` no longer needs; its tests still need `Vec`. Run `just test -p hub-logic -p ohs-core`. Expected: the same total number of tests as before.
-- [ ] **Step 2:** Reword the comments and test names.
+- [x] **Step 1:** Replace `pub use ohs_core::password as hotspot;` with `pub mod hotspot;`. Move the function and its two tests (`the_password_line_fits_the_screen`, `an_empty_screen_stays_empty`). The tests use a private helper of `password.rs`; in `hub-logic` they call `generate` with invented bytes. Remove the `alloc` imports that `password.rs` no longer needs; its tests still need `Vec`. Run `just test -p hub-logic -p ohs-core`. Expected: the same total number of tests as before.
+- [x] **Step 2:** Reword the comments and test names.
 
   | Now | After |
   |---|---|
@@ -283,8 +283,8 @@ Main session. The search for the same work, the reviews and the copy review are 
   | "the log" in `flash.rs` | "a record keeper" |
 
   Change no string outside a test, and leave the `HPW1` flash marker.
-- [ ] **Step 3: Prove it.** This prints nothing: `git -C W grep -niE '([^t]|^)hub|lora|mesh|simulator|LF-[0-9]|PD-[0-9]' -- 'crates/ohs-*' examples ':!*.md' ':!*.lock'`. ("github" does not match.) Control: the same command on `main` lists `crates/ohs-core/src/password.rs`. Then the same pair of runs, over `'crates/ohs-*/src/*'`, with the pattern `screen|rate limit|the log sees`. On `main` it lists 14 lines.
-- [ ] **Step 4:** Build both images. Expected: the ELF numbers meet the size rules. Run `just ci`. Then commit `refactor(ohs-core): take the LoRa Hub's wording and screen line out of the shared crates`.
+- [x] **Step 3: Prove it.** This prints nothing: `git -C W grep -niE '([^t]|^)hub|lora|mesh|simulator|LF-[0-9]|PD-[0-9]' -- 'crates/ohs-*' examples ':!*.md' ':!*.lock'`. ("github" does not match.) Control: the same command on `main` lists `crates/ohs-core/src/password.rs`. Then the same pair of runs, over `'crates/ohs-*/src/*'`, with the pattern `screen|rate limit|the log sees`. On `main` it lists 14 lines.
+- [x] **Step 4:** Build both images. Expected: the ELF numbers meet the size rules. Run `just ci`. Then commit `refactor(ohs-core): take the LoRa Hub's wording and screen line out of the shared crates`.
 
 ### Task 5: One version for the family, and a fuzz target for DNS questions
 
@@ -298,10 +298,10 @@ Main session. The search for the same work, the reviews and the copy review are 
 
 The bytes a phone sends reach two parsers of ours, the HTTP head and the form, and one DNS check. For DNS, our code checks the packet and edge-captive parses it, so the target covers both. DHCP packets go straight to edge-dhcp, whose server loop needs a socket; fuzzing it is under "Later".
 
-- [ ] **Step 1:** Write `ohs-versions`. Prove both parts: set one manifest to `0.1.1`, and in the example's lock file change the version of one shared crate. Expect a failure that names the file or the crate. Then prove that a crate which only the example has passes: add an invented entry. Undo all three with `git -C W checkout`. Run `just ci`. Then commit `ci: check that the ohs crates share one version`.
-- [ ] **Step 2:** Write the fuzz target. Take the seeds from the `query(1)` and `query(28)` bytes in the tests of `crates/ohs-core/src/dns.rs`. Add the target to `scripts/fuzz.sh` with `max_len=512`.
-- [ ] **Step 3:** `just fuzz 60 dns_question`. Expected: no crash. A crash is a bug in shipped code: stop and tell the main session.
-- [ ] **Step 4:** Run `just ci`. Then commit `test(fuzz): fuzz the captive-portal DNS answer`.
+- [x] **Step 1:** Write `ohs-versions`. Prove both parts: set one manifest to `0.1.1`, and in the example's lock file change the version of one shared crate. Expect a failure that names the file or the crate. Then prove that a crate which only the example has passes: add an invented entry. Undo all three with `git -C W checkout`. Run `just ci`. Then commit `ci: check that the ohs crates share one version`.
+- [x] **Step 2:** Write the fuzz target. Take the seeds from the `query(1)` and `query(28)` bytes in the tests of `crates/ohs-core/src/dns.rs`. Add the target to `scripts/fuzz.sh` with `max_len=512`.
+- [x] **Step 3:** `just fuzz 60 dns_question`. Expected: no crash. A crash is a bug in shipped code: stop and tell the main session.
+- [x] **Step 4:** Run `just ci`. Then commit `test(fuzz): fuzz the captive-portal DNS answer`.
 
 ### Task 6: Docs
 
@@ -311,7 +311,7 @@ Main session writes and runs the copy-review pipeline.
 - Create: `docs/hotspot-crates/README.md`, `examples/hello-hotspot/README.md`, `crates/ohs-std/README.md`, `crates/ohs-esp-hal/README.md`, `crates/ohs-hello/README.md`
 - Modify: `crates/ohs-core/README.md`, `README.md`, `CHANGELOG.md`, `bench/README.md`, `docs/development.md`, `docs/projects.md`, `docs/lora-hub/lora-hub-tracker.md`, `docs/lora-hub/two-board-hub/two-board-hub-architecture.md`
 
-- [ ] **Step 1: The family README.** Move the family text from `crates/ohs-core/README.md`, with links and commands for the new paths. Add the support table:
+- [x] **Step 1: The family README.** Move the family text from `crates/ohs-core/README.md`, with links and commands for the new paths. Add the support table:
 
   | Target | Crates | Support |
   |---|---|---|
@@ -321,22 +321,22 @@ Main session writes and runs the copy-review pipeline.
   | Other ESP32 chips, ESP-IDF | | Not supported yet |
 
   Then the board record. The Heltec V4 run of 2026-12-20 gets its commit (`b219402`) and a sentence that `hello-hotspot` has not run on a board since it moved to `examples/`.
-- [ ] **Step 2: The crate READMEs.** A few lines each: what the crate is, its chip feature if it has one, and a link to the family README. The example's README has the build and flash steps and the partition table note of LD-11 (the partition table of the example).
-- [ ] **Step 3: The other files.** Update the crate tables, paths and names.
+- [x] **Step 2: The crate READMEs.** A few lines each: what the crate is, its chip feature if it has one, and a link to the family README. The example's README has the build and flash steps and the partition table note of LD-11 (the partition table of the example).
+- [x] **Step 3: The other files.** Update the crate tables, paths and names.
   - `docs/development.md`: the project count and table gain `examples/hello-hotspot/`, and the check list gains the new recipes. "Continuous integration" and "Dependency checks" name the new lock file and its hand update.
   - `bench/README.md`: the "Last full pass" row says that the pass came before the move.
   - `CHANGELOG.md`, under "Unreleased": the lines that name `ohs-embassy` take the new name, since no release had the old one. The links to the family README follow it.
   - `CHANGELOG.md`, under "Added": one line covers the example project, the new recipes and the fuzz target. Under "Changed": one line says that `screen_with_password` left `ohs-core` for `hub-logic`.
   - `README.md` and `docs/projects.md`: the folder tables and rules name `examples/`, `crates/ohs-*` and `docs/hotspot-crates/`.
   - `docs/projects.md`: roadmap step 2 is done, with no board run.
-- [ ] **Step 4:** `git -C W grep -nE 'ohs[-_]embassy|src/bin/hello-hotspot|--bin hello-hotspot|in .firmware.' -- ':!docs/hotspot-crates/*-plan.md'` lists nothing that means `hello-hotspot` or the old name. Control: the same command on `main` lists `README.md`. `git -C W grep -n 'ohs-core/README' -- ':!docs/hotspot-crates/*-plan.md'` lists only links that mean that one crate, and none that wants the family README. Search the changed files by eye for text the pattern misses, such as "both firmwares in `firmware`" and "six lock files". Check that each relative link in a changed file points to a file that exists.
-- [ ] **Step 5:** Run the copy-review pipeline, with the register of each path (`page` for a README outside `docs/`, `tech` for `docs/**`) and the slug `ohs-layout-docs`. Run `just ci`. Then commit `docs(ohs): add the family README and support table for the new layout`.
+- [x] **Step 4:** `git -C W grep -nE 'ohs[-_]embassy|src/bin/hello-hotspot|--bin hello-hotspot|in .firmware.' -- ':!docs/hotspot-crates/*-plan.md'` lists nothing that means `hello-hotspot` or the old name. Control: the same command on `main` lists `README.md`. `git -C W grep -n 'ohs-core/README' -- ':!docs/hotspot-crates/*-plan.md'` lists only links that mean that one crate, and none that wants the family README. Search the changed files by eye for text the pattern misses, such as "both firmwares in `firmware`" and "six lock files". Check that each relative link in a changed file points to a file that exists.
+- [x] **Step 5:** Run the copy-review pipeline, with the register of each path (`page` for a README outside `docs/`, `tech` for `docs/**`) and the slug `ohs-layout-docs`. Run `just ci`. Then commit `docs(ohs): add the family README and support table for the new layout`.
 
 ### Task 7: Whole-branch review and final sizes
 
-- [ ] **Step 1:** A fresh Fable reviewer over `git -C W diff main...hotspot-crates/rustyfarian-layout`, against this plan. Then `/code-review medium hotspot-crates/rustyfarian-layout`. Fix what they confirm.
-- [ ] **Step 2:** Build both release images again, check the ELF numbers against the rules, and write the final sizes in the table under "Proof that behavior did not change".
-- [ ] **Step 3:** `just ci`. Expected: "All checks passed." Tick the boxes and commit `docs: tick the layout tasks and record the image sizes`.
+- [x] **Step 1:** A fresh Fable reviewer over `git -C W diff main...hotspot-crates/rustyfarian-layout`, against this plan. Then `/code-review medium hotspot-crates/rustyfarian-layout`. Fix what they confirm.
+- [x] **Step 2:** Build both release images again, check the ELF numbers against the rules, and write the final sizes in the table under "Proof that behavior did not change".
+- [x] **Step 3:** `just ci`. Expected: "All checks passed." Tick the boxes and commit `docs: tick the layout tasks and record the image sizes`.
 
 ### After Task 7: the merge
 
