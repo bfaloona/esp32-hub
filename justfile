@@ -33,7 +33,7 @@ ohs-versions:
     for manifest in crates/ohs-*/Cargo.toml examples/*/Cargo.toml; do
         # A pattern that matches nothing stays as it is, and is no file.
         [ -f "$manifest" ] || { echo "FAILED: no file matches $manifest"; exit 1; }
-        version=$(awk -F'"' '/^version = "/ { print $2; exit }' "$manifest")
+        version=$(awk -F'"' '/^\[/ { package = $0 == "[package]" } package && /^version = "/ { print $2; exit }' "$manifest")
         [ -n "$version" ] || { echo "FAILED: $manifest has no line that starts with: version = \""; exit 1; }
         echo "$manifest $version"
         first=${first:-$version}
