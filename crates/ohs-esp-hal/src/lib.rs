@@ -1,12 +1,16 @@
-//! An ohs hotspot on an ESP32-S3: a Wi-Fi network of the board's own (WPA2 with a password, or
-//! open), addresses for phones (DHCP), a captive-portal DNS, and an [`App`](ohs_core::App)'s
-//! pages over HTTP on port 80.
+//! An ohs hotspot on an ESP32 with esp-hal: a Wi-Fi network of the board's own (WPA2 with a
+//! password, or open), addresses for phones (DHCP), a captive-portal DNS, and an
+//! [`App`](ohs_core::App)'s pages over HTTP on port 80. The ESP32-S3 is the one chip feature
+//! today.
 //!
 //! Built on the esp-radio access point example at tag `esp-radio-v1.0.0-beta.1`
 //! (esp-rs/esp-hal, `examples/wifi/embassy_access_point`, MIT or Apache-2.0), and on
 //! rustyfarian-esp-hal-network 0.10.0 (MIT or Apache-2.0), which starts the access point.
 
 #![no_std]
+
+#[cfg(not(feature = "esp32s3"))]
+compile_error!("ohs-esp-hal needs a chip feature: turn on `esp32s3`");
 
 mod dhcp;
 mod dns;
